@@ -176,7 +176,7 @@ async fn a_post_needs_the_origin_of_the_service() {
         if let Some(origin) = origin {
             headers.insert(header::ORIGIN, origin.parse().unwrap());
         }
-        for path in ["/admin/publish", "/admin/documents/hero", "/nope"] {
+        for path in ["/admin/publish", "/admin/content/hero/edit", "/nope"] {
             let status = send(&app, Method::POST, path, &headers).await.status();
             assert_eq!(status != 403, origin == Some(ORIGIN), "{origin:?} {path}");
         }

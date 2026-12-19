@@ -9,7 +9,10 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use cms::config::Config;
+use cms::{
+    config::Config,
+    store::{self, Release, ReleaseSort, Revision, RevisionFilter, RevisionSort, Slice},
+};
 use serde_json::Value;
 use sqlx::{AssertSqlSafe, PgPool, postgres::PgConnectOptions};
 
@@ -74,6 +77,34 @@ impl TestDb {
     pub async fn drop(self) {
         self.admin_sql("DROP DATABASE {} WITH (FORCE)").await;
     }
+}
+
+/// Newest first.
+pub async fn releases(pool: &PgPool) -> Vec<Release> {
+    let all = Slice {
+        sort: ReleaseSort::Number,
+        descending: true,
+        limit: 100,
+        offset: 0,
+    };
+    store::list_releases(pool, all).await.unwrap()
+}
+
+/// Newest first.
+pub async fn revisions(pool: &PgPool, document: &'static str) -> Vec<Revision> {
+    let filter = RevisionFilter {
+        documents: vec![document],
+        author: String::new(),
+        from: None,
+        before: None,
+    };
+    let all = Slice {
+        sort: RevisionSort::Saved,
+        descending: true,
+        limit: 100,
+        offset: 0,
+    };
+    store::list_revisions(pool, &filter, all).await.unwrap()
 }
 
 pub fn required(variable: &str) -> bool {

@@ -18,7 +18,7 @@ use ureq::Agent;
 
 use crate::{ANSWER_TIMEOUT, App, config::Config, store};
 
-const REPO: &str = "mrt3d-sim/web";
+pub const REPO: &str = "mrt3d-sim/web";
 const BRANCH: &str = "main";
 const PATH: &str = "src/content/bundle.json";
 /// Without a name of its own, a commit would show the address of the key's account in a public repo.

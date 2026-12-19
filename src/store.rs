@@ -3,7 +3,7 @@
 use std::{collections::HashMap, fmt};
 
 use sha2::{Digest, Sha256};
-use sqlx::{PgConnection, PgExecutor, PgPool, Postgres, Transaction};
+use sqlx::{AssertSqlSafe, PgConnection, PgExecutor, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 
 use crate::{
@@ -21,6 +21,7 @@ pub struct Draft {
 
 #[derive(Debug, sqlx::FromRow)]
 pub struct Revision {
+    pub document: String,
     pub rev: i32,
     pub saved_at: OffsetDateTime,
     pub author: String,
@@ -32,6 +33,61 @@ pub struct Release {
     pub sha256: String,
     pub published_at: OffsetDateTime,
     pub author: String,
+    /// Of the bundle, in bytes.
+    pub size: i32,
+    /// When it reached `web`; nothing when it did not.
+    pub pushed_at: Option<OffsetDateTime>,
+    /// Nothing also when `web` had the same bytes already.
+    pub commit_sha: Option<String>,
+}
+
+/// One page of a list, in an order. Only fixed names of columns reach an `ORDER BY`.
+#[derive(Clone, Copy, Debug)]
+pub struct Slice<S> {
+    pub sort: S,
+    pub descending: bool,
+    pub limit: i32,
+    pub offset: i64,
+}
+
+impl<S> Slice<S> {
+    fn direction(&self) -> &'static str {
+        if self.descending { "DESC" } else { "ASC" }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ReleaseSort {
+    Number,
+    Published,
+    Author,
+    Size,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum RevisionSort {
+    Document,
+    Saved,
+    Author,
+}
+
+pub struct RevisionFilter {
+    /// Only these, in the order they sort by.
+    pub documents: Vec<&'static str>,
+    /// A part of the name; empty for everybody.
+    pub author: String,
+    pub from: Option<OffsetDateTime>,
+    pub before: Option<OffsetDateTime>,
+}
+
+/// A save with its text, and the text it replaced. The bodies are as they were stored then, so perhaps not in a shape
+/// that this version knows.
+#[derive(sqlx::FromRow)]
+pub struct StoredRevision {
+    #[sqlx(flatten)]
+    pub revision: Revision,
+    pub body: String,
+    pub previous: Option<String>,
 }
 
 /// The exact bytes of a release, with their sha256.
@@ -137,33 +193,71 @@ pub async fn save_draft(
     Ok(rev)
 }
 
-/// Newest first.
-pub async fn list_revisions(pool: &PgPool, document: &str) -> Result<Vec<Revision>, sqlx::Error> {
+const REVISIONS: &str = " FROM cms.revisions
+     WHERE document = ANY($1) AND strpos(lower(author), lower($2)) > 0
+       AND ($3::timestamptz IS NULL OR saved_at >= $3) AND ($4::timestamptz IS NULL OR saved_at < $4)";
+
+pub async fn count_revisions(pool: &PgPool, filter: &RevisionFilter) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(AssertSqlSafe(format!("SELECT count(*){REVISIONS}")))
+        .bind(&filter.documents)
+        .bind(&filter.author)
+        .bind(filter.from)
+        .bind(filter.before)
+        .fetch_one(pool)
+        .await
+}
+
+pub async fn list_revisions(
+    pool: &PgPool,
+    filter: &RevisionFilter,
+    slice: Slice<RevisionSort>,
+) -> Result<Vec<Revision>, sqlx::Error> {
+    let column = match slice.sort {
+        RevisionSort::Document => "array_position($1, document)",
+        RevisionSort::Saved => "saved_at",
+        RevisionSort::Author => "author",
+    };
+    let direction = slice.direction();
+    sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT document, rev, saved_at, author{REVISIONS}
+         ORDER BY {column} {direction}, saved_at DESC, document, rev DESC LIMIT $5 OFFSET $6"
+    )))
+    .bind(&filter.documents)
+    .bind(&filter.author)
+    .bind(filter.from)
+    .bind(filter.before)
+    .bind(slice.limit)
+    .bind(slice.offset)
+    .fetch_all(pool)
+    .await
+}
+
+pub async fn revision(
+    pool: &PgPool,
+    document: &str,
+    rev: i32,
+) -> Result<Option<StoredRevision>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT rev, saved_at, author FROM cms.revisions WHERE document = $1 ORDER BY rev DESC",
+        "SELECT r.document, r.rev, r.saved_at, r.author, r.body::text AS body, p.body::text AS previous
+         FROM cms.revisions r LEFT JOIN cms.revisions p ON p.document = r.document AND p.rev = r.rev - 1
+         WHERE r.document = $1 AND r.rev = $2",
     )
     .bind(document)
-    .fetch_all(pool)
+    .bind(rev)
+    .fetch_optional(pool)
     .await
 }
 
 /// The newest save of every document that has one.
 pub async fn last_saves(pool: &PgPool) -> Result<HashMap<String, Revision>, sqlx::Error> {
-    let rows: Vec<(String, i32, OffsetDateTime, String)> = sqlx::query_as(
+    let rows: Vec<Revision> = sqlx::query_as(
         "SELECT DISTINCT ON (document) document, rev, saved_at, author FROM cms.revisions
          ORDER BY document, rev DESC",
     )
     .fetch_all(pool)
     .await?;
-    let save = |(document, rev, saved_at, author)| {
-        let revision = Revision {
-            rev,
-            saved_at,
-            author,
-        };
-        (document, revision)
-    };
-    Ok(rows.into_iter().map(save).collect())
+    let named = |save: Revision| (save.document.clone(), save);
+    Ok(rows.into_iter().map(named).collect())
 }
 
 /// What a person had on the screen when deciding to publish.
@@ -258,10 +352,42 @@ pub async fn import(pool: &PgPool, json: &[u8], publisher: &Publisher) -> Result
     Ok(id)
 }
 
-/// Newest first.
-pub async fn list_releases(pool: &PgPool) -> Result<Vec<Release>, sqlx::Error> {
-    sqlx::query_as("SELECT id, sha256, published_at, author FROM cms.releases ORDER BY id DESC")
-        .fetch_all(pool)
+const RELEASES: &str =
+    "SELECT id, sha256, published_at, author, octet_length(bundle) AS size, pushed_at, commit_sha
+     FROM cms.releases LEFT JOIN cms.pushes ON release_id = id";
+
+pub async fn list_releases(
+    pool: &PgPool,
+    slice: Slice<ReleaseSort>,
+) -> Result<Vec<Release>, sqlx::Error> {
+    let column = match slice.sort {
+        ReleaseSort::Number => "id",
+        ReleaseSort::Published => "published_at",
+        ReleaseSort::Author => "author",
+        ReleaseSort::Size => "size",
+    };
+    let direction = slice.direction();
+    sqlx::query_as(AssertSqlSafe(format!(
+        "{RELEASES} ORDER BY {column} {direction}, id DESC LIMIT $1 OFFSET $2"
+    )))
+    .bind(slice.limit)
+    .bind(slice.offset)
+    .fetch_all(pool)
+    .await
+}
+
+/// A release without its bundle.
+pub async fn release_info(pool: &PgPool, id: i32) -> Result<Option<Release>, sqlx::Error> {
+    sqlx::query_as(AssertSqlSafe(format!("{RELEASES} WHERE id = $1")))
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+}
+
+/// The number of the latest release, or 0. Numbers have no gaps, so it is also how many there are.
+pub async fn latest_id(db: impl PgExecutor<'_>) -> Result<i32, sqlx::Error> {
+    sqlx::query_scalar("SELECT coalesce(max(id), 0) FROM cms.releases")
+        .fetch_one(db)
         .await
 }
 
@@ -316,10 +442,7 @@ async fn begin_write(pool: &PgPool) -> Result<Transaction<'static, Postgres>, sq
 
 /// Needs the lock of `begin_write`.
 async fn check_latest(db: &mut PgConnection, seen: i32) -> Result<(), Error> {
-    let latest: i32 = sqlx::query_scalar("SELECT coalesce(max(id), 0) FROM cms.releases")
-        .fetch_one(db)
-        .await?;
-    if latest == seen {
+    if latest_id(db).await? == seen {
         Ok(())
     } else {
         Err(Error::Moved)

@@ -6,7 +6,7 @@ use leptos::prelude::*;
 use super::{
     Page,
     changes::{self, advice_list, problem_links},
-    documents::saved_by,
+    documents::{complete, path_of, saved_by, section_of},
     page,
     page::{chip, notice, session_link},
 };
@@ -58,7 +58,7 @@ pub async fn show(
     let of = Page {
         status,
         title: t(&format!("document.{}", draft.document)),
-        section: "/admin",
+        section: section_of(draft.document),
         user,
     };
     // Without a user the form has to be sent again, after signing in.
@@ -98,10 +98,6 @@ fn view(draft: Draft, notice: Notice, may_save: bool) -> AnyView {
             </section>
         }
     });
-    let state = match count {
-        0 => chip("ok", Icon::Ok, t("status.complete")),
-        n => chip("crit", Icon::Alert, t("status.problems").with("n", n)),
-    };
     let saved = (is_saved || conflict)
         .then(|| view! { <p class="muted num">{saved_by(last.as_ref())}</p> });
     let fields = match &body {
@@ -126,8 +122,8 @@ fn view(draft: Draft, notice: Notice, may_save: bool) -> AnyView {
         tr("editor.save")
     };
     view! {
-        <p class="back"><a href="/admin">{tr("editor.back")}</a></p>
-        <form id="editor" method="post" action=format!("/admin/documents/{document}") autocomplete="off" novalidate>
+        <p class="back"><a href=path_of(document)>{tr("editor.back")}</a></p>
+        <form id="editor" method="post" action=format!("{}/edit", path_of(document)) autocomplete="off" novalidate>
             <input type="hidden" name="rev" value=rev />
             // First in the form, so Enter in a field presses this button and none of a list.
             <div class="bar">
@@ -136,7 +132,7 @@ fn view(draft: Draft, notice: Notice, may_save: bool) -> AnyView {
                     {saved}
                 </div>
                 <p class="chips">
-                    {state}
+                    {complete(count)}
                     <Unsaved unsaved=!is_saved>{chip("warn", Icon::Edit, t("editor.unsaved"))}</Unsaved>
                 </p>
                 {may_save.then(|| view! { <button class="btn btn-primary">{save}</button> })}
@@ -186,7 +182,7 @@ fn notice_view(of: Notice, document: &str, rev: i32, last: Option<&Revision>) ->
             let body = view! {
                 <p>{both(t("editor.conflict.body").with("n", rev))}</p>
                 <p>
-                    <a class="btn" href=format!("/admin/documents/{document}")>
+                    <a class="btn" href=format!("{}/edit", path_of(document))>
                         {both(t("editor.conflict.discard").with("n", rev))}
                     </a>
                 </p>

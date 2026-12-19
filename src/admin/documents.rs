@@ -1,11 +1,11 @@
-//! The list of the documents, and saving one.
+//! The lists of the documents, the form of one, and saving it.
 
 use std::collections::HashMap;
 
 use axum::{
     Form,
-    extract::{Path, Query, State, rejection::FormRejection},
-    http::{HeaderMap, StatusCode},
+    extract::{FromRequestParts, Path, Query, RawQuery, State, rejection::FormRejection},
+    http::{HeaderMap, StatusCode, request::Parts},
     response::{IntoResponse, Redirect, Response},
 };
 use leptos::prelude::*;
@@ -19,11 +19,13 @@ use super::{
     form::{self, Submitted},
     page,
     page::{chip, no_access},
+    rail::with_query,
+    table::{List, ListState, Sort, column, list, when, who},
 };
 use crate::{
     App, answer, attempt,
-    auth::{NoUser, SignedIn, User},
-    content::{Body, DOCUMENTS, from_bundle},
+    auth::{NoUser, SignedIn, User, view_permission},
+    content::{Body, DOCUMENTS, Localized, StationFacts, from_bundle},
     diff::diff,
     i18n::{moment, t, tr},
     icons::Icon,
@@ -32,7 +34,51 @@ use crate::{
     validate::{Problem, problems, today},
 };
 
-/// The drafts next to the latest release: what the list and the publish page are about.
+pub const CONTENT: &str = "/admin/content";
+pub const FACTS: &str = "/admin/station-facts";
+
+/// The list that a document is in.
+pub fn section_of(document: &str) -> &'static str {
+    match document.strip_prefix("station.") {
+        Some(_) => FACTS,
+        None => CONTENT,
+    }
+}
+
+/// The page of a document; its form is at `/edit` below it.
+pub fn path_of(document: &str) -> String {
+    let name = document.strip_prefix("station.").unwrap_or(document);
+    format!("{}/{name}", section_of(document))
+}
+
+/// The document that an address is about.
+pub struct Document(pub &'static str);
+
+impl FromRequestParts<App> for Document {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, _: &App) -> Result<Self, Response> {
+        let path = parts.uri.path();
+        let path = path.strip_suffix("/edit").unwrap_or(path);
+        match DOCUMENTS.into_iter().find(|known| path_of(known) == path) {
+            Some(document) => Ok(Self(document)),
+            None => Err(failed("not_found").await),
+        }
+    }
+}
+
+/// The address of the form before there was a page to read. 307 keeps a form that is still open somewhere whole.
+pub async fn moved(Path(document): Path<String>, RawQuery(query): RawQuery) -> Response {
+    match DOCUMENTS.contains(&document.as_str()) {
+        true => {
+            let path = format!("{}/edit", path_of(&document));
+            Redirect::temporary(&with_query(&path, query)).into_response()
+        }
+        false => failed("not_found").await,
+    }
+}
+
+/// The drafts next to the latest release: what the lists, the pages of a document and the publish page are about.
 pub struct Site {
     pub drafts: Vec<(&'static str, Body)>,
     pub problems: Vec<Problem>,
@@ -47,19 +93,19 @@ impl Site {
     pub async fn load(app: &App) -> Result<Self, Response> {
         let load = async {
             let drafts = store::load_drafts(&app.pool);
-            let latest = store::latest_release(&app.pool);
-            try_join!(drafts, latest, store::list_releases(&app.pool))
+            let (drafts, latest) = try_join!(drafts, store::latest_release(&app.pool))?;
+            let release = match &latest {
+                Some(bundle) => store::release_info(&app.pool, bundle.id).await?,
+                None => None,
+            };
+            Ok((drafts, latest.zip(release)))
         };
-        let Some((drafts, latest, releases)) = answer(load).await else {
+        let Some((drafts, latest)) = answer(load).await else {
             return Err(failed("unavailable").await);
         };
         let drafts: Vec<_> = drafts.into_iter().map(|d| (d.document, d.body)).collect();
         let latest = match latest {
-            Some(bundle) => {
-                let released = from_release(&bundle).await?;
-                let release = releases.into_iter().find(|release| release.id == bundle.id);
-                release.map(|release| (release, released))
-            }
+            Some((bundle, release)) => Some((release, from_release(&bundle).await?)),
             None => None,
         };
         let empty: Vec<_> = DOCUMENTS.map(|d| (d, Body::empty(d))).into();
@@ -74,6 +120,52 @@ impl Site {
             drafts,
             latest,
         })
+    }
+
+    pub fn problems_of(&self, document: &str) -> Vec<Problem> {
+        let problems = self.problems.iter();
+        problems
+            .filter(|problem| problem.document == document)
+            .cloned()
+            .collect()
+    }
+
+    /// Complete or not, and changed since the latest release or not.
+    pub fn state_of(&self, document: &str) -> AnyView {
+        let changed = self.changes.iter().any(|(d, _)| *d == document).then(|| {
+            let text = match &self.latest {
+                Some((release, _)) => t("status.changed").with("n", release.id),
+                None => t("status.unreleased"),
+            };
+            chip("info", Icon::Edit, text)
+        });
+        let complete = complete(self.problems_of(document).len());
+        view! { <span class="chips">{complete} {changed}</span> }.into_any()
+    }
+
+    /// The draft, when the document is the one of a station.
+    fn station(&self, document: &str) -> Option<&StationFacts> {
+        match self.drafts.iter().find(|(d, _)| *d == document) {
+            Some((_, Body::Station(station))) => Some(station),
+            _ => None,
+        }
+    }
+
+    fn release_line(&self) -> Localized {
+        match &self.latest {
+            Some((release, _)) => t("documents.latest")
+                .with("n", release.id)
+                .with("time", moment(release.published_at))
+                .with("author", release.author.as_str()),
+            None => t("documents.no_release"),
+        }
+    }
+}
+
+pub fn complete(problems: usize) -> AnyView {
+    match problems {
+        0 => chip("ok", Icon::Ok, t("status.complete")),
+        n => chip("crit", Icon::Alert, t("status.problems").with("n", n)),
     }
 }
 
@@ -92,13 +184,47 @@ pub async fn from_release(bundle: &store::Bundle) -> Result<Vec<(&'static str, B
     }
 }
 
-pub async fn list(State(app): State<App>, SignedIn(user): SignedIn) -> Response {
-    let documents = DOCUMENTS.into_iter().filter(|d| user.can_view(d));
+#[derive(Clone, Copy, PartialEq)]
+enum By {
+    /// As in `DOCUMENTS`: from the top of the landing page to its end.
+    Place,
+    Saved,
+    Author,
+}
+
+impl Sort for By {
+    const ALL: &'static [(&'static str, Self)] = &[
+        ("place", Self::Place),
+        ("saved", Self::Saved),
+        ("author", Self::Author),
+    ];
+    const DEFAULT: (Self, bool) = (Self::Place, false);
+}
+
+type Asked = Query<HashMap<String, String>>;
+
+pub async fn content(State(app): State<App>, SignedIn(user): SignedIn, query: Asked) -> Response {
+    index(&app, &user, query, CONTENT, t("title.content")).await
+}
+
+pub async fn facts(State(app): State<App>, SignedIn(user): SignedIn, query: Asked) -> Response {
+    index(&app, &user, query, FACTS, t("title.facts")).await
+}
+
+async fn index(
+    app: &App,
+    user: &User,
+    Query(query): Asked,
+    section: &'static str,
+    title: Localized,
+) -> Response {
+    let documents = DOCUMENTS.into_iter().filter(|d| section_of(d) == section);
     let documents: Vec<_> = documents.collect();
-    if documents.is_empty() {
-        return no_access(&user).await;
+    let permission = view_permission(documents[0]);
+    if !user.can(&permission) {
+        return no_access(user, &permission).await;
     }
-    let site = match Site::load(&app).await {
+    let site = match Site::load(app).await {
         Ok(site) => site,
         Err(failure) => return failure,
     };
@@ -107,67 +233,104 @@ pub async fn list(State(app): State<App>, SignedIn(user): SignedIn) -> Response 
     };
     let of = Page {
         status: StatusCode::OK,
-        title: t("documents.title"),
-        section: "/admin",
-        user: Some(&user),
+        title: title.clone(),
+        section,
+        user: Some(user),
     };
-    page(of, move || list_view(&documents, &site, &saves)).await
+    let state = ListState::read(section, &query, &[]);
+    let may_review = user.can("releases.view");
+    page(of, move || {
+        index_view(title, documents, &site, &saves, state, may_review)
+    })
+    .await
 }
 
-fn list_view(
-    documents: &[&'static str],
+fn index_view(
+    title: Localized,
+    mut documents: Vec<&'static str>,
     site: &Site,
     saves: &HashMap<String, Revision>,
+    mut state: ListState<By>,
+    may_review: bool,
 ) -> AnyView {
-    let release = site.latest.as_ref().map(|(release, _)| release.id);
-    let row = |document: &'static str| {
-        let count = site
-            .problems
-            .iter()
-            .filter(|p| p.document == document)
-            .count();
-        let state = match count {
-            0 => chip("ok", Icon::Ok, t("status.complete")),
-            n => chip("crit", Icon::Alert, t("status.problems").with("n", n)),
-        };
-        let changed = site.changes.iter().any(|(d, _)| *d == document).then(|| {
-            let text = match release {
-                Some(id) => t("status.changed").with("n", id),
-                None => t("status.unreleased"),
-            };
-            chip("info", Icon::Edit, text)
-        });
-        view! {
-            <li class="row">
-                <div>
-                    <a class="row-name" href=format!("/admin/documents/{document}")>
-                        {tr(&format!("document.{document}"))}
-                    </a>
-                    <p class="muted">{tr(&format!("where.{document}"))}</p>
-                </div>
-                <p class="chips">{state} {changed}</p>
-                <p class="row-meta num">{saved_by(saves.get(document))}</p>
-            </li>
-        }
+    let total = documents.len() as i32;
+    let order = state.slice(total);
+    match order.sort {
+        By::Place => {}
+        By::Saved => documents.sort_by_key(|d| saves.get(*d).map(|last| last.saved_at)),
+        By::Author => documents.sort_by_key(|d| saves.get(*d).map(|last| &last.author)),
+    }
+    if order.descending {
+        documents.reverse();
+    }
+    let place = |name| {
+        state.column(name, By::Place, |document: &&str| {
+            let name = tr(&format!("document.{document}"));
+            view! { <a href=path_of(document)>{name}</a> }.into_any()
+        })
     };
-    let latest = match &site.latest {
-        Some((release, _)) => t("documents.latest")
-            .with("n", release.id)
-            .with("time", moment(release.published_at))
-            .with("author", release.author.as_str()),
-        None => t("documents.no_release"),
+    let mut columns = if site.station(documents[0]).is_some() {
+        let count = |of: fn(&StationFacts) -> usize| {
+            move |document: &&str| site.station(document).map(of).into_any()
+        };
+        let facts = count(|station| station.groups.iter().map(|group| group.facts.len()).sum());
+        let sources = count(|station| station.sources.len());
+        vec![
+            place(t("column.station")),
+            column(t("column.facts"), facts).numeric(),
+            column(t("column.sources"), sources).numeric(),
+        ]
+    } else {
+        let place_on_page = |document: &&str| {
+            let place = tr(&format!("where.{document}"));
+            view! { <span class="muted">{place}</span> }.into_any()
+        };
+        vec![
+            place(t("column.document")),
+            column(t("column.where"), place_on_page),
+        ]
+    };
+    let last = |show: fn(&Revision) -> AnyView| {
+        move |document: &&str| saves.get(*document).map(show).into_any()
+    };
+    columns.extend([
+        column(t("column.state"), |document: &&str| site.state_of(document)),
+        column(t("column.rev"), last(|last| last.rev.into_any())).numeric(),
+        state.column(
+            t("column.saved"),
+            By::Saved,
+            last(|last| when(last.saved_at)),
+        ),
+        state.column(
+            t("column.author"),
+            By::Author,
+            last(|last| who(&last.author)),
+        ),
+    ]);
+    let all = List {
+        caption: title.clone(),
+        columns,
+        rows: documents,
+        total,
+        filters: None,
+        empty: t("documents.no_release"),
     };
     view! {
         <div class="title-row">
             <div>
-                <h1>{tr("documents.title")}</h1>
-                <p class="muted">{both(latest)}</p>
+                <h1>{both(title)}</h1>
+                <p class="muted">{both(site.release_line())}</p>
             </div>
-            <a class="btn btn-primary" href="/admin/publish">{tr("documents.review")}</a>
+            {may_review.then(review_link)}
         </div>
-        <ul class="rows documents">{documents.iter().copied().map(row).collect_view()}</ul>
+        {list(&state, all)}
     }
     .into_any()
+}
+
+pub fn review_link() -> AnyView {
+    view! { <a class="btn btn-primary" href="/admin/publish">{tr("documents.review")}</a> }
+        .into_any()
 }
 
 /// "Revisi 3, 19 Desember 2026 14.05 WIB, oleh dida"
@@ -181,10 +344,6 @@ pub fn saved_by(save: Option<&Revision>) -> AnyView {
     })
 }
 
-fn known(document: &str) -> Option<&'static str> {
-    DOCUMENTS.into_iter().find(|known| *known == document)
-}
-
 /// The draft with its last save.
 async fn load(app: &App, document: &str) -> Option<(store::Draft, Option<Revision>)> {
     let load = async { try_join!(store::load_drafts(&app.pool), store::last_saves(&app.pool)) };
@@ -195,17 +354,14 @@ async fn load(app: &App, document: &str) -> Option<(store::Draft, Option<Revisio
     Some((draft, saves.remove(document)))
 }
 
-pub async fn show(
+pub async fn edit(
     State(app): State<App>,
     SignedIn(user): SignedIn,
-    Path(document): Path<String>,
-    Query(query): Query<HashMap<String, String>>,
+    Document(document): Document,
+    Query(query): Asked,
 ) -> Response {
-    let Some(document) = known(&document) else {
-        return failed("not_found").await;
-    };
     if !user.can_view(document) {
-        return no_access(&user).await;
+        return no_access(&user, &view_permission(document)).await;
     }
     let Some((draft, last)) = load(&app, document).await else {
         return failed("unavailable").await;
@@ -226,13 +382,10 @@ pub async fn show(
 /// Saves the form. Whatever goes wrong, the answer is the same form with the text that was sent.
 pub async fn save(
     State(app): State<App>,
-    Path(document): Path<String>,
+    Document(document): Document,
     headers: HeaderMap,
     sent: Result<Form<Vec<(String, String)>>, FormRejection>,
 ) -> Response {
-    let Some(document) = known(&document) else {
-        return failed("not_found").await;
-    };
     let sent = match sent {
         Ok(Form(pairs)) => form::read(document, pairs),
         Err(error) if error.status() == StatusCode::PAYLOAD_TOO_LARGE => {
@@ -313,5 +466,5 @@ async fn unavailable(user: &User, draft: Draft) -> Response {
 
 /// A redirect, so that a reload does not send the form again.
 fn saved(document: &str, rev: i32) -> Response {
-    Redirect::to(&format!("/admin/documents/{document}?saved={rev}")).into_response()
+    Redirect::to(&format!("{}/edit?saved={rev}", path_of(document))).into_response()
 }

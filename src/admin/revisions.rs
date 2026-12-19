@@ -1,0 +1,243 @@
+//! Every save: the list with its filters, and what one save changed.
+
+use std::collections::HashMap;
+
+use axum::{
+    extract::{Path, Query, State, rejection::PathRejection},
+    http::StatusCode,
+    response::Response,
+};
+use leptos::prelude::*;
+use time::{Date, OffsetDateTime, UtcOffset};
+
+use super::{
+    Page,
+    changes::changes_view,
+    documents::{path_of, saved_by},
+    failed, notice, page,
+    page::no_access,
+    table::{Column, List, ListState, Sort, column, list, when, who},
+};
+use crate::{
+    App, answer,
+    auth::{SignedIn, view_permission},
+    content::{Body, DOCUMENTS, Localized},
+    diff::diff,
+    i18n::{t, tr},
+    islands::both,
+    store::{self, Revision, RevisionFilter, RevisionSort, StoredRevision},
+    validate::date,
+};
+
+pub const PATH: &str = "/admin/revisions";
+const PERMISSION: &str = "revisions.view";
+
+impl Sort for RevisionSort {
+    const ALL: &'static [(&'static str, Self)] = &[
+        ("document", Self::Document),
+        ("saved", Self::Saved),
+        ("author", Self::Author),
+    ];
+    const DEFAULT: (Self, bool) = (Self::Saved, true);
+}
+
+fn name_cell(save: &Revision) -> AnyView {
+    tr(&format!("document.{}", save.document))
+}
+
+fn rev_cell(save: &Revision) -> AnyView {
+    let name = t("revisions.name").with("n", save.rev);
+    view! { <a href=format!("{PATH}/{}/{}", save.document, save.rev)>{both(name)}</a> }.into_any()
+}
+
+/// Of a short list without an order to choose.
+pub fn columns() -> [Column<'static, Revision>; 3] {
+    [
+        column(t("column.rev"), rev_cell),
+        column(t("column.saved"), |save: &Revision| when(save.saved_at)),
+        column(t("column.author"), |save: &Revision| who(&save.author)),
+    ]
+}
+
+/// The start of a day in Jakarta.
+fn start(day: Date) -> OffsetDateTime {
+    let jakarta = UtcOffset::from_hms(7, 0, 0).expect("a valid offset");
+    day.midnight().assume_offset(jakarta)
+}
+
+pub async fn index(
+    State(app): State<App>,
+    SignedIn(user): SignedIn,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    if !user.can(PERMISSION) {
+        return no_access(&user, PERMISSION).await;
+    }
+    // A revision shows the text of its document, so it needs that right too.
+    let documents = DOCUMENTS.into_iter().filter(|d| user.can_view(d));
+    let documents: Vec<_> = documents.collect();
+    if documents.is_empty() {
+        return no_access(&user, &view_permission(DOCUMENTS[0])).await;
+    }
+    let mut state = ListState::read(PATH, &query, &["document", "author", "from", "to"]);
+    let chosen = documents.iter().filter(|d| **d == state.filter("document"));
+    let chosen: Vec<_> = chosen.copied().collect();
+    let filter = RevisionFilter {
+        documents: match chosen.is_empty() {
+            true => documents.clone(),
+            false => chosen,
+        },
+        author: state.filter("author").to_owned(),
+        from: date(state.filter("from")).map(start),
+        before: date(state.filter("to")).and_then(Date::next_day).map(start),
+    };
+    let load = async {
+        let total = store::count_revisions(&app.pool, &filter).await?;
+        let total = i32::try_from(total).unwrap_or(i32::MAX);
+        let rows = store::list_revisions(&app.pool, &filter, state.slice(total)).await?;
+        Ok((total, rows))
+    };
+    let Some((total, rows)) = answer(load).await else {
+        return failed("unavailable").await;
+    };
+    let of = Page {
+        status: StatusCode::OK,
+        title: t("title.revisions"),
+        section: PATH,
+        user: Some(&user),
+    };
+    page(of, move || index_view(&documents, &state, rows, total)).await
+}
+
+fn index_view(
+    documents: &[&'static str],
+    state: &ListState<RevisionSort>,
+    rows: Vec<Revision>,
+    total: i32,
+) -> AnyView {
+    let option = |document: &&str| ((*document).to_owned(), t(&format!("document.{document}")));
+    let filters = view! {
+        {state.select("document", t("column.document"), documents.iter().map(option))}
+        {state.input("author", t("column.author"), "search")}
+        {state.input("from", t("revisions.from"), "date")}
+        {state.input("to", t("revisions.to"), "date")}
+    };
+    let [rev, ..] = columns();
+    let all = List {
+        caption: t("title.revisions"),
+        columns: vec![
+            state.column(t("column.document"), RevisionSort::Document, name_cell),
+            rev,
+            state.column(t("column.saved"), RevisionSort::Saved, |save: &Revision| {
+                when(save.saved_at)
+            }),
+            state.column(
+                t("column.author"),
+                RevisionSort::Author,
+                |save: &Revision| who(&save.author),
+            ),
+        ],
+        rows,
+        total,
+        filters: Some(filters.into_any()),
+        empty: t("revisions.none"),
+    };
+    view! {
+        <div class="title-row">
+            <div>
+                <h1>{tr("title.revisions")}</h1>
+                <p class="muted">{tr("revisions.intro")}</p>
+            </div>
+        </div>
+        {list(state, all)}
+    }
+    .into_any()
+}
+
+pub async fn show(
+    State(app): State<App>,
+    SignedIn(user): SignedIn,
+    path: Result<Path<(String, i32)>, PathRejection>,
+) -> Response {
+    let known = path.ok().and_then(|Path((document, rev))| {
+        let mut known = DOCUMENTS.into_iter();
+        known.find(|known| *known == document).zip(Some(rev))
+    });
+    let Some((document, rev)) = known else {
+        return failed("not_found").await;
+    };
+    for permission in [PERMISSION, &view_permission(document)] {
+        if !user.can(permission) {
+            return no_access(&user, permission).await;
+        }
+    }
+    let stored = match answer(store::revision(&app.pool, document, rev)).await {
+        Some(Some(stored)) => stored,
+        Some(None) => return failed("not_found").await,
+        None => return failed("unavailable").await,
+    };
+    let of = Page {
+        status: StatusCode::OK,
+        title: title_of(document, rev),
+        section: PATH,
+        user: Some(&user),
+    };
+    page(of, move || show_view(document, &stored)).await
+}
+
+fn title_of(document: &str, rev: i32) -> Localized {
+    t("revisions.title")
+        .with("document", t(&format!("document.{document}")))
+        .with("n", rev)
+}
+
+fn show_view(document: &'static str, stored: &StoredRevision) -> AnyView {
+    let StoredRevision {
+        revision,
+        body,
+        previous,
+    } = stored;
+    let name = |rev: i32| t("revisions.name").with("n", rev);
+    let new = Body::parse(document, body);
+    let old = match previous {
+        Some(body) => Body::parse(document, body),
+        None => Ok(Body::empty(document)),
+    };
+    let before = match previous {
+        Some(_) => name(revision.rev - 1),
+        None => t("diff.none"),
+    };
+    let first = previous
+        .is_none()
+        .then(|| view! { <p class="muted">{tr("revisions.first")}</p> });
+    let changes = match (old, new) {
+        (Ok(old), Ok(new)) => match diff(document, &old, &new) {
+            changes if changes.is_empty() => {
+                view! { <p class="panel">{tr("releases.no_changes")}</p> }.into_any()
+            }
+            changes => changes_view(vec![(document, changes)], before, name(revision.rev)),
+        },
+        _ => notice("warn", t("revisions.other_shape"), ()),
+    };
+    let older = previous.is_some().then(|| {
+        let href = format!("{PATH}/{document}/{}", revision.rev - 1);
+        let text = t("revisions.older").with("n", revision.rev - 1);
+        view! { <a class="btn" href=href>{both(text)}</a> }
+    });
+    view! {
+        <p class="back"><a href=PATH>{tr("back.revisions")}</a></p>
+        <div class="title-row">
+            <div>
+                <h1>{both(title_of(document, revision.rev))}</h1>
+                <p class="muted num">{saved_by(Some(revision))}</p>
+                {first}
+            </div>
+            <div class="actions">
+                {older}
+                <a class="btn" href=path_of(document)>{tr("revisions.document")}</a>
+            </div>
+        </div>
+        {changes}
+    }
+    .into_any()
+}

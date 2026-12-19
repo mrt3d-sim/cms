@@ -430,10 +430,7 @@ async fn process_imports_stdin_into_an_empty_cms_only() {
     let (ok, log) = import(SEED);
     assert!(!ok);
     assert!(log.contains("already"), "{log}");
-    assert_eq!(
-        store::list_releases(&db.pool().await).await.unwrap().len(),
-        1
-    );
+    assert_eq!(store::latest_id(&db.pool().await).await.unwrap(), 1);
     db.drop().await;
 
     let output = cms(&dsn).arg("imprt").output().unwrap();

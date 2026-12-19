@@ -4,7 +4,7 @@
 use std::{collections::BTreeMap, fmt::Display, sync::LazyLock};
 
 use leptos::prelude::*;
-use time::OffsetDateTime;
+use time::{Date, OffsetDateTime};
 
 use crate::{content::Localized, islands::both, validate::jakarta};
 
@@ -78,6 +78,39 @@ pub fn moment(at: OffsetDateTime) -> Localized {
     Localized {
         id: format!("{day} {} {year} {hour:02}.{minute:02} WIB", month.id),
         en: format!("{day} {} {year} {hour:02}:{minute:02} WIB", month.en),
+    }
+}
+
+/// "1 Desember 2026"
+pub fn day(date: Date) -> Localized {
+    same("{day} {month} {year}")
+        .with("day", i32::from(date.day()))
+        .with("month", t(&format!("month.{}", u8::from(date.month()))))
+        .with("year", date.year())
+}
+
+/// "1.126", and "1,126" in English.
+pub fn number(number: i32) -> Localized {
+    let digits = number.to_string();
+    let mut grouped = String::new();
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    Localized {
+        id: grouped.replace(',', "."),
+        en: grouped,
+    }
+}
+
+/// "12,3 kB", and "12.3 kB" in English.
+pub fn kilobytes(bytes: i32) -> Localized {
+    let en = format!("{:.1} kB", f64::from(bytes) / 1000.0);
+    Localized {
+        id: en.replace('.', ","),
+        en,
     }
 }
 
@@ -185,5 +218,20 @@ mod tests {
         let text = moment(at);
         assert_eq!(text.id, "1 Januari 2027 00.35 WIB");
         assert_eq!(text.en, "1 January 2027 00:35 WIB");
+    }
+
+    #[test]
+    fn numbers_follow_the_language() {
+        for (n, id, en) in [
+            (0, "0", "0"),
+            (163, "163", "163"),
+            (1_126, "1.126", "1,126"),
+            (12_345_678, "12.345.678", "12,345,678"),
+        ] {
+            let text = number(n);
+            assert_eq!((text.id.as_str(), text.en.as_str()), (id, en));
+        }
+        let size = kilobytes(12_345);
+        assert_eq!((size.id.as_str(), size.en.as_str()), ("12,3 kB", "12.3 kB"));
     }
 }

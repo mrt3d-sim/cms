@@ -272,7 +272,8 @@ fn is_source_url(url: &str) -> bool {
     })
 }
 
-fn date(text: &str) -> Option<Date> {
+/// A date as `2026-12-19`.
+pub fn date(text: &str) -> Option<Date> {
     Date::parse(text, &Iso8601::DATE)
         .ok()
         // ISO 8601 has more ways to write a date than the contract allows.

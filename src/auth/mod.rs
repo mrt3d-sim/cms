@@ -108,7 +108,7 @@ impl User {
 
     /// May read the drafts of this document.
     pub fn can_view(&self, document: &str) -> bool {
-        self.can(&format!("{}.view", module(document)))
+        self.can(&view_permission(document))
     }
 
     /// Also needs the right to read it: a refused save shows the text of somebody else.
@@ -123,6 +123,10 @@ impl User {
     pub(crate) fn issued_at(&self) -> i64 {
         self.issued_at
     }
+}
+
+pub(crate) fn view_permission(document: &str) -> String {
+    format!("{}.view", module(document))
 }
 
 /// The module of the permissions for a document.

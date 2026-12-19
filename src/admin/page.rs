@@ -17,11 +17,12 @@ use leptos::{nonce::use_nonce, prelude::*};
 use leptos_axum::ResponseOptions;
 use time::OffsetDateTime;
 
+use super::rail::rail;
 use crate::{
     App,
     auth::User,
     config::Config,
-    content::{DOCUMENTS, Localized},
+    content::Localized,
     i18n::{same, t, tr},
     icons::{Icon, icon},
     islands::{Choice, Pref, PrefMenu, Session, both},
@@ -67,7 +68,7 @@ pub fn assets(site: &str) -> Router<App> {
 pub struct Page<'a> {
     pub status: StatusCode,
     pub title: Localized,
-    /// The menu entry this page belongs to, by its address.
+    /// The item of the navigation that this page belongs to, by its address.
     pub section: &'static str,
     /// `None` for somebody who is not signed in.
     pub user: Option<&'a User>,
@@ -130,15 +131,13 @@ pub async fn failed_with(
     .await
 }
 
-/// For a page that this account may not see.
-pub async fn no_access(user: &User) -> Response {
+/// For a page that this account may not see, because it has no `permission`.
+pub async fn no_access(user: &User, permission: &str) -> Response {
     let config = CONFIG.with(Arc::clone);
-    message(
-        "no_access",
-        Some(user),
-        t("error.no_access.body"),
-        move || sign_out(&config, "btn"),
-    )
+    let body = t("error.no_access.body").with("permission", permission);
+    message("no_access", Some(user), body, move || {
+        sign_out(&config, "btn")
+    })
     .await
 }
 
@@ -243,29 +242,14 @@ fn shell(
     body: AnyView,
 ) -> AnyView {
     let title = same("{title} · MRT3D Sim").with("title", title);
-    let nav = user.as_ref().map(|user| {
-        let entry = |path: &'static str, name: AnyView| {
-            let current = (section == path).then_some("page");
-            view! { <a class="header-control" href=path aria-current=current>{name}</a> }
-        };
-        view! {
-            <nav class="nav" aria-labelledby="nav-name">
-                <span class="sr-only" id="nav-name">{tr("nav.name")}</span>
-                {DOCUMENTS
-                    .iter()
-                    .any(|document| user.can_view(document))
-                    .then(|| entry("/admin", tr("nav.documents")))}
-                {user.can("releases.view").then(|| entry("/admin/releases", tr("nav.releases")))}
-            </nav>
-        }
-    });
+    let rail = user.as_ref().and_then(|user| rail(user, section));
     let account = user.map(|user| {
         let age = OffsetDateTime::now_utc().unix_timestamp() - user.issued_at();
         view! {
             <div class="account">
                 <p>
                     <span class="sr-only">{tr("account.signed_in")} " "</span>
-                    <b>{user.login().to_owned()}</b>
+                    <b title=user.login().to_owned()>{user.login().to_owned()}</b>
                 </p>
                 <a class="header-control" href=config.at_auth("/account", "/admin")>{tr("account.own")}</a>
                 {sign_out(config, "header-control")}
@@ -302,13 +286,15 @@ fn shell(
                             {icon(Icon::Close, 20, "icon-close")}
                         </button>
                         <div class="header-tools" id="header-tools" popover="auto">
-                            {nav}
                             {menus()}
                             {account}
                         </div>
                     </div>
                 </header>
-                <main id="main" tabindex="-1">{body}</main>
+                <div class="shell">
+                    {rail}
+                    <main id="main" tabindex="-1">{body}</main>
+                </div>
                 // NFR-10: at the bottom of every view, over everything else.
                 <footer class="disclaimer" data-testid="disclaimer">
                     {icon(Icon::Info, 16, "")}

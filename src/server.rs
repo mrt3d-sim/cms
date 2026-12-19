@@ -4,7 +4,7 @@ use std::{sync::Arc, time::Duration};
 
 use axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, State},
+    extract::{DefaultBodyLimit, RawQuery, State},
     http::StatusCode,
     middleware,
     response::Redirect,
@@ -64,7 +64,7 @@ pub fn router(pool: PgPool, config: Config) -> Router {
         .route_layer(DefaultBodyLimit::max(8 * 1024))
         .route_layer(middleware::from_fn(auth::no_store));
     Router::new()
-        .route("/", get(Redirect::to("/admin")))
+        .route("/", get(start))
         .merge(assets)
         .merge(public)
         .merge(private)
@@ -79,6 +79,11 @@ pub fn router(pool: PgPool, config: Config) -> Router {
         ))
         .with_state(app)
         .layer(middleware::from_fn(log::request_id))
+}
+
+/// Decision 225. The query is for the admin: other apps hand over the language and the theme in it.
+async fn start(RawQuery(query): RawQuery) -> Redirect {
+    Redirect::to(&admin::with_query("/admin", query))
 }
 
 async fn healthz() -> Json<Value> {

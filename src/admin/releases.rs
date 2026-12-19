@@ -18,26 +18,40 @@ use time::Date;
 use super::{
     Page,
     changes::{Changes, changes_view, compare, problem_links},
-    documents::{Site, from_release},
+    documents::{Site, from_release, path_of, review_link},
     failed, notice, page,
     page::{chip, forbidden, no_access, send_again},
+    table::{List, ListState, Sort, column, list as list_of, when, who},
 };
 use crate::{
     App, answer, attempt,
     auth::{NoUser, Reason, SignedIn, User},
     content::{Body, Localized, to_bundle},
-    i18n::{moment, t, tr},
+    i18n::{kilobytes, moment, t, tr},
     icons::Icon,
     islands::both,
     push,
-    store::{self, Error, Release, Seen},
+    store::{self, Error, Release, ReleaseSort, Seen},
     validate::{Problem, today},
 };
 
 type Documents = Vec<(&'static str, Body)>;
 
+const PATH: &str = "/admin/releases";
+const PERMISSION: &str = "releases.view";
+
+impl Sort for ReleaseSort {
+    const ALL: &'static [(&'static str, Self)] = &[
+        ("number", Self::Number),
+        ("published", Self::Published),
+        ("author", Self::Author),
+        ("size", Self::Size),
+    ];
+    const DEFAULT: (Self, bool) = (Self::Number, true);
+}
+
 fn release_path(id: i32) -> String {
-    format!("/admin/releases/{id}")
+    format!("{PATH}/{id}")
 }
 
 fn name(id: i32) -> Localized {
@@ -79,8 +93,8 @@ async fn refused(
 }
 
 pub async fn review(State(app): State<App>, SignedIn(user): SignedIn) -> Response {
-    if !user.can("releases.view") {
-        return no_access(&user).await;
+    if !user.can(PERMISSION) {
+        return no_access(&user, PERMISSION).await;
     }
     review_page(&app, &user, StatusCode::OK).await
 }
@@ -94,7 +108,7 @@ async fn review_page(app: &App, user: &User, status: StatusCode) -> Response {
     let of = Page {
         status,
         title: t("publish.title"),
-        section: "/admin",
+        section: PATH,
         user: Some(user),
     };
     let may_publish = user.can("releases.publish");
@@ -138,7 +152,7 @@ fn review_view(site: Site, may_publish: bool, status: StatusCode, today: Date) -
         }
     });
     view! {
-        <p class="back"><a href="/admin">{tr("editor.back")}</a></p>
+        <p class="back"><a href=PATH>{tr("back.releases")}</a></p>
         <h1>{tr("publish.title")}</h1>
         <p class="muted">{both(t("publish.intro").with("n", next))}</p>
         {moved}
@@ -156,7 +170,7 @@ fn blocked(problems: &[Problem]) -> AnyView {
         let of_document: Vec<_> = of_document.cloned().collect();
         view! {
             <h3>{tr(&format!("document.{document}"))}</h3>
-            {problem_links(&of_document, &format!("/admin/documents/{document}"))}
+            {problem_links(&of_document, &format!("{}/edit", path_of(document)))}
         }
     });
     let lists = lists.collect_view();
@@ -219,59 +233,116 @@ pub async fn list(
     SignedIn(user): SignedIn,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
-    if !user.can("releases.view") {
-        return no_access(&user).await;
+    if !user.can(PERMISSION) {
+        return no_access(&user, PERMISSION).await;
     }
-    let Some(releases) = answer(store::list_releases(&app.pool)).await else {
+    let mut state = ListState::read(PATH, &query, &[]);
+    let load = async {
+        let latest = store::latest_id(&app.pool).await?;
+        let rows = store::list_releases(&app.pool, state.slice(latest)).await?;
+        Ok((latest, rows))
+    };
+    let Some((latest, rows)) = answer(load).await else {
         return failed("unavailable").await;
     };
     let of = Page {
         status: StatusCode::OK,
-        title: t("releases.title"),
-        section: "/admin/releases",
+        title: t("title.releases"),
+        section: PATH,
         user: Some(&user),
     };
     // Only about the release that is the latest, so an old address says nothing wrong.
-    let latest = releases.first().map(|release| release.id);
-    let is_latest = |name: &str| {
-        let id = query.get(name).and_then(|id| id.parse().ok());
-        id.filter(|_| id == latest)
+    let is_latest = |name: &str| query.get(name).is_some_and(|id| *id == latest.to_string());
+    let done = if is_latest("published") {
+        Some(t("releases.published").with("n", latest))
+    } else if is_latest("restored") {
+        Some(t("releases.restored").with("n", latest))
+    } else {
+        None
     };
-    let done = match (is_latest("published"), is_latest("restored")) {
-        (Some(id), _) => Some(t("releases.published").with("n", id)),
-        (_, Some(id)) => Some(t("releases.restored").with("n", id)),
-        _ => None,
-    };
-    page(of, move || list_view(releases, done)).await
+    let pushes = app.pusher.is_some();
+    page(of, move || list_view(&state, rows, latest, pushes, done)).await
 }
 
-fn list_view(releases: Vec<Release>, done: Option<Localized>) -> AnyView {
-    let latest = releases.first().map(|release| release.id);
-    let row = |release: Release| {
-        let is_latest = Some(release.id) == latest;
-        view! {
-            <li class="row">
-                <p class="chips">
-                    <a class="row-name" href=release_path(release.id)>{both(name(release.id))}</a>
-                    {is_latest.then(|| chip("ok", Icon::Ok, t("status.latest")))}
-                </p>
-                <p class="num">{both(moment(release.published_at))}</p>
-                <p>{release.author}</p>
-                <p><code title=release.sha256.clone()>{short(&release.sha256)}</code></p>
-            </li>
-        }
+/// Whether the release reached `web`. `pushes`: this cms has a key for that.
+fn in_web(release: &Release, latest: i32, pushes: bool) -> AnyView {
+    match release.pushed_at {
+        Some(_) => chip("ok", Icon::Ok, t("web.yes")),
+        // A later release went instead, or the push failed.
+        None if release.id < latest => chip("neutral", Icon::Minus, t("web.no")),
+        None if pushes => chip("warn", Icon::Alert, t("web.not_yet")),
+        None => chip("neutral", Icon::Minus, t("web.stored")),
+    }
+}
+
+fn list_view(
+    state: &ListState<ReleaseSort>,
+    rows: Vec<Release>,
+    latest: i32,
+    pushes: bool,
+    done: Option<Localized>,
+) -> AnyView {
+    let on_the_way = pushes && rows.iter().any(|r| r.id == latest && r.pushed_at.is_none());
+    let done = done.map(|done| {
+        let wait = on_the_way.then(|| view! { <p>{tr("web.on_the_way")}</p> });
+        notice("ok", done, wait)
+    });
+    let intro = match pushes {
+        true => tr("releases.intro"),
+        false => tr("releases.intro_stored"),
     };
-    let none = releases
-        .is_empty()
-        .then(|| view! { <p class="panel">{tr("releases.none")}</p> });
+    let number = |release: &Release| {
+        let is_latest = release.id == latest;
+        view! {
+            <span class="chips">
+                <a href=release_path(release.id)>{both(name(release.id))}</a>
+                {is_latest.then(|| chip("info", Icon::Package, t("status.latest")))}
+            </span>
+        }
+        .into_any()
+    };
+    let columns = vec![
+        state.column(t("column.release"), ReleaseSort::Number, number),
+        state.column(
+            t("column.published"),
+            ReleaseSort::Published,
+            |release: &Release| when(release.published_at),
+        ),
+        state.column(
+            t("column.author"),
+            ReleaseSort::Author,
+            |release: &Release| who(&release.author),
+        ),
+        column(t("column.web"), |release: &Release| {
+            in_web(release, latest, pushes)
+        }),
+        state
+            .column(t("column.size"), ReleaseSort::Size, |release: &Release| {
+                both(kilobytes(release.size))
+            })
+            .numeric(),
+        column(t("column.sha256"), |release: &Release| {
+            view! { <code title=release.sha256.clone()>{short(&release.sha256)}</code> }.into_any()
+        }),
+    ];
+    let all = List {
+        caption: t("title.releases"),
+        columns,
+        rows,
+        total: latest,
+        filters: None,
+        empty: t("releases.none"),
+    };
     view! {
         <div class="title-row">
-            <h1>{tr("releases.title")}</h1>
-            <a class="btn btn-primary" href="/admin/publish">{tr("documents.review")}</a>
+            <div>
+                <h1>{tr("title.releases")}</h1>
+                <p class="muted">{intro}</p>
+            </div>
+            {review_link()}
         </div>
-        {done.map(|done| notice("ok", done, ()))}
-        {none}
-        <ul class="rows releases">{releases.into_iter().map(row).collect_view()}</ul>
+        {done}
+        {list_of(state, all)}
     }
     .into_any()
 }
@@ -294,12 +365,14 @@ impl OneRelease {
         let Ok(Path(id)) = id else {
             return Err(failed("not_found").await);
         };
-        let Some(releases) = answer(store::list_releases(&app.pool)).await else {
-            return Err(failed("unavailable").await);
+        let load = async {
+            let release = store::release_info(&app.pool, id).await?;
+            Ok((release, store::latest_id(&app.pool).await?))
         };
-        let latest = releases.first().map_or(0, |release| release.id);
-        let Some(release) = releases.into_iter().find(|release| release.id == id) else {
-            return Err(failed("not_found").await);
+        let (release, latest) = match answer(load).await {
+            Some((Some(release), latest)) => (release, latest),
+            Some((None, _)) => return Err(failed("not_found").await),
+            None => return Err(failed("unavailable").await),
         };
         Ok(Self {
             release,
@@ -313,7 +386,25 @@ impl OneRelease {
         t("releases.meta")
             .with("time", moment(self.release.published_at))
             .with("author", self.release.author.as_str())
+            .with("size", kilobytes(self.release.size))
             .with("hash", short(&self.release.sha256).as_str())
+    }
+
+    /// Whether it reached `web`, when, and with which commit.
+    fn web(&self, pushes: bool) -> AnyView {
+        let release = &self.release;
+        let detail = release.pushed_at.map(|at| {
+            let commit = match &release.commit_sha {
+                Some(sha) => {
+                    let href = format!("https://github.com/{}/commit/{sha}", push::REPO);
+                    view! { <a href=href>{tr("web.commit")} " " {sha.chars().take(7).collect::<String>()}</a> }
+                        .into_any()
+                }
+                None => tr("web.same"),
+            };
+            view! { <span class="muted num">{both(moment(at))}</span> {commit} }
+        });
+        view! { <p class="state">{in_web(release, self.latest, pushes)} {detail}</p> }.into_any()
     }
 }
 
@@ -338,8 +429,8 @@ pub async fn show(
     id: Result<Path<i32>, PathRejection>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
-    if !user.can("releases.view") {
-        return no_access(&user).await;
+    if !user.can(PERMISSION) {
+        return no_access(&user, PERMISSION).await;
     }
     let one = match OneRelease::load(&app, id).await {
         Ok(one) => one,
@@ -365,18 +456,21 @@ pub async fn show(
     let of = Page {
         status: StatusCode::OK,
         title: name(one.release.id),
-        section: "/admin/releases",
+        section: PATH,
         user: Some(&user),
     };
     let may_restore = user.can("releases.restore");
+    let pushes = app.pusher.is_some();
     page(of, move || {
-        show_view(one, changes, with_drafts, may_restore)
+        let web = one.web(pushes);
+        show_view(one, web, changes, with_drafts, may_restore)
     })
     .await
 }
 
 fn show_view(
     one: OneRelease,
+    web: AnyView,
     changes: Option<Changes>,
     with_drafts: bool,
     may_restore: bool,
@@ -402,11 +496,12 @@ fn show_view(
     });
     let meta = one.meta();
     view! {
-        <p class="back"><a href="/admin/releases">{tr("releases.back")}</a></p>
+        <p class="back"><a href=PATH>{tr("back.releases")}</a></p>
         <div class="title-row">
             <div>
                 <h1>{both(name(id))}</h1>
                 <p class="muted num">{both(meta)}</p>
+                {web}
             </div>
             {restore}
         </div>
@@ -431,8 +526,8 @@ pub async fn confirm_restore(
     SignedIn(user): SignedIn,
     id: Result<Path<i32>, PathRejection>,
 ) -> Response {
-    if !user.can("releases.view") {
-        return no_access(&user).await;
+    if !user.can(PERMISSION) {
+        return no_access(&user, PERMISSION).await;
     }
     restore_page(&app, &user, id, StatusCode::OK, None).await
 }
@@ -456,7 +551,7 @@ async fn restore_page(
     let of = Page {
         status,
         title: t("restore.title").with("n", one.release.id),
-        section: "/admin/releases",
+        section: PATH,
         user: Some(user),
     };
     let may_restore = user.can("releases.restore");
@@ -498,7 +593,7 @@ fn restore_view(
     };
     let meta = one.meta();
     view! {
-        <p class="back"><a href="/admin/releases">{tr("releases.back")}</a></p>
+        <p class="back"><a href=PATH>{tr("back.releases")}</a></p>
         <h1>{both(t("restore.title").with("n", id))}</h1>
         <p class="muted num">{both(meta)}</p>
         {refused}

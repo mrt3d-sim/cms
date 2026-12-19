@@ -23,7 +23,8 @@ use tonic::Code;
 use tower::ServiceExt;
 
 const ORIGIN: &str = "http://localhost:8082";
-const HERO: &str = "/admin/documents/hero";
+const HERO: &str = "/admin/content/hero/edit";
+const STATION: &str = "/admin/station-facts/BHI/edit";
 
 struct Answer {
     status: u16,
@@ -158,10 +159,18 @@ async fn every_page_needs_a_session_and_has_the_safe_headers() {
     };
     let nobody = HeaderMap::new();
     for (path, status) in [
-        ("/admin", 200),
+        ("/admin/content", 200),
+        ("/admin/content?sort=saved&dir=desc&page=7", 200),
+        ("/admin/content/hero", 200),
         (HERO, 200),
-        ("/admin/documents/station.BHI", 200),
-        ("/admin/documents/nope", 404),
+        ("/admin/content/nope", 404),
+        ("/admin/content/nope/edit", 404),
+        ("/admin/content/station.BHI", 404),
+        ("/admin/content/BHI", 404),
+        ("/admin/station-facts", 200),
+        ("/admin/station-facts/BHI", 200),
+        (STATION, 200),
+        ("/admin/station-facts/hero", 404),
         ("/admin/publish", 200),
         ("/admin/releases", 200),
         ("/admin/releases/1", 200),
@@ -169,6 +178,17 @@ async fn every_page_needs_a_session_and_has_the_safe_headers() {
         ("/admin/releases/2", 404),
         ("/admin/releases/x", 404),
         ("/admin/releases/1/restore", 200),
+        ("/admin/revisions", 200),
+        (
+            "/admin/revisions?document=nope&author=%00%25&from=x&to=9999-12-31&size=7",
+            200,
+        ),
+        ("/admin/revisions/hero/1", 200),
+        ("/admin/revisions/station.BHI/1", 200),
+        ("/admin/revisions/hero/2", 404),
+        ("/admin/revisions/hero/x", 404),
+        ("/admin/revisions/nope/1", 404),
+        ("/admin/access", 403),
     ] {
         let refused = get(&site.app, path, &nobody).await;
         assert_eq!(refused.status, 303, "{path}");
@@ -300,7 +320,7 @@ async fn lists_change_in_the_form_and_are_saved_later() {
     let Some(site) = site("admin_lists").await else {
         return;
     };
-    let path = "/admin/documents/station.BHI";
+    let path = STATION;
     let mut form = fields(&[
         ("rev", "1"),
         ("sources[0].key", "a"),
@@ -451,38 +471,74 @@ async fn an_account_sees_only_what_it_may() {
     };
     let app = &site.app;
     let sign_out = format!(r#"action="{ISSUER}/v1/session/sign-out""#);
-    let station = "/admin/documents/station.BHI";
-    let pages = ["/admin", HERO, station, "/admin/publish", "/admin/releases"];
-    let more = ["/admin/releases/1", "/admin/releases/1/restore"];
+    let pages = [
+        ("/admin/content", "content.view"),
+        ("/admin/content/hero", "content.view"),
+        (HERO, "content.view"),
+        ("/admin/station-facts", "station_facts.view"),
+        ("/admin/station-facts/BHI", "station_facts.view"),
+        (STATION, "station_facts.view"),
+        ("/admin/publish", "releases.view"),
+        ("/admin/releases", "releases.view"),
+        ("/admin/releases/1", "releases.view"),
+        ("/admin/releases/1/restore", "releases.view"),
+        ("/admin/revisions", "revisions.view"),
+        ("/admin/revisions/hero/1", "revisions.view"),
+    ];
 
     let operator = session("op", "operator");
-    for path in pages.into_iter().chain(more) {
+    for (path, permission) in pages.into_iter().chain([("/admin", "content.view")]) {
         let page = get(app, path, &operator).await;
         assert_eq!(page.status, 403, "{path}");
         assert!(page.has("Your account may not open this page"), "{path}");
-        assert!(page.has(&sign_out) && page.has("<b>op</b>"), "{path}");
-        assert!(!page.has("station, simulated"), "{path}");
+        assert!(page.has(&format!("the permission {permission}.")), "{path}");
+        assert!(page.has(&sign_out) && page.has("op</b>"), "{path}");
+        assert!(
+            !page.has("station, simulated") && !page.has("rail-item"),
+            "{path}"
+        );
     }
     // Reads everything, and has no button to change it.
     let viewer = session("vi", "viewer");
-    for path in pages.into_iter().chain(more) {
+    for (path, _) in pages {
         assert_eq!(get(app, path, &viewer).await.status, 200, "{path}");
     }
+    let page = get(app, "/admin/content/hero", &viewer).await;
+    assert!(page.has("may only read this document") && !page.has(HERO));
+    let page = get(app, "/admin/content/hero", &site.editor).await;
+    assert!(!page.has("may only read this document") && page.has(HERO));
     let page = get(app, HERO, &viewer).await;
     assert!(page.has("may only read this document") && !page.has("Save draft"));
     let page = get(app, HERO, &site.editor).await;
     assert!(!page.has("may only read this document") && page.has("Save draft"));
-    let page = get(app, more[1], &viewer).await;
+    let page = get(app, "/admin/releases/1/restore", &viewer).await;
     assert!(page.has("Your account may not restore a release.") && !page.has("name=\"latest\""));
 
     // One module of the two.
     let facts = claims("fa", &["station_facts.view"]);
     let facts = cookie(&signed("test", &facts));
-    let list = get(app, "/admin", &facts).await;
-    assert!(list.has("/admin/documents/station.BHI") && !list.has(HERO));
-    assert!(!list.has(r#"href="/admin/releases""#));
+    let list = get(app, "/admin/station-facts", &facts).await;
+    assert!(list.has("/admin/station-facts/BHI") && !list.has("/admin/publish"));
+    assert!(!list.has("/admin/releases") && !list.has("/admin/content"));
     assert_eq!(get(app, HERO, &facts).await.status, 403);
-    assert_eq!(get(app, station, &facts).await.status, 200);
+    let page = get(app, "/admin/station-facts/BHI", &facts).await;
+    assert!(page.status == 200 && !page.has("/admin/revisions"));
+
+    // A revision is a text of its document.
+    let both = claims("fr", &["station_facts.view", "revisions.view"]);
+    let both = cookie(&signed("test", &both));
+    let list = get(app, "/admin/revisions?document=hero", &both).await;
+    assert!(list.has("/admin/revisions/station.BHI/1") && !list.has("/admin/revisions/hero/1"));
+    assert_eq!(
+        get(app, "/admin/revisions/station.BHI/1", &both)
+            .await
+            .status,
+        200
+    );
+    let refused = get(app, "/admin/revisions/hero/1", &both).await;
+    assert!(refused.status == 403 && refused.has("the permission content.view."));
+    let none = cookie(&signed("test", &claims("no", &["revisions.view"])));
+    assert_eq!(get(app, "/admin/revisions", &none).await.status, 403);
     site.db.drop().await;
 }
 
@@ -495,14 +551,155 @@ async fn the_text_comes_back_when_postgres_or_auth_is_away() {
     let page = post(&app, HERO, &who, &hero(1, "Typed")).await;
     assert_eq!(page.status, 503);
     assert!(page.has(r#"value="Typed""#) && page.has("The database does not answer"));
-    assert_eq!(get(&app, "/admin", &who).await.status, 503);
+    assert_eq!(get(&app, "/admin/content", &who).await.status, 503);
 
     let away = [("CMS_AUTH_JWKS_URL", "http://127.0.0.1:1/keys")];
     let app = cms::router(pool(), auth.config(&away));
     let page = post(&app, HERO, &who, &hero(1, "Typed")).await;
     assert_eq!(page.status, 503);
     assert!(page.has(r#"value="Typed""#) && page.has("The sign-in service does not answer"));
-    let page = get(&app, "/admin", &who).await;
+    let page = get(&app, "/admin/content", &who).await;
     assert_eq!(page.status, 503);
     assert!(page.has("The sign-in service does not answer"));
+}
+
+#[tokio::test]
+async fn the_start_is_the_first_page_that_the_account_may_see() {
+    let Some(site) = site("admin_start").await else {
+        return;
+    };
+    let first = async |path: &str, permissions: &[&str]| {
+        let who = cookie(&signed("test", &claims("a", permissions)));
+        let answer = get(&site.app, path, &who).await;
+        (answer.status, answer.header(header::LOCATION).to_owned())
+    };
+    let revisions = &["revisions.view", "releases.view"][..];
+    for (path, permissions, to) in [
+        (
+            "/admin",
+            &["content.view", "releases.view"][..],
+            "/admin/content",
+        ),
+        ("/admin", &["station_facts.view"], "/admin/station-facts"),
+        ("/admin", revisions, "/admin/releases"),
+        // What the other apps hand over goes along.
+        (
+            "/admin?theme=dark&lang=en",
+            revisions,
+            "/admin/releases?theme=dark&lang=en",
+        ),
+        ("/?theme=dark", &[], "/admin?theme=dark"),
+    ] {
+        let answer = first(path, permissions).await;
+        assert_eq!(answer, (303, to.to_owned()), "{path}");
+    }
+    assert_eq!(first("/admin", &["sim.control"]).await.0, 403);
+
+    // The addresses from before.
+    for (path, to) in [
+        (
+            "/admin/documents/hero?lang=en",
+            "/admin/content/hero/edit?lang=en",
+        ),
+        ("/admin/documents/station.BHI", STATION),
+    ] {
+        assert_eq!(first(path, &[]).await, (307, to.to_owned()), "{path}");
+    }
+    assert_eq!(first("/admin/documents/nope", &[]).await.0, 404);
+    site.db.drop().await;
+}
+
+#[tokio::test]
+async fn revisions_and_releases_say_what_happened() {
+    let Some(site) = site("admin_lists_show").await else {
+        return;
+    };
+    let app = &site.app;
+    for rev in 1..=26 {
+        let saved = post(app, HERO, &site.editor, &hero(rev, &format!("Title {rev}"))).await;
+        assert_eq!(saved.status, 303);
+    }
+    let list = async |query: &str| {
+        let path = format!("/admin/revisions{query}");
+        get(app, &path, &site.owner).await
+    };
+    let first = list("").await;
+    assert!(first.has("Page 1 of 2 \u{b7} 33 rows"));
+    assert!(first.has("/admin/revisions/hero/27") && !first.has("/admin/revisions/hero/2\""));
+    assert!(first.has(r#"aria-sort="descending""#));
+    let last = list("?page=9").await;
+    assert!(last.has("Page 2 of 2") && last.has("/admin/revisions/hero/2\""));
+    let own = list("?author=edi&document=hero&size=50").await;
+    assert!(own.has("Page 1 of 1 \u{b7} 26 rows") && !own.has("command line"));
+    assert!(
+        list("?document=story")
+            .await
+            .has("/admin/revisions/story/1")
+    );
+    let none = list("?author=nobody").await;
+    assert!(none.has("No row matches this filter.") && none.has("Reset"));
+    assert!(
+        list("?to=2020-01-01")
+            .await
+            .has("No row matches this filter.")
+    );
+
+    let third = list("/hero/3").await;
+    assert!(third.has("Title 1") && third.has("Title 2") && !third.has("Title 3"));
+    assert!(list("/hero/1").await.has("This is the first revision"));
+    // A key that was renamed since.
+    let old = "UPDATE cms.revisions SET body = '{\"hero.gone\":{\"id\":\"a\",\"en\":\"b\"}}' WHERE rev = 5";
+    sqlx::query(old).execute(&site.pool).await.unwrap();
+    for rev in [5, 6] {
+        let page = list(&format!("/hero/{rev}")).await;
+        assert!(page.status == 200 && page.has("has an older structure"));
+    }
+    let shown = get(app, "/admin/content/hero", &site.owner).await;
+    assert!(shown.has("Title 26") && shown.has("Changed since release 1"));
+    assert_eq!(shown.body.matches("/admin/revisions/hero/").count(), 5);
+
+    // Without a key a release is only stored; what was pushed says so.
+    let releases = get(app, "/admin/releases", &site.owner).await;
+    assert!(releases.has("Stored only") && releases.has("has no GitHub key"));
+    store::record_push(&site.pool, 1, Some("0123456789abcdef"))
+        .await
+        .unwrap();
+    assert!(
+        get(app, "/admin/releases", &site.owner)
+            .await
+            .has("Arrived")
+    );
+    let release = get(app, "/admin/releases/1", &site.owner).await;
+    assert!(release.has("https://github.com/mrt3d-sim/web/commit/0123456789abcdef"));
+    let key = [("CMS_GITHUB_KEY", "unused")];
+    let with_key = cms::router(site.pool.clone(), site.auth.config(&key));
+    let list = get(&with_key, "/admin/releases", &site.owner).await;
+    assert!(list.has("Arrived") && !list.has("Not there yet"));
+    sqlx::query("DELETE FROM cms.pushes")
+        .execute(&site.pool)
+        .await
+        .unwrap();
+    let list = get(&with_key, "/admin/releases?published=1", &site.owner).await;
+    assert!(list.has("Not there yet") && list.has("in the background"));
+    site.db.drop().await;
+}
+
+#[tokio::test]
+async fn a_draft_cannot_put_a_dangerous_link_in_a_page() {
+    let Some(site) = site("admin_link").await else {
+        return;
+    };
+    let form = fields(&[
+        ("rev", "1"),
+        ("sources[0].key", "a"),
+        ("sources[0].label.id", "A"),
+        ("sources[0].label.en", "A"),
+        ("sources[0].url", "javascript:alert(1)"),
+        ("sources[0].accessed", "soon"),
+    ]);
+    let saved = post(&site.app, STATION, &site.editor, &form).await;
+    assert_eq!(saved.status, 303);
+    let page = get(&site.app, "/admin/station-facts/BHI", &site.editor).await;
+    assert!(page.has("javascript:alert(1)") && !page.has("href=\"javascript:"));
+    site.db.drop().await;
 }
