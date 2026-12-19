@@ -12,11 +12,22 @@ export interface Cms {
   signIn(login: 'owner' | 'editor', options?: BrowserContextOptions): Promise<Page>;
   /** One statement on the database of this test. */
   sql(statement: string): string;
+  /** Another command of `docker` on the container of the service. */
+  container(command: string, ...args: string[]): string;
+}
+
+interface Options {
+  /** The database to copy. */
+  template: string;
+  /** Variables of the service, as NAME=value. */
+  variables: string[];
 }
 
 /** Every test has its own service with its own copy of the database, so the tests can run at the same time. */
-export const test = base.extend<{ cms: Cms }>({
-  cms: async ({ browser, viewport }, use, info) => {
+export const test = base.extend<{ cms: Cms } & Options>({
+  template: [TEMPLATE, { option: true }],
+  variables: async ({}, use) => use([]),
+  cms: async ({ browser, viewport, template, variables }, use, info) => {
     const port = 18200 + info.parallelIndex;
     const origin = `http://localhost:${port}`;
     const database = `test_${info.parallelIndex}`;
@@ -29,8 +40,11 @@ export const test = base.extend<{ cms: Cms }>({
     };
 
     remove();
-    psql('postgres', `CREATE DATABASE ${database} TEMPLATE ${TEMPLATE} STRATEGY FILE_COPY`);
-    const env = ['-e', `CMS_POSTGRES_DSN=${dsn(database)}`, '-e', `CMS_PUBLIC_ORIGIN=${origin}`];
+    psql('postgres', `CREATE DATABASE ${database} TEMPLATE ${template} STRATEGY FILE_COPY`);
+    const all = [`CMS_POSTGRES_DSN=${dsn(database)}`, `CMS_PUBLIC_ORIGIN=${origin}`, ...variables];
+    const env = all.flatMap((variable) => ['-e', variable]);
+    // Docker Desktop knows this name by itself, Docker on Linux does not.
+    env.push('--add-host', 'host.docker.internal:host-gateway');
     const publish = ['-p', `127.0.0.1:${port}:8082`];
     docker(['run', '-d', '--name', name, '--label', NETWORK, '--network', NETWORK, ...publish, ...env, 'cms']);
     await expect.poll(() => fetch(`${origin}/readyz`).then((r) => r.status, () => 0)).toBe(200);
@@ -48,6 +62,7 @@ export const test = base.extend<{ cms: Cms }>({
         return page;
       },
       sql: (statement) => psql(database, statement),
+      container: (command, ...args) => docker([command, ...args, name]),
     });
     for (const context of contexts) await context.close();
     remove();

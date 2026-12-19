@@ -5,6 +5,9 @@ export const NETWORK = 'cms-e2e';
 export const DATABASE = 'cms-e2e-db';
 /** The database that every test gets a copy of: the landing page as release 1, and two accounts. */
 export const TEMPLATE = 'template_cms';
+/** The same, with the content file of `web`; only when that repo is there. */
+export const WEB_TEMPLATE = 'template_web';
+export const WEB_FILE = new URL('../../web/src/content/bundle.json', import.meta.url);
 
 export const dsn = (database: string): string => `postgres://mrt3d@${DATABASE}:5432/${database}?sslmode=disable`;
 
