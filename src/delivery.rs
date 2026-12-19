@@ -1,7 +1,5 @@
 //! The delivery API of `contracts/cms/openapi.yaml`.
 
-use std::hint::black_box;
-
 use axum::{
     Json,
     extract::{Path, Request, State, rejection::PathRejection},
@@ -19,6 +17,7 @@ use serde_json::json;
 
 use crate::{
     App, answer,
+    auth::{User, same},
     store::{self, Bundle, Error},
 };
 
@@ -46,15 +45,12 @@ pub async fn by_id(State(app): State<App>, id: Result<Path<i32>, PathRejection>)
 }
 
 pub async fn preview(State(app): State<App>, headers: HeaderMap) -> Response {
-    let sent = headers
-        .get(AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.split_once(' '))
-        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
-        .map(|(_, key)| key);
-    let allowed = match (sent, &app.config.preview_key) {
-        (Some(sent), Some(key)) => same(sent.as_bytes(), key.as_bytes()),
-        _ => false,
+    let allowed = match &app.config.preview_key {
+        Some(key) if bearer(&headers).is_some_and(|sent| same(sent, key)) => true,
+        _ => match answer(User::from_session(&app.pool, &headers)).await {
+            Some(user) => user.is_some(),
+            None => return unavailable(),
+        },
     };
     if !allowed {
         return error(
@@ -75,6 +71,12 @@ pub async fn preview(State(app): State<App>, headers: HeaderMap) -> Response {
         Some(Err(problems)) => error(StatusCode::CONFLICT, "draft_invalid", &problems.to_string()),
         None => unavailable(),
     }
+}
+
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    let value = headers.get(AUTHORIZATION)?.to_str().ok()?;
+    let (scheme, key) = value.split_once(' ')?;
+    scheme.eq_ignore_ascii_case("bearer").then_some(key)
 }
 
 /// Middleware: CORS for a plain GET without credentials, which needs no preflight request.
@@ -116,7 +118,7 @@ fn not_found(message: &str) -> Response {
     error(StatusCode::NOT_FOUND, "not_found", message)
 }
 
-fn unavailable() -> Response {
+pub fn unavailable() -> Response {
     error(
         StatusCode::SERVICE_UNAVAILABLE,
         "unavailable",
@@ -128,22 +130,4 @@ fn unavailable() -> Response {
 fn error(status: StatusCode, reason: &str, message: &str) -> Response {
     let body = json!({ "reason": reason, "message": message });
     (status, Json(body)).into_response()
-}
-
-/// Takes the same time wherever the first difference is, so that a key cannot be guessed byte by byte.
-fn same(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0, |d, (a, b)| black_box(d | (a ^ b))) == 0
-}
-
-#[cfg(test)]
-mod tests {
-    use super::same;
-
-    #[test]
-    fn same_compares_every_byte() {
-        assert!(same(b"key", b"key"));
-        for other in ["", "ke", "keys", "xey", "kex"] {
-            assert!(!same(b"key", other.as_bytes()), "{other}");
-        }
-    }
 }

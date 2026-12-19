@@ -11,6 +11,8 @@ pub struct Config {
     pub preview_key: Option<String>,
     /// Origins whose pages may read the health and release endpoints.
     pub cors_origins: Vec<String>,
+    /// The origin of this service as a browser sees it.
+    pub public_origin: String,
 }
 
 impl Config {
@@ -33,6 +35,10 @@ impl Config {
                 "CMS_CORS_ALLOWED_ORIGINS must be origins like http://localhost:4322, separated by commas",
             );
         }
+        let public_origin = or("CMS_PUBLIC_ORIGIN", "http://localhost:8082");
+        if !is_origin(&public_origin) {
+            return Err("CMS_PUBLIC_ORIGIN must be an origin like http://localhost:8082");
+        }
         Ok(Self {
             postgres: dsn
                 .parse()
@@ -42,6 +48,7 @@ impl Config {
                 .map_err(|_| "CMS_ADDR must be an IP address and a port, like 0.0.0.0:8082")?,
             preview_key: value("CMS_PREVIEW_KEY"),
             cors_origins,
+            public_origin,
         })
     }
 }
@@ -97,12 +104,14 @@ mod tests {
             ("CMS_ADDR", ""),
             ("CMS_PREVIEW_KEY", ""),
             ("CMS_CORS_ALLOWED_ORIGINS", ""),
+            ("CMS_PUBLIC_ORIGIN", ""),
         ];
         for variables in [&[][..], &empty] {
             let config = config(variables).ok().unwrap();
             assert_eq!(config.addr.to_string(), "0.0.0.0:8082");
             assert_eq!(config.preview_key, None);
             assert_eq!(config.cors_origins, ["http://localhost:4322"]);
+            assert_eq!(config.public_origin, "http://localhost:8082");
         }
         assert_eq!(
             Config::new(|_| None).err(),
@@ -145,6 +154,7 @@ mod tests {
                 "CMS_ADDR",
                 &["8082", ":8082", "localhost:8082", "0.0.0.0:99999"],
             ),
+            ("CMS_PUBLIC_ORIGIN", &["*", "http://localhost:8082/admin"]),
             (
                 "CMS_CORS_ALLOWED_ORIGINS",
                 &[

@@ -2,11 +2,14 @@
 
 mod common;
 
+use std::sync::Arc;
+
 use cms::{
+    auth::Owner,
     content::{Body, DOCUMENTS, Texts},
     store::{self, Error},
 };
-use common::{SEED, TestDb};
+use common::{SEED, TestDb, owner, user};
 use sqlx::PgPool;
 
 /// Everything outside schema `cms`.
@@ -54,9 +57,11 @@ async fn migrations_continue_from_m1_and_leave_other_schemas_alone() {
             .fetch_one(&pool)
             .await
             .unwrap();
-        assert_eq!(applied, 2);
+        assert_eq!(applied, 3);
     }
-    store::import(&pool, SEED, "test").await.unwrap();
+    store::import(&pool, SEED, &Owner::of_the_command_line())
+        .await
+        .unwrap();
 
     assert_eq!(foreign_objects(&pool).await, before);
     let rows: (i64, i64, i64) = sqlx::query_as(
@@ -74,7 +79,12 @@ async fn imported(test: &str) -> Option<(TestDb, PgPool)> {
     let db = TestDb::create(test).await?;
     let pool = db.pool().await;
     cms::migrate(&pool).await.unwrap();
-    assert_eq!(store::import(&pool, SEED, "import").await.unwrap(), 1);
+    assert_eq!(
+        store::import(&pool, SEED, &Owner::of_the_command_line())
+            .await
+            .unwrap(),
+        1
+    );
     Some((db, pool))
 }
 
@@ -106,25 +116,29 @@ async fn a_save_needs_the_current_revision_and_is_kept() {
     assert_eq!(names, DOCUMENTS);
     assert!(drafts.iter().all(|draft| draft.rev == 0));
 
+    let (a, b) = (
+        &user(&pool, "a", "editor").await,
+        &user(&pool, "b", "owner").await,
+    );
     let save =
-        async |rev, json: &str, author| store::save_draft(&pool, "hero", rev, json, author).await;
+        async |rev, json: &str, user| store::save_draft(&pool, "hero", rev, json, user).await;
     // Incomplete on purpose, and with a character that jsonb would refuse.
     let first = r#"{"hero.title":{"id":"Judul\u0000"}}"#;
     let second = r#"{"hero.title":{"id":"Judul baru"}}"#;
     assert!(matches!(
-        save(1, first, "a").await,
+        save(1, first, a).await,
         Err(Error::Conflict { current: 0 })
     ));
-    assert_eq!(save(0, first, "a").await.unwrap(), 1);
-    assert_eq!(save(1, second, "b").await.unwrap(), 2);
+    assert_eq!(save(0, first, a).await.unwrap(), 1);
+    assert_eq!(save(1, second, b).await.unwrap(), 2);
     for old in [0, 1, 3] {
         assert!(matches!(
-            save(old, first, "a").await,
+            save(old, first, a).await,
             Err(Error::Conflict { current: 2 })
         ));
     }
     assert!(matches!(
-        save(2, r#"{"hero.nope":{}}"#, "a").await,
+        save(2, r#"{"hero.nope":{}}"#, a).await,
         Err(Error::Invalid(_))
     ));
 
@@ -141,13 +155,13 @@ async fn a_save_needs_the_current_revision_and_is_kept() {
 
     // Incomplete drafts are not published, and a failed publish leaves nothing.
     assert!(matches!(
-        store::publish(&pool, "a").await,
+        store::publish(&pool, &owner(&pool, "c").await).await,
         Err(Error::Invalid(_))
     ));
     assert!(store::list_releases(&pool).await.unwrap().is_empty());
     // A draft is enough to refuse an import.
     assert!(matches!(
-        store::import(&pool, SEED, "a").await,
+        store::import(&pool, SEED, &Owner::of_the_command_line()).await,
         Err(Error::NotEmpty)
     ));
     db.drop().await;
@@ -159,15 +173,21 @@ async fn the_import_is_release_1_and_publishing_it_again_changes_nothing() {
         return;
     };
     assert!(matches!(
-        store::import(&pool, SEED, "import").await,
+        store::import(&pool, SEED, &Owner::of_the_command_line()).await,
         Err(Error::NotEmpty)
     ));
-    assert_eq!(store::publish(&pool, "owner").await.unwrap(), 2);
+    assert_eq!(
+        store::publish(&pool, &owner(&pool, "dida").await)
+            .await
+            .unwrap(),
+        2
+    );
 
     let releases = store::list_releases(&pool).await.unwrap();
     assert_eq!((releases[0].id, releases[1].id), (2, 1));
     assert_eq!(releases[0].sha256, releases[1].sha256);
-    assert_eq!(releases[0].author, "owner");
+    assert_eq!(releases[1].author, "command line");
+    assert_eq!(releases[0].author, "dida");
     let latest = store::latest_release(&pool).await.unwrap().unwrap();
     assert_eq!((latest.id, latest.bundle.as_slice()), (2, SEED));
     db.drop().await;
@@ -179,17 +199,18 @@ async fn a_restore_is_a_new_release_and_resets_the_drafts() {
         return;
     };
     let before = store::load_drafts(&pool).await.unwrap();
+    let (a, b) = (owner(&pool, "a").await, owner(&pool, "b").await);
     let (rev, json) = facts_with_title(&pool, "Judul lain").await;
-    store::save_draft(&pool, "facts", rev, &json, "a")
+    store::save_draft(&pool, "facts", rev, &json, a.user())
         .await
         .unwrap();
-    assert_eq!(store::publish(&pool, "a").await.unwrap(), 2);
+    assert_eq!(store::publish(&pool, &a).await.unwrap(), 2);
 
     assert!(matches!(
-        store::restore(&pool, 9, "b").await,
+        store::restore(&pool, 9, &b).await,
         Err(Error::NoRelease(9))
     ));
-    assert_eq!(store::restore(&pool, 1, "b").await.unwrap(), 3);
+    assert_eq!(store::restore(&pool, 1, &b).await.unwrap(), 3);
 
     let releases = store::list_releases(&pool).await.unwrap();
     assert_eq!(releases[0].sha256, releases[2].sha256);
@@ -237,14 +258,21 @@ async fn parallel_saves_publishes_and_restores_do_not_mix() {
         return;
     };
 
+    let who = [
+        owner(&pool, "p").await,
+        owner(&pool, "r").await,
+        owner(&pool, "s").await,
+    ];
+    let who = Arc::new(who);
+
     // All saves start from the same revision: one wins.
     let (rev, _) = facts_with_title(&pool, "").await;
     let mut saves = Vec::new();
     for i in 0..N {
         let (_, json) = facts_with_title(&pool, &format!("Judul {i}")).await;
-        let pool = pool.clone();
+        let (pool, who) = (pool.clone(), who.clone());
         saves.push(tokio::spawn(async move {
-            store::save_draft(&pool, "facts", rev, &json, "a").await
+            store::save_draft(&pool, "facts", rev, &json, who[2].user()).await
         }));
     }
     let mut won = 0;
@@ -263,15 +291,16 @@ async fn parallel_saves_publishes_and_restores_do_not_mix() {
     let mut tasks = Vec::new();
     for i in 0..N {
         let (publisher, restorer, editor) = (pool.clone(), pool.clone(), pool.clone());
+        let (p, r, s) = (who.clone(), who.clone(), who.clone());
         tasks.push(tokio::spawn(async move {
-            store::publish(&publisher, "p").await.map(Some)
+            store::publish(&publisher, &p[0]).await.map(Some)
         }));
         tasks.push(tokio::spawn(async move {
-            store::restore(&restorer, 1, "r").await.map(Some)
+            store::restore(&restorer, 1, &r[1]).await.map(Some)
         }));
         tasks.push(tokio::spawn(async move {
             let (rev, json) = facts_with_title(&editor, &format!("Judul {i}")).await;
-            match store::save_draft(&editor, "facts", rev, &json, "s").await {
+            match store::save_draft(&editor, "facts", rev, &json, s[2].user()).await {
                 Ok(_) | Err(Error::Conflict { .. }) => Ok(None),
                 Err(error) => Err(error),
             }

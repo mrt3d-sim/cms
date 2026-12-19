@@ -13,8 +13,8 @@ use axum::{
     body::{Body, to_bytes},
     http::{HeaderMap, Request, header::AUTHORIZATION},
 };
-use cms::{content::TEXTS, store};
-use common::{PREVIEW_KEY, SEED, TestDb, config, required};
+use cms::{auth::Owner, content::TEXTS, store};
+use common::{PREVIEW_KEY, SEED, TestDb, cms, config, required};
 use serde_json::{Value, json};
 use sqlx::{ConnectOptions, PgPool};
 use tower::ServiceExt;
@@ -190,7 +190,9 @@ async fn responses_match_the_contract() {
     }
     assert_eq!(get(&up, LATEST).await.json()["reason"], "no_release");
 
-    store::import(&up, SEED, "test").await.unwrap();
+    store::import(&up, SEED, &Owner::of_the_command_line())
+        .await
+        .unwrap();
     for (pool, id, status) in [
         (&up, "1", 200),
         (&up, "2", 404),
@@ -291,8 +293,9 @@ async fn other_origins_may_only_read_health_and_releases() {
         }
         assert_eq!(allowed("POST", path, DOCS).await, None, "{path}");
     }
-    for path in ["/api/v1/preview", "/", "/nope"] {
+    for path in ["/api/v1/preview", "/sign-in", "/sign-out", "/", "/nope"] {
         assert_eq!(allowed("GET", path, DOCS).await, None, "{path}");
+        assert_eq!(allowed("POST", path, DOCS).await, None, "{path}");
     }
 }
 
@@ -316,15 +319,6 @@ async fn unknown_paths_and_a_missing_preview_key() {
             .unwrap();
         assert_eq!(response.status(), 401, "{authorization:?}");
     }
-}
-
-fn cms(dsn: &str) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_cms"));
-    command
-        .env("CMS_POSTGRES_DSN", dsn)
-        .env("CMS_ADDR", "127.0.0.1:0")
-        .stdout(Stdio::piped());
-    command
 }
 
 #[test]
@@ -381,7 +375,7 @@ async fn process_migrates_serves_and_stops_on_sigterm() {
         .fetch_one(&db.pool().await)
         .await
         .unwrap();
-    assert_eq!(tables, 2);
+    assert_eq!(tables, 3);
 
     let kill = format!("kill -TERM {}", process.id());
     assert!(

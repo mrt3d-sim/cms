@@ -1,6 +1,7 @@
 //! Content service of MRT3D Sim.
 //! Concept/demo — not an official MRT Jakarta product. All operational data is simulated.
 
+pub mod auth;
 pub mod config;
 pub mod content;
 mod delivery;
@@ -11,7 +12,13 @@ pub mod validate;
 use std::{sync::Arc, time::Duration};
 
 use crate::config::Config;
-use axum::{Json, Router, extract::State, http::StatusCode, middleware, routing::get};
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, State},
+    http::StatusCode,
+    middleware,
+    routing::{get, post},
+};
 use serde_json::{Value, json};
 use sqlx::{PgPool, migrate::MigrateError};
 use tokio::time::timeout;
@@ -31,12 +38,14 @@ pub async fn migrate(pool: &PgPool) -> Result<(), MigrateError> {
 struct App {
     pool: PgPool,
     config: Arc<Config>,
+    limiter: Arc<auth::Limiter>,
 }
 
 pub fn router(pool: PgPool, config: Config) -> Router {
     let app = App {
         pool,
         config: Arc::new(config),
+        limiter: Arc::new(auth::Limiter::new()),
     };
     // The only routes that pages of other origins may read. A route elsewhere gets no CORS header.
     let public = Router::new()
@@ -48,10 +57,21 @@ pub fn router(pool: PgPool, config: Config) -> Router {
             app.clone(),
             delivery::allow_other_origins,
         ));
-    Router::new()
+    // Everything that needs a session, and the sign-in itself. Never stored by a browser.
+    let private = Router::new()
         .route("/api/v1/preview", get(delivery::preview))
+        .route("/sign-in", post(auth::sign_in))
+        .route("/sign-out", post(auth::sign_out))
+        .route_layer(DefaultBodyLimit::max(8 * 1024))
+        .route_layer(middleware::from_fn(auth::no_store));
+    Router::new()
         .merge(public)
+        .merge(private)
         .fallback(delivery::unknown_path)
+        .layer(middleware::from_fn_with_state(
+            app.clone(),
+            auth::own_origin,
+        ))
         .with_state(app)
         .layer(middleware::from_fn(log::request_id))
 }

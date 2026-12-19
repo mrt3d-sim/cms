@@ -1,4 +1,4 @@
-//! In its own process, because the log goes to a subscriber that this test sets.
+//! In its own process, because the log goes to a subscriber that these tests set.
 
 mod common;
 
@@ -8,6 +8,7 @@ use std::{
 };
 
 use axum::{body::Body, http::Request};
+use cms::auth::{Role, create_user};
 use serde_json::Value;
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -25,6 +26,19 @@ impl Write for Log {
 }
 
 impl Log {
+    /// Receives the log of this thread until the guard is dropped.
+    fn start() -> (Self, tracing::subscriber::DefaultGuard) {
+        let log = Self::default();
+        let writer = log.clone();
+        let guard = tracing::subscriber::set_default(
+            tracing_subscriber::fmt()
+                .event_format(cms::log::JsonLines)
+                .with_writer(move || writer.clone())
+                .finish(),
+        );
+        (log, guard)
+    }
+
     /// The lines written since the last call.
     fn take(&self) -> Vec<Value> {
         let bytes = std::mem::take(&mut *self.0.lock().unwrap());
@@ -38,14 +52,7 @@ impl Log {
 
 #[tokio::test]
 async fn lines_have_the_shared_fields_and_the_request_id() {
-    let log = Log::default();
-    let writer = log.clone();
-    let _guard = tracing::subscriber::set_default(
-        tracing_subscriber::fmt()
-            .event_format(cms::log::JsonLines)
-            .with_writer(move || writer.clone())
-            .finish(),
-    );
+    let (log, _guard) = Log::start();
 
     tracing::info!(
         level = "mine",
@@ -100,4 +107,70 @@ async fn lines_have_the_shared_fields_and_the_request_id() {
         assert_eq!(lines[0]["request_id"], id);
         assert!(lines[0]["err"].is_string());
     }
+}
+
+#[tokio::test]
+async fn sign_in_lines_name_accounts_but_no_secrets() {
+    let Some(db) = common::TestDb::create("log").await else {
+        return;
+    };
+    let pool = db.pool().await;
+    cms::migrate(&pool).await.unwrap();
+    let passphrase = "correct hunter2 battery";
+    create_user(&pool, "dida", Role::Owner, passphrase.into())
+        .await
+        .unwrap();
+    let app = cms::router(pool, common::config(None));
+    let (log, _guard) = Log::start();
+
+    let mut events = Vec::new();
+    for (login, passphrase) in [
+        ("dida", passphrase),
+        ("dida", "wrong"),
+        // The passphrase in the login field.
+        ("hunter2", "x"),
+        ("dida", "wrong"),
+        ("dida", "wrong"),
+        ("dida", "wrong"),
+        ("dida", "wrong"),
+        ("dida", "wrong"),
+    ] {
+        let body = format!("login={login}&passphrase={}", passphrase.replace(' ', "+"));
+        let request = Request::post("/sign-in")
+            .header("Origin", "http://localhost:8082")
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .body(Body::from(body))
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        // `take` looks for the passphrase.
+        let lines = log.take();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        let line = &lines[0];
+        assert_eq!(
+            line["request_id"],
+            *response.headers()["x-request-id"].to_str().unwrap()
+        );
+        for cookie in response.headers().get_all("set-cookie") {
+            let secret = cookie.to_str().unwrap().split(['=', ';']).nth(1).unwrap();
+            assert!(!line.to_string().contains(secret));
+        }
+        events.push((
+            line["msg"].clone(),
+            line["login"].as_str().map(str::to_owned),
+        ));
+    }
+    let expected = [
+        ("signed in", Some("dida")),
+        ("sign-in failed", Some("dida")),
+        ("sign-in failed", None),
+        ("sign-in failed", Some("dida")),
+        ("sign-in failed", Some("dida")),
+        ("sign-in failed", Some("dida")),
+        ("sign-in failed", Some("dida")),
+        ("sign-in limit reached", Some("dida")),
+    ];
+    for (event, (msg, login)) in events.iter().zip(expected) {
+        assert_eq!((event.0.as_str(), event.1.as_deref()), (Some(msg), login));
+    }
+    db.drop().await;
 }
