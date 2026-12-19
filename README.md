@@ -2,8 +2,7 @@
 
 Content service of MRT3D Sim, in Rust: it holds the texts and station facts of the landing page.
 
-> **Concept/demo — not an official MRT Jakarta product; data simulated.**
-> Konsep/demo — bukan produk resmi MRT Jakarta; data disimulasikan.
+> **Concept/demo — not an official MRT Jakarta product. All operational data is simulated.**
 
 ## What it is
 
