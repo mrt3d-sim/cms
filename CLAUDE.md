@@ -14,7 +14,7 @@ Content service for the landing page texts and station facts (ADR 0011). Publish
 
 ## Commands
 
-Status: M6 (CMS-01 to CMS-10): content, validation, drafts, releases, delivery API, import, sign-in through `auth`, the admin interface, and pushing a release to `web`. No pictures: M5 is skipped (decision 206).
+Status: M6 (CMS-01 to CMS-11): content, validation, drafts, releases, delivery API, import, sign-in through `auth`, the admin interface, and pushing a release to `web`; also the pages for users, roles, invitations and the audit log of `auth`. No pictures: M5 is skipped (decision 206).
 
 - `cargo run` — run on port 8082; needs `CMS_POSTGRES_DSN`, and `auth` on 8083 and 9083 to sign in; `CMS_PREVIEW_KEY` opens the preview, `CMS_GITHUB_KEY` lets it push to `web`
 - `cargo run -- import < seed/bundle.json` — fill an empty database with release 1
@@ -49,11 +49,13 @@ Platform docs (same private repo): `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/
 - Who may write is decided by types: `store` takes `&Editor`, `&Publisher` or `&Restorer`, made in `src/auth/` from a `User` with the right; publishing and restoring ask `auth` at that moment. Never make another way; `Publisher::of_the_command_line` is only for `main.rs`.
 - Routes behind the sign-in go into `private` of `src/server.rs` (no-store), pages through `admin::routes`. The origin check covers the whole router; a GET must not change anything.
 - People sign in at `auth` (ADR 0014); there are no accounts, sessions or sign-in pages here. `src/auth/` checks the token and calls `auth`; a page without a token goes to `auth` (GET only), a form comes back with its text. check-secrets.sh allows sign-in wording only in `src/auth/`.
+- Users, roles, the matrix, invitations and the audit log are data of `auth`: `src/auth/accounts.rs` has one method for each gRPC call, `src/admin/{users,roles,matrix,invitations,audit}.rs` the pages. Check the permission before the call, show the refusal of `auth` by its reason, and never work around it.
+- A set-up or invitation link appears only in the answer to the form that made it: never in a redirect, an address, a log or a second page.
 - `cms.users` stays until the owner has signed in through `auth` (decision 231); nothing here reads it.
 - CORS is per route: only the routes in `public` of `src/server.rs` (health, releases) may be read by other origins. Never the preview, sign-in or admin.
 - Every action of the admin is a form or a link that works without WASM; an island only adds comfort. A save that is refused answers with the form and the typed text. No Leptos server functions (see `src/admin/mod.rs`).
 - The library compiles twice: `ssr` (server) and `hydrate` (browser). Only `content`, `validate`, `icons` and `islands` reach the browser; nothing of the server may.
-- UI texts are in `i18n/id.json` and `en.json`, both in every page; the tests find a missing or unused key. Every page goes through `admin::page`, which has the disclaimer and the security headers.
+- UI texts are in `i18n/id.json` and `en.json`, both in every page; the few with sign-in wording are in `src/auth/i18n/`; the tests find a missing or unused key. Every page goes through `admin::page`, which has the disclaimer and the security headers.
 - `public/tokens.css` is a copy of `platform/design/tokens.css`; never edit it here.
 - View functions return `AnyView`: the nested types of Leptos otherwise exhaust the linker.
 - Logs: `ts`, `level`, `service`, `msg`, `request_id` (ADR 0012); every 5xx logs its cause.
@@ -65,7 +67,7 @@ Platform docs (same private repo): `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/
 
 ## Requirements
 
-Owned (PRD `CMS-*`); CMS-01 to CMS-10 are done:
+Owned (PRD `CMS-*`); CMS-01 to CMS-11 are done:
 
 - CMS-01 service on port 8082 with `/healthz` and `/readyz`; migrations at start in schema `cms` (M1)
 - CMS-02 delivery API and bundle follow the contract (M2)
@@ -77,5 +79,6 @@ Owned (PRD `CMS-*`); CMS-01 to CMS-10 are done:
 - CMS-08 admin interface: both languages side by side, errors at the field, release diff and restore (M4)
 - CMS-09 the admin follows the shared design, with the disclaimer on every view (M4)
 - CMS-10 publishing commits the bundle to `web`; without a GitHub key it only stores the release (M6)
+- CMS-11 users, roles, the permission matrix, invitations and the audit log of `auth`, with lists from its server
 
 Applicable NFRs: NFR-09 (Indonesian and English), NFR-10 (disclaimer), NFR-12 (data provenance), NFR-13 (no credentials), NFR-14 (public, no hosting), NFR-15 (contract-first), NFR-16 (Rust in cms and auth), NFR-17 (runs standalone), NFR-18 (CI: lint, tests, check-secrets).

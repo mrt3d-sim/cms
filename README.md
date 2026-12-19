@@ -23,7 +23,8 @@ How it fits:
   never calls this service, so the landing page builds and runs without it.
 - It shares a PostgreSQL database with the [api](https://github.com/mrt3d-sim/api), but keeps everything,
   including its migration table, in its own schema `cms`.
-- People sign in at [auth](https://github.com/mrt3d-sim/auth). This service has no accounts of its own.
+- People sign in at [auth](https://github.com/mrt3d-sim/auth). This service has no accounts of its own; its pages for users,
+  roles, invitations and the audit log show and change what `auth` has.
 - It has nothing to do with the live simulation.
 
 ## Status
@@ -36,6 +37,7 @@ change.
 - `cms import`: a content file as release 1
 - `GET /api/v1/releases/latest`, `/api/v1/releases/{id}`, `/api/v1/preview`
 - Sign-in through `auth`, with a right for each action
+- Users, roles, the matrix of roles and permissions, invitations and the audit log of `auth`, at `/admin`
 - `GET /healthz`, `GET /readyz`, JSON logs, clean stop on SIGTERM
 
 ## Run it
@@ -139,8 +141,8 @@ After a publish or a restore, the cms commits the exact bytes of the latest rele
 
 Server-rendered with Leptos, in Indonesian and English, light and dark, down to 390 px wide.
 
-A rail at the left, a bar at the bottom of a phone, leads to four lists. A person sees only the items, buttons and pages that the
-rights of the account allow.
+A rail at the left, a bar at the bottom of a phone, leads to the lists. On a phone the item "Akses" holds the last four. A person
+sees only the items, buttons and pages that the rights of the account allow.
 
 | Page | What it does |
 |---|---|
@@ -153,6 +155,13 @@ rights of the account allow.
 | `/admin/publish` | Every change against the latest release, or every problem that blocks it; who may publish does it here |
 | `/admin/releases/{id}/restore` | What a restore would replace, then the button for who may do it |
 | `/admin/revisions`, `/admin/revisions/{document}/{rev}` | Every save, filtered by document, author and date; what one save changed |
+| `/admin/users`, `/admin/users/{id}` | Accounts by name, status and role; one with its roles, permissions and sessions |
+| the same with `/new`, `/edit` | A new account, which gives a set-up link; its name, email and roles |
+| the same with `/setup-link`, `/end-sessions`, `/disable`, `/enable`, `/delete` | Says what will happen, then the button |
+| `/admin/roles`, `/admin/roles/{code}` | Roles and who holds them; also `/new`, `/edit` and `/delete` |
+| `/admin/roles/matrix` | Every permission against every role. Saving first shows what changes, for how many users, and what the person loses |
+| `/admin/invitations`, `/admin/invitations/{id}` | Invitations and their state; also `/new` and `/revoke` |
+| `/admin/audit`, `/admin/audit/{id}` | Who did what, filtered by kind, person and date; one event with its details |
 
 - **One table** (`src/admin/table.rs`) for all lists. Sort, filters, page and size are the query string, so a reload, the back button and
   a shared link keep them. A sort value from an address only picks one of a fixed list; it never reaches the SQL.
@@ -163,7 +172,7 @@ rights of the account allow.
   (with a comparison), when the session has ended, when the right is missing, and when the database or `auth` does not answer.
 - **Only what was reviewed is published.** The form carries the hash of the bundle on the page; if a draft changed in the
   meantime, nothing is published and the page shows the new state.
-- **Islands instead of a single-page app.** Leptos hydrates four small components, not whole pages. Its server functions are
+- **Islands instead of a single-page app.** Leptos hydrates five small components, not whole pages. Its server functions are
   not used: without WASM they answer a form with a redirect, and the text of a refused save would be gone.
 - **Headers:** a content security policy with a nonce and no inline scripts or styles, no framing, `no-store`, and no CORS.
 
@@ -177,9 +186,15 @@ checks it with the public keys of `auth`, without a call for each request.
 - **Forms:** a form is never sent away. Without a valid token it comes back with what was typed and a link to sign in.
 - **Rights**, from the token: `content.view` and `content.update` for the texts, `station_facts.view` and `station_facts.update`
   for the station, `releases.view` for reviewing and the releases, `revisions.view` for the saves of the documents that the
-  person may read. The preview needs `content.view` or the preview key.
+  person may read. The preview shows both, so it needs `content.view` and `station_facts.view`, or the preview key.
 - **Publishing and restoring** need `releases.publish` and `releases.restore`, and `auth` is asked at that moment over gRPC,
   because those go to the public site. No answer means no.
+- **Users, roles, invitations and the audit log** belong to `auth`. Every page and action checks its own permission here first
+  (`users.*`, `roles.*`, `invitations.*`, `audit.view`), then `auth` checks it again and applies its rules: nobody gives or takes
+  away what they do not hold, the last owner stays, and some actions on an own account are refused. Each refusal has a sentence, and
+  the form keeps what was typed.
+- **No credentials pass through here.** An administrator makes a set-up link or an invitation; the person chooses at `auth`. The link
+  is shown once, in the answer to the form: never in an address, a log or a later page.
 - **Types:** `store` asks for an `Editor`, a `Publisher` or a `Restorer`, and only a person with the right can become one.
 - **Account events:** with `CMS_AMQP_URL`, a change of an account ends its older tokens within about a second.
 - **Accounts from before `auth`** are still in the table `cms.users`. `auth user import-cms` copies them; nothing here reads them.
@@ -195,7 +210,7 @@ checks it with the public keys of `auth`, without a call for each request.
 | Database hangs | `/readyz` and the content endpoints answer 503 after 2 s |
 | `cms import` on a cms with a draft or a release | Refuses with exit code 1 and changes nothing |
 | A statement changes or deletes a release | The database refuses it (trigger) |
-| `auth` is away | Open sessions go on for up to ten minutes, the life of a token. Publishing and restoring answer 503 after 2 s and change nothing |
+| `auth` is away | Open sessions go on for up to ten minutes, the life of a token. Publishing and restoring answer 503 after 2 s and change nothing. The pages for users, roles, invitations and the audit log say so and offer to try again |
 | RabbitMQ is away | One warning in the log; tried again every 5 s |
 | GitHub is away or refuses | The release is stored and the page answers as always; the log has the error |
 | SIGTERM or SIGINT | Finishes open requests for up to 5 s, then exits with code 0. A push is cut off; `cms push` repeats it |
@@ -222,11 +237,14 @@ missing. [SETUP.md](SETUP.md) has the commands, also without a Rust installation
 - Every endpoint and status code of the OpenAPI contract is validated with a real response.
 - The pages: who may open and send what, headers, escaping, a refused save that keeps the text, a stale review, lists with their
   filters, order and pages.
+- Users, roles, matrix, invitations and audit log against a fake `auth`: the right of every page and action, what each asks, every
+  refusal in both languages with the typed values, a link that is in one answer and no log line, and the differences of the matrix.
 - Pushing against a small GitHub made in the test: no change and no commit, the exact bytes, conflicts, faults, refusals, two
   quick publishes, no key in any log line, `cms push`.
 - `e2e/` runs the real images of cms and `auth` in Chromium at three sizes: sign in and out, a session that is refreshed, a
   right that was taken away, every operation, also without JavaScript and by keyboard, and
-  axe on every page in both themes.
+  axe on every page in both themes. Also with a mail server and RabbitMQ: an invitation from the message to the first sign-in, a
+  change of the matrix and a disabled account, which count at once.
 - With `web` next to this repo, `e2e/` also publishes its content file: no commit without an edit, one commit with one.
 - The real process serves, logs JSON without the DSN, and stops on SIGTERM.
 
