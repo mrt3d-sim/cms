@@ -1,5 +1,5 @@
 import { type BrowserContextOptions, type Page, test as base, expect } from '@playwright/test';
-import { AUTH_IMAGE, BROKER, DATABASE, MAIL, NETWORK, TEMPLATE, docker, dsn } from './docker.ts';
+import { AUTH_IMAGE, BROKER, CMS_IMAGE, DATABASE, MAIL, NETWORK, TEMPLATE, docker, dsn } from './docker.ts';
 
 export { expect };
 
@@ -43,10 +43,10 @@ export const test = base.extend<{ cms: Cms } & Options>({
     const port = 18200 + info.parallelIndex;
     const origin = `http://localhost:${port}`;
     const database = `test_${info.parallelIndex}`;
-    const name = `cms-e2e-${info.parallelIndex}`;
+    const name = `${NETWORK}-${info.parallelIndex}`;
     const authPort = port + 40;
     const auth = `http://localhost:${authPort}`;
-    const authName = `cms-e2e-auth-${info.parallelIndex}`;
+    const authName = `${NETWORK}-auth-${info.parallelIndex}`;
     const psql = (db: string, statement: string): string =>
       docker(['exec', DATABASE, 'psql', '-h', 'localhost', '-U', 'mrt3d', '-d', db, '-Atc', statement]);
     const remove = (): void => {
@@ -89,7 +89,7 @@ export const test = base.extend<{ cms: Cms } & Options>({
     ];
     // Docker Desktop knows this name by itself, Docker on Linux does not.
     const host = ['--add-host', 'host.docker.internal:host-gateway'];
-    run(name, `${port}:8082`, 'cms', [...own, ...variables], ...host);
+    run(name, `${port}:8082`, CMS_IMAGE, [...own, ...variables], ...host);
     for (const service of [auth, origin]) await ready(service);
 
     const contexts: { close(): Promise<void> }[] = [];

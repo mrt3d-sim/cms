@@ -4,6 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import {
   AUTH_IMAGE,
   BROKER,
+  CMS_IMAGE,
   DATABASE,
   MAIL,
   MAILPIT,
@@ -41,7 +42,7 @@ export default async function setup(): Promise<() => void> {
   const run = (variable: string, image: string, args: readonly string[], stdin: string | Buffer): string =>
     docker(['run', '-i', '--rm', '--network', NETWORK, '-e', 'AUTH_DEV_MODE=true', '-e', variable, image, ...args], stdin);
   const importBundle = (database: string, file: URL): string =>
-    run(`CMS_POSTGRES_DSN=${dsn(database)}`, 'cms', ['import'], readFileSync(file));
+    run(`CMS_POSTGRES_DSN=${dsn(database)}`, CMS_IMAGE, ['import'], readFileSync(file));
   for (const role of ['owner', 'editor', 'viewer', 'operator']) {
     const command = ['user', 'create', '--login', role, '--role', role];
     run(`AUTH_POSTGRES_DSN=${dsn(TEMPLATE)}`, AUTH_IMAGE, command, input);
