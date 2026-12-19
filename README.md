@@ -23,6 +23,7 @@ How it fits:
   never calls this service, so the landing page builds and runs without it.
 - It shares a PostgreSQL database with the [api](https://github.com/mrt3d-sim/api), but keeps everything,
   including its migration table, in its own schema `cms`.
+- People sign in at [auth](https://github.com/mrt3d-sim/auth). This service has no accounts of its own.
 - It has nothing to do with the live simulation.
 
 ## Status
@@ -34,7 +35,7 @@ change.
 - Publishing to `web`: one commit per changed release, and `cms push` to repeat one
 - `cms import`: a content file as release 1
 - `GET /api/v1/releases/latest`, `/api/v1/releases/{id}`, `/api/v1/preview`
-- Accounts (`owner`, `editor`), `POST /sign-in`, `POST /sign-out`
+- Sign-in through `auth`, with a right for each action
 - `GET /healthz`, `GET /readyz`, JSON logs, clean stop on SIGTERM
 
 ## Run it
@@ -42,20 +43,24 @@ change.
 Needs only Docker; Rust is not required.
 
 ```bash
+git clone https://github.com/mrt3d-sim/auth.git && docker build -t auth auth
 git clone https://github.com/mrt3d-sim/cms.git && cd cms
 docker build -t cms .
 docker network create cms-demo
 docker run -d --name cms-demo-db --network cms-demo -e POSTGRES_HOST_AUTH_METHOD=trust \
   -e POSTGRES_USER=mrt3d -e POSTGRES_DB=mrt3d postgres:18.1-alpine
+docker run -d --name cms-demo-auth --network cms-demo -p 127.0.0.1:8083:8083 \
+  -e AUTH_POSTGRES_DSN='postgres://mrt3d@cms-demo-db:5432/mrt3d?sslmode=disable' auth
 docker run -d --name cms-demo --network cms-demo -p 127.0.0.1:8082:8082 \
   -e CMS_POSTGRES_DSN='postgres://mrt3d@cms-demo-db:5432/mrt3d?sslmode=disable' \
+  -e CMS_AUTH_JWKS_URL=http://cms-demo-auth:8083/.well-known/jwks.json \
+  -e CMS_AUTH_GRPC_URL=http://cms-demo-auth:9083 \
   -e CMS_PREVIEW_KEY=local-demo cms
 curl localhost:8082/readyz        # {"checks":{"postgres":"ok"},"status":"ready"}
 docker exec -i cms-demo /cms import < seed/bundle.json
 curl -i localhost:8082/api/v1/releases/latest
 curl -H 'Authorization: Bearer local-demo' localhost:8082/api/v1/preview
-read -rs P     # a passphrase of at least 15 characters; nothing is shown
-printf '%s' "$P" | docker exec -i cms-demo /cms user create --login me --role owner; unset P
+docker exec -it cms-demo-auth /auth user create --login me --role owner     # asks for at least 15 characters
 docker logs cms-demo
 ```
 
@@ -64,7 +69,7 @@ Then open <http://localhost:8082> and sign in as `me`.
 The first `curl` can fail for a few seconds while PostgreSQL starts. Clean up:
 
 ```bash
-docker rm -f -v cms-demo cms-demo-db && docker network rm cms-demo
+docker rm -f -v cms-demo cms-demo-auth cms-demo-db && docker network rm cms-demo
 ```
 
 The full stack (simulator, api, web and the others) starts with `make up` in the private companion repo
@@ -78,6 +83,10 @@ The full stack (simulator, api, web and the others) starts with `make up` in the
 | `CMS_ADDR` | `0.0.0.0:8082` | IP address and port to listen on |
 | `CMS_PREVIEW_KEY` | none | Key for `GET /api/v1/preview`, sent as `Authorization: Bearer <key>`. Without it the answer is always 401 |
 | `CMS_PUBLIC_ORIGIN` | `http://localhost:8082` | Origin of this service in the browser. A request that is not GET or HEAD must send it as `Origin` |
+| `CMS_AUTH_URL` | `http://localhost:8083` | Origin of `auth` in the browser; also the issuer that its tokens must name |
+| `CMS_AUTH_JWKS_URL` | `<CMS_AUTH_URL>/.well-known/jwks.json` | Address from which this service reads the public keys of `auth` |
+| `CMS_AUTH_GRPC_URL` | `http://localhost:9083` | The gRPC interface of `auth` |
+| `CMS_AMQP_URL` | none | RabbitMQ with the account events of `auth`. Never logged. Without it a change of rights counts after at most ten minutes |
 | `CMS_SITE_DIR` | `target/site` (image: `/site`) | Folder whose `pkg` holds the styles, fonts and WASM of the admin interface |
 | `CMS_GITHUB_KEY` | none | Fine-grained GitHub key that may write the contents of the repo `web`. Never logged. Without it a release is only stored |
 | `CMS_GITHUB_API_URL` | `https://api.github.com` | Address of the GitHub API; the key is sent there, so another one is only for tests |
@@ -134,40 +143,37 @@ Server-rendered with Leptos, in Indonesian and English, light and dark, down to 
 |---|---|
 | `/admin` | The seven documents: complete or how many problems, changed since the latest release, last save and author |
 | `/admin/documents/{document}` | Both languages of every text side by side; for the station also its sources, groups and facts |
-| `/admin/publish` | Every change against the latest release, or every problem that blocks it; an owner publishes from here |
-| `/admin/releases`, `/admin/releases/{id}` | All releases; one compared with the one before it or with the drafts; an owner can restore it |
+| `/admin/publish` | Every change against the latest release, or every problem that blocks it; who may publish does it here |
+| `/admin/releases`, `/admin/releases/{id}` | All releases; one compared with the one before it or with the drafts; who may restore does it here |
 
 - **It works without JavaScript.** Every action is a form or a link. The WASM (about 200 kB, 90 kB compressed) only adds live
   counters, the warning about unsaved text, and the language and theme menus; without it a page is in Indonesian and
   follows the theme of the system.
 - **No text gets lost.** A save that fails answers with the same form and what was typed: when somebody else saved first
-  (with a comparison), when the session has ended, and when the database does not answer.
+  (with a comparison), when the session has ended, when the right is missing, and when the database or `auth` does not answer.
 - **Only what was reviewed is published.** The form carries the hash of the bundle on the page; if a draft changed in the
   meantime, nothing is published and the page shows the new state.
-- **Islands instead of a single-page app.** Leptos hydrates three small components, not whole pages. Its server functions are
+- **Islands instead of a single-page app.** Leptos hydrates four small components, not whole pages. Its server functions are
   not used: without WASM they answer a form with a redirect, and the text of a refused save would be gone.
 - **Headers:** a content security policy with a nonce and no inline scripts or styles, no framing, `no-store`, and no CORS.
 
-## Accounts and sign-in
+## Sign-in and rights
 
-- **Accounts** are made on the command line; the passphrase comes from stdin, never from a flag or a variable.
-  `cms user create --login <name> --role owner|editor` refuses an existing login. `cms user passphrase --login <name>`
-  replaces a lost passphrase and ends all sessions of that user. Stored is an argon2id hash (64 MiB, 3 rounds).
-- **Roles:** an editor may save drafts and see the preview; only an owner may publish and restore. The functions ask
-  for an `Owner` value, which comes only from a live owner session or from the command line.
-- **Sign-in:** a form post of `login` and `passphrase` to `/sign-in`; works without JavaScript. It answers 303 to `/admin`,
-  or back to `/sign-in?problem=credentials` or `?problem=limit`. `POST /sign-out` ends the session.
-- **Sessions** are rows in the database that hold only a hash of the token. The cookie `cms_session` is `HttpOnly`,
-  `Secure` and `SameSite=Strict`. It ends after 12 hours without a request and in any case after 7 days. The
-  cookies work on `http://localhost` in Chromium, Firefox 159 and WebKit 27.2 (Playwright's builds, on macOS); Safari itself is
-  not tested.
-- **Limit:** per login 5 attempts and then one per minute, over all logins 30 and then one per 5 seconds. Client addresses do
-  not count, because behind Docker's proxy they are all the same. A browser that signed in before carries the cookie
-  `cms_device` and has its own 5 attempts, so a flood of guesses does not lock its user out. A new browser has to wait until
-  the flood ends. A restart of the service clears the limit.
+People sign in at `auth`, which gives their browser an access token (a JWT that lives ten minutes) in a cookie. This service
+checks it with the public keys of `auth`, without a call for each request.
 
-The session code is about 100 lines here instead of the crate tower-sessions: one query checks the token, both lifetimes
-and the role, and every type that may publish comes from it.
+- **Pages:** without a valid token a page sends the browser to `auth`, which refreshes the session or asks to sign in, and sends
+  it back to the same address. An open page refreshes the session every five minutes.
+- **Forms:** a form is never sent away. Without a valid token it comes back with what was typed and a link to sign in.
+- **Rights**, from the token: `content.view` and `content.update` for the texts, `station_facts.view` and `station_facts.update`
+  for the station, `releases.view` for reviewing and the releases. The preview needs `content.view` or the preview key.
+- **Publishing and restoring** need `releases.publish` and `releases.restore`, and `auth` is asked at that moment over gRPC,
+  because those go to the public site. No answer means no.
+- **Types:** `store` asks for an `Editor`, a `Publisher` or a `Restorer`, and only a person with the right can become one.
+- **Account events:** with `CMS_AMQP_URL`, a change of an account ends its older tokens within about a second.
+- **Accounts from before `auth`** are still in the table `cms.users`. `auth user import-cms` copies them; nothing here reads them.
+
+`proto/` is a copy of the gRPC contract; `pnpm sync:upstream --check` in `e2e/` compares it.
 
 ## Behaviour
 
@@ -178,6 +184,8 @@ and the role, and every type that may publish comes from it.
 | Database hangs | `/readyz` and the content endpoints answer 503 after 2 s |
 | `cms import` on a cms with a draft or a release | Refuses with exit code 1 and changes nothing |
 | A statement changes or deletes a release | The database refuses it (trigger) |
+| `auth` is away | Open sessions go on for up to ten minutes, the life of a token. Publishing and restoring answer 503 after 2 s and change nothing |
+| RabbitMQ is away | One warning in the log; tried again every 5 s |
 | GitHub is away or refuses | The release is stored and the page answers as always; the log has the error |
 | SIGTERM or SIGINT | Finishes open requests for up to 5 s, then exits with code 0. A push is cut off; `cms push` repeats it |
 
@@ -197,13 +205,15 @@ missing. [SETUP.md](SETUP.md) has the commands, also without a Rust installation
 - Parallel saves, publishes and restores; the database refuses to change a release.
 - The import gives release 1 with exactly the bytes of `seed/bundle.json`.
 - `/readyz` follows a database that goes away and comes back, and one that never answers.
-- Sign-in over the real router: cookies, both lifetimes, changed and ended sessions, origin, limit under a parallel burst,
-  roles, and no secret in the log.
+- Sign-in with a small `auth` made in the test: every token of the contract's fixtures, keys that are away, made-up key
+  ids, the way to `auth` and back without a loop, a right for each page and action, the question before publishing with the
+  token and the request id, account events through a real RabbitMQ, and no token in the log.
 - Every endpoint and status code of the OpenAPI contract is validated with a real response.
 - The pages: who may open and send what, headers, escaping, a refused save that keeps the text, a stale review.
 - Pushing against a small GitHub made in the test: no change and no commit, the exact bytes, conflicts, faults, refusals, two
   quick publishes, no key in any log line, `cms push`.
-- `e2e/` runs the real image in Chromium at three sizes: every operation, also without JavaScript and by keyboard, and
+- `e2e/` runs the real images of cms and `auth` in Chromium at three sizes: sign in and out, a session that is refreshed, a
+  right that was taken away, every operation, also without JavaScript and by keyboard, and
   axe on every page in both themes.
 - With `web` next to this repo, `e2e/` also publishes its content file: no commit without an edit, one commit with one.
 - The real process serves, logs JSON without the DSN, and stops on SIGTERM.

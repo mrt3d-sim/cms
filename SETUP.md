@@ -50,16 +50,16 @@ curl localhost:8082/api/v1/releases/latest
 
 In the compose stack of `platform`: `docker compose exec -T cms /cms import < ../web/src/content/bundle.json`.
 
-Create an account. `read -rs` keeps the passphrase (at least 15 characters) off the screen and out of the shell history:
+To sign in, the service [auth](https://github.com/mrt3d-sim/auth) has to run on 8083 and 9083. From its image, with the same
+database:
 
 ```bash
-export CMS_POSTGRES_DSN='postgres://mrt3d@127.0.0.1:55434/mrt3d?sslmode=disable'
-read -rs P
-printf '%s' "$P" | cargo run -- user create --login me --role owner; unset P
+docker run -d --name cms-auth -p 127.0.0.1:8083:8083 -p 127.0.0.1:9083:9083 \
+  -e AUTH_POSTGRES_DSN='postgres://mrt3d@host.docker.internal:55434/mrt3d?sslmode=disable' auth
+docker exec -it cms-auth /auth user create --login me --role owner     # asks for at least 15 characters
 ```
 
-Lost it? The same with `user passphrase --login me`; that also ends all sessions of the account. In the compose stack:
-`printf '%s' "$P" | docker compose exec -T cms /cms user create --login me --role owner`.
+In the compose stack of `platform` it is there already: `docker compose exec auth /auth user create --login me --role owner`.
 
 The variables are read from the process environment only; nothing loads `.env` by itself. To use one:
 `cp .env.example .env`, fill it in (never commit it), then `set -a; . ./.env; set +a`.
@@ -69,18 +69,20 @@ The variables are read from the process environment only; nothing loads `.env` b
 | Variable | Effect |
 |---|---|
 | `CMS_TEST_POSTGRES_DSN` | PostgreSQL server for the integration tests; each test creates and drops its own database `cms_test_*` |
-| `CMS_REQUIRE_INFRA=1` | fail instead of skip when the variable above is unset |
+| `CMS_TEST_AMQP_URL` | RabbitMQ for the test of the account events |
+| `CMS_REQUIRE_INFRA=1` | fail instead of skip when one of the two above is unset |
 | `CMS_REQUIRE_PLATFORM=1` | fail instead of skip when `../platform` (contract) is missing |
 | `CMS_REQUIRE_WEB=1` | end-to-end tests: fail instead of skip when `../web` (content file) is missing |
 
-With Rust and the database of section 2:
+With Rust, the database of section 2 and a broker
+(`docker run -d --name cms-testmq -p 127.0.0.1:55673:5672 rabbitmq:4.2.1-management-alpine`):
 
 ```bash
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo clippy --locked --lib --target wasm32-unknown-unknown --no-default-features --features hydrate -- -D warnings
 CMS_TEST_POSTGRES_DSN='postgres://mrt3d@127.0.0.1:55434/mrt3d?sslmode=disable' \
-CMS_REQUIRE_INFRA=1 cargo test --locked
+CMS_TEST_AMQP_URL=amqp://127.0.0.1:55673/ CMS_REQUIRE_INFRA=1 cargo test --locked
 ```
 
 Without Rust, in the official image (the two volumes keep downloads and build output between runs; the
@@ -90,23 +92,23 @@ parent folder is mounted so that the contract test finds `../platform`):
 docker run --rm --network container:cms-testdb -v "$(dirname "$PWD")":/w -w "/w/$(basename "$PWD")" \
   -v cms-cargo:/usr/local/cargo/registry -v cms-target:/target -e CARGO_TARGET_DIR=/target \
   -e CMS_TEST_POSTGRES_DSN='postgres://mrt3d@127.0.0.1:5432/mrt3d?sslmode=disable' \
-  -e CMS_REQUIRE_INFRA=1 rust:1.100.1 \
+  -e CMS_TEST_AMQP_URL=amqp://host.docker.internal:55673/ -e CMS_REQUIRE_INFRA=1 rust:1.100.1 \
   sh -c 'cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked'
 ```
 
 Licences and advisories: `brew install cargo-deny`, then `cargo deny check`. CI runs it too.
 
 The admin interface in a browser (Docker, Node 24 or newer and pnpm; it starts its own PostgreSQL and services on the ports from
-18200 and removes them, but tests the image `cms`, so build that first):
+18200 and removes them, but tests the images `cms` and `auth`, so build those first; `AUTH_IMAGE` names another one than `auth`):
 
 ```bash
-docker build -t cms .
+docker build -t cms . && docker build -t auth ../auth
 cd e2e && pnpm install && pnpm exec playwright install chromium
 pnpm typecheck && pnpm e2e
-pnpm sync:upstream --check     # tokens.css and the mark are those of platform and assets
+pnpm sync:upstream --check     # tokens.css, the gRPC contract and the mark are those of platform and assets
 ```
 
-Clean up: `docker rm -f -v cms-testdb && docker volume rm cms-cargo cms-target`.
+Clean up: `docker rm -f -v cms-testdb cms-testmq cms-auth && docker volume rm cms-cargo cms-target`.
 
 ## 4. Push releases to `web` (owner only)
 
