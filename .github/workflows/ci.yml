@@ -136,3 +136,6 @@ jobs:
       - run: pnpm e2e
         env:
           CMS_REQUIRE_WEB: "1"
+      - name: what a failed test saw
+        if: failure()
+        run: cat test-results/*/error-context.md
