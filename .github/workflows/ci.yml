@@ -100,7 +100,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: mrt3d-sim/auth
-          ref: af12bbeaeab18802230b170185d7b824670e2d8f
+          ref: abb54b9fe19b1e3c7fd379821fe82f5d134febd0
           path: auth
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
