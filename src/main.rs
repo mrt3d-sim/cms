@@ -20,11 +20,7 @@ const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 #[tokio::main]
 async fn main() -> ExitCode {
     // Before logging starts: SQLx logs unknown DSN parameters together with their values.
-    let config = Config::new(
-        env::var("CMS_POSTGRES_DSN").ok(),
-        env::var("CMS_ADDR").ok(),
-        env::var("CMS_PREVIEW_KEY").ok(),
-    );
+    let config = Config::new(|name| env::var(name).ok());
     tracing_subscriber::fmt().event_format(JsonLines).init();
 
     let arguments: Vec<_> = env::args_os().skip(1).collect();
@@ -53,14 +49,15 @@ async fn serve(config: Result<Config, &'static str>) -> Result<(), Box<dyn Error
         pool = open_database(&config) => pool?,
         () = &mut stop => return Ok(()),
     };
-    let listener = TcpListener::bind(config.addr)
+    let addr = config.addr;
+    let listener = TcpListener::bind(addr)
         .await
-        .map_err(|e| format!("cannot listen on {}: {e}", config.addr))?;
+        .map_err(|e| format!("cannot listen on {addr}: {e}"))?;
     tracing::info!(addr = %listener.local_addr()?, "listening");
 
     let (stopping, stopped) = oneshot::channel();
-    let server = axum::serve(listener, cms::router(pool, config.preview_key))
-        .with_graceful_shutdown(async move {
+    let server =
+        axum::serve(listener, cms::router(pool, config)).with_graceful_shutdown(async move {
             stop.await;
             let _ = stopping.send(());
         });

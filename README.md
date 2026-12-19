@@ -69,6 +69,7 @@ The full stack (simulator, api, web and the others) starts with `make up` in the
 | `CMS_POSTGRES_DSN` | none, required | PostgreSQL URL. Never logged; an invalid value is reported without the value |
 | `CMS_ADDR` | `0.0.0.0:8082` | IP address and port to listen on |
 | `CMS_PREVIEW_KEY` | none | Key for `GET /api/v1/preview`, sent as `Authorization: Bearer <key>`. Without it the answer is always 401 |
+| `CMS_CORS_ALLOWED_ORIGINS` | `http://localhost:4322` | Origins, separated by commas, whose pages may read the health and release endpoints. `*` is refused |
 
 A missing DSN or an invalid value stops the process with exit code 1 and one log line that names the variable.
 

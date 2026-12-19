@@ -1,5 +1,7 @@
 //! In its own process, because the log goes to a subscriber that this test sets.
 
+mod common;
+
 use std::{
     io::Write,
     sync::{Arc, Mutex},
@@ -83,7 +85,7 @@ async fn lines_have_the_shared_fields_and_the_request_id() {
         if let Some(id) = sent {
             request = request.header("X-Request-ID", id);
         }
-        let response = cms::router(pool.clone(), None)
+        let response = cms::router(pool.clone(), common::config(None))
             .oneshot(request.body(Body::empty()).unwrap())
             .await
             .unwrap();

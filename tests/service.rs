@@ -14,7 +14,7 @@ use axum::{
     http::{HeaderMap, Request, header::AUTHORIZATION},
 };
 use cms::{content::TEXTS, store};
-use common::{SEED, TestDb, required};
+use common::{PREVIEW_KEY, SEED, TestDb, config, required};
 use serde_json::{Value, json};
 use sqlx::{ConnectOptions, PgPool};
 use tower::ServiceExt;
@@ -34,8 +34,6 @@ impl Response {
     }
 }
 
-const PREVIEW_KEY: &str = "preview-key";
-
 async fn get(pool: &PgPool, path: &str) -> Response {
     get_as(pool, path, "").await
 }
@@ -45,7 +43,7 @@ async fn get_as(pool: &PgPool, path: &str, authorization: &str) -> Response {
         .header(AUTHORIZATION, authorization)
         .body(Body::empty())
         .unwrap();
-    let app = cms::router(pool.clone(), Some(PREVIEW_KEY.into()));
+    let app = cms::router(pool.clone(), config(Some(PREVIEW_KEY)));
     let response = app.oneshot(request).await.unwrap();
     Response {
         status: response.status().as_u16(),
@@ -253,6 +251,52 @@ async fn responses_match_the_contract() {
 }
 
 #[tokio::test]
+async fn other_origins_may_only_read_health_and_releases() {
+    const DOCS: &str = "http://localhost:4322";
+    let pool = unreachable_pool();
+    pool.close().await; // Fails at once; the headers do not depend on the status.
+    let allowed = async |method: &str, path: &str, origin: &str| {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("Origin", origin)
+            .body(Body::empty())
+            .unwrap();
+        let app = cms::router(pool.clone(), config(Some(PREVIEW_KEY)));
+        let response = app.oneshot(request).await.unwrap();
+        let header = |name| {
+            let value = response.headers().get(name)?;
+            Some(value.to_str().unwrap().to_owned())
+        };
+        assert_eq!(header("access-control-allow-credentials"), None);
+        let origin = header("access-control-allow-origin");
+        let exposed = header("access-control-expose-headers");
+        assert_eq!(origin.is_some(), exposed.is_some());
+        assert!(exposed.is_none_or(|names| names == "ETag, Release-Id, X-Request-ID"));
+        origin
+    };
+    for path in [
+        "/healthz",
+        "/readyz",
+        "/api/v1/releases/latest",
+        "/api/v1/releases/1",
+    ] {
+        assert_eq!(allowed("GET", path, DOCS).await.as_deref(), Some(DOCS));
+        for origin in [
+            "http://localhost:4321",
+            "null",
+            "http://localhost:4322.example.org",
+        ] {
+            assert_eq!(allowed("GET", path, origin).await, None, "{path} {origin}");
+        }
+        assert_eq!(allowed("POST", path, DOCS).await, None, "{path}");
+    }
+    for path in ["/api/v1/preview", "/", "/nope"] {
+        assert_eq!(allowed("GET", path, DOCS).await, None, "{path}");
+    }
+}
+
+#[tokio::test]
 async fn unknown_paths_and_a_missing_preview_key() {
     let down = unreachable_pool();
     for path in ["/", "/api/v1/nope", "/api/v1/releases/"] {
@@ -266,7 +310,7 @@ async fn unknown_paths_and_a_missing_preview_key() {
             .header(AUTHORIZATION, authorization)
             .body(Body::empty())
             .unwrap();
-        let response = cms::router(down.clone(), None)
+        let response = cms::router(down.clone(), config(None))
             .oneshot(request)
             .await
             .unwrap();

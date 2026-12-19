@@ -10,6 +10,7 @@ pub mod validate;
 
 use std::{sync::Arc, time::Duration};
 
+use crate::config::Config;
 use axum::{Json, Router, extract::State, http::StatusCode, middleware, routing::get};
 use serde_json::{Value, json};
 use sqlx::{PgPool, migrate::MigrateError};
@@ -29,20 +30,29 @@ pub async fn migrate(pool: &PgPool) -> Result<(), MigrateError> {
 #[derive(Clone)]
 struct App {
     pool: PgPool,
-    preview_key: Option<Arc<str>>,
+    config: Arc<Config>,
 }
 
-/// Without a preview key nobody can read the drafts.
-pub fn router(pool: PgPool, preview_key: Option<String>) -> Router {
-    let preview_key = preview_key.map(Arc::from);
-    Router::new()
+pub fn router(pool: PgPool, config: Config) -> Router {
+    let app = App {
+        pool,
+        config: Arc::new(config),
+    };
+    // The only routes that pages of other origins may read. A route elsewhere gets no CORS header.
+    let public = Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
         .route("/api/v1/releases/latest", get(delivery::latest))
         .route("/api/v1/releases/{release_id}", get(delivery::by_id))
+        .route_layer(middleware::from_fn_with_state(
+            app.clone(),
+            delivery::allow_other_origins,
+        ));
+    Router::new()
         .route("/api/v1/preview", get(delivery::preview))
+        .merge(public)
         .fallback(delivery::unknown_path)
-        .with_state(App { pool, preview_key })
+        .with_state(app)
         .layer(middleware::from_fn(log::request_id))
 }
 

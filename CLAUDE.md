@@ -41,6 +41,7 @@ Platform docs (same private repo): `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/
 - Never edit an applied migration; add a new file to `migrations/`.
 - Use SQLx queries checked at run time (`sqlx::query`), not the macros that need a database while compiling: check-secrets.sh rejects the name of the variable they use.
 - `/healthz` never asks the database; every other endpoint answers within about 2 s.
+- CORS is per route: only the routes in `public` of `src/lib.rs` (health, releases) may be read by other origins. Never the preview, sign-in or admin.
 - Logs: `ts`, `level`, `service`, `msg`, `request_id` (ADR 0012); every 5xx logs its cause.
 - No internal MRT hosts or databases. Station facts only from public MRT Jakarta sites, each with its source.
 - Any UI or doc surface shows: "Concept/demo — not an official MRT Jakarta product; data simulated."

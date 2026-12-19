@@ -4,11 +4,15 @@ use std::hint::black_box;
 
 use axum::{
     Json,
-    extract::{Path, State, rejection::PathRejection},
+    extract::{Path, Request, State, rejection::PathRejection},
     http::{
-        HeaderMap, StatusCode,
-        header::{AUTHORIZATION, CONTENT_TYPE, ETAG},
+        HeaderMap, HeaderValue, Method, StatusCode,
+        header::{
+            ACCESS_CONTROL_ALLOW_ORIGIN, ACCESS_CONTROL_EXPOSE_HEADERS, AUTHORIZATION,
+            CONTENT_TYPE, ETAG, ORIGIN, VARY,
+        },
     },
+    middleware::Next,
     response::{IntoResponse, Response},
 };
 use serde_json::json;
@@ -48,7 +52,7 @@ pub async fn preview(State(app): State<App>, headers: HeaderMap) -> Response {
         .and_then(|value| value.split_once(' '))
         .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
         .map(|(_, key)| key);
-    let allowed = match (sent, &app.preview_key) {
+    let allowed = match (sent, &app.config.preview_key) {
         (Some(sent), Some(key)) => same(sent.as_bytes(), key.as_bytes()),
         _ => false,
     };
@@ -71,6 +75,25 @@ pub async fn preview(State(app): State<App>, headers: HeaderMap) -> Response {
         Some(Err(problems)) => error(StatusCode::CONFLICT, "draft_invalid", &problems.to_string()),
         None => unavailable(),
     }
+}
+
+/// Middleware: CORS for a plain GET without credentials, which needs no preflight request.
+pub async fn allow_other_origins(State(app): State<App>, request: Request, next: Next) -> Response {
+    let origin = (request.method() == Method::GET)
+        .then(|| request.headers().get(ORIGIN).cloned())
+        .flatten()
+        .filter(|origin| app.config.cors_origins.iter().any(|o| *origin == **o));
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert(VARY, HeaderValue::from_static("Origin"));
+    if let Some(origin) = origin {
+        headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+        headers.insert(
+            ACCESS_CONTROL_EXPOSE_HEADERS,
+            HeaderValue::from_static("ETag, Release-Id, X-Request-ID"),
+        );
+    }
+    response
 }
 
 pub async fn unknown_path() -> Response {
