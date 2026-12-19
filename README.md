@@ -1,6 +1,6 @@
 # cms
 
-Content service of MRT3D Sim, in Rust: it will hold the texts and station facts of the landing page.
+Content service of MRT3D Sim, in Rust: it holds the texts and station facts of the landing page.
 
 > **Concept/demo — not an official MRT Jakarta product; data simulated.**
 > Konsep/demo — bukan produk resmi MRT Jakarta; data disimulasikan.
@@ -8,8 +8,8 @@ Content service of MRT3D Sim, in Rust: it will hold the texts and station facts 
 ## What it is
 
 MRT3D Sim is a concept demo of a 3D simulation of an MRT Jakarta station (Bundaran HI). This repo is
-one small Rust service (Axum, SQLx, PostgreSQL) next to it. The plan: edit the landing page texts in
-Indonesian and English, check them, and publish them as a release.
+one small Rust service (Axum, SQLx, PostgreSQL) next to it. It keeps the landing page texts in Indonesian
+and English, checks them, and publishes them as a release that never changes.
 
 **This is a portfolio service.** For one page and one editor, a git-based CMS would be the pragmatic
 choice. This one exists to show a contract-first Rust service.
@@ -24,14 +24,15 @@ How it fits:
 
 ## Status
 
-Milestone M1, the skeleton. There is **no content yet**.
+Milestone M2: content, checks, releases and the delivery API. There is **no way to edit over HTTP yet**: the
+functions exist and are tested, but they wait for accounts. Until then the landing page does not use the cms.
 
 | Works now | Not there yet |
 |---|---|
-| `GET /healthz`, `GET /readyz` | Content, drafts, releases and the delivery API `/api/v1/*` (M2) |
-| Migrations at start, in schema `cms` | Sign-in (M3) |
-| JSON logs, clean stop on SIGTERM | Admin interface (M4) |
-| Container image, tests, CI | Publishing to `web` (M6) |
+| Drafts with a revision for every save; publish and restore (as library functions) | Sign-in (M3) |
+| `cms import`: today's landing page as release 1 | Admin interface (M4) |
+| `GET /api/v1/releases/latest`, `/api/v1/releases/{id}`, `/api/v1/preview` | Pictures (M5) |
+| `GET /healthz`, `GET /readyz`, JSON logs, clean stop on SIGTERM | Publishing to `web` (M6) |
 
 ## Run it
 
@@ -44,8 +45,12 @@ docker network create cms-demo
 docker run -d --name cms-demo-db --network cms-demo -e POSTGRES_HOST_AUTH_METHOD=trust \
   -e POSTGRES_USER=mrt3d -e POSTGRES_DB=mrt3d postgres:18.1-alpine
 docker run -d --name cms-demo --network cms-demo -p 127.0.0.1:8082:8082 \
-  -e CMS_POSTGRES_DSN='postgres://mrt3d@cms-demo-db:5432/mrt3d?sslmode=disable' cms
+  -e CMS_POSTGRES_DSN='postgres://mrt3d@cms-demo-db:5432/mrt3d?sslmode=disable' \
+  -e CMS_PREVIEW_KEY=local-demo cms
 curl localhost:8082/readyz        # {"checks":{"postgres":"ok"},"status":"ready"}
+docker exec -i cms-demo /cms import < seed/bundle.json
+curl -i localhost:8082/api/v1/releases/latest
+curl -H 'Authorization: Bearer local-demo' localhost:8082/api/v1/preview
 docker logs cms-demo
 ```
 
@@ -64,8 +69,33 @@ The full stack (simulator, api, web and the others) starts with `make up` in the
 |---|---|---|
 | `CMS_POSTGRES_DSN` | none, required | PostgreSQL URL. Never logged; an invalid value is reported without the value |
 | `CMS_ADDR` | `0.0.0.0:8082` | IP address and port to listen on |
+| `CMS_PREVIEW_KEY` | none | Key for `GET /api/v1/preview`, sent as `Authorization: Bearer <key>`. Without it the answer is always 401 |
 
-A missing or invalid value stops the process with exit code 1 and one log line that names the variable.
+A missing DSN or an invalid value stops the process with exit code 1 and one log line that names the variable.
+
+## Content
+
+The content types are code (`src/content.rs`), there is no schema builder. Each document is one draft:
+
+| Document | Content |
+|---|---|
+| `hero`, `story`, `links` | the texts with that prefix |
+| `about` | `what.*`, `why.*`, `how.*` |
+| `facts` | title and introduction of the facts section |
+| `page` | `meta.*`, `notFound.*`, `footer.*` |
+| `station.BHI` | the facts of Bundaran HI with their sources |
+
+- **Save:** needs the current revision number, so two editors cannot overwrite each other. A draft may be
+  incomplete, but not of another shape.
+- **Publish:** checks all documents and stores one bundle as the next release, also when nothing changed.
+- **Restore:** publishes the bytes of an old release again and resets every draft to them.
+- **Checks** (`src/validate.rs`): both languages, a maximum length per text, plain text, no word about being
+  official, facts with an existing source on a public MRT Jakarta site and a real access date. All problems are
+  returned, each with its document, field and language.
+
+`seed/bundle.json` is the landing page of December 2026. `seed/build.mjs` made it from
+[web](https://github.com/mrt3d-sim/web) and `seed/check.mjs` compares a bundle with `web` in both directions;
+both go when the bundle becomes the source (M6).
 
 ## Behaviour
 
@@ -73,8 +103,13 @@ A missing or invalid value stops the process with exit code 1 and one log line t
 |---|---|
 | Database not there at start | Retries a refused connection for 30 s, then exits with code 1. Nothing listens on the port until the migrations are done |
 | Database goes away later | The process stays up: `/healthz` 200, `/readyz` 503. It recovers without a restart |
-| Database hangs | `/readyz` answers 503 after 2 s |
+| Database hangs | `/readyz` and the content endpoints answer 503 after 2 s |
+| `cms import` on a cms with a draft or a release | Refuses with exit code 1 and changes nothing |
+| A statement changes or deletes a release | The database refuses it (trigger) |
 | SIGTERM or SIGINT | Finishes open requests for up to 5 s, then exits with code 0 |
+
+Logs are one JSON object per line on stdout with `ts`, `level`, `service` and `msg`. Every response has an
+`X-Request-ID`, taken from the request when it is valid; log lines of that request carry it as `request_id`.
 
 `/healthz` never asks the database. The OpenAPI contract lives in the private companion repo `platform`
 (members only) and is authoritative.
@@ -84,9 +119,12 @@ A missing or invalid value stops the process with exit code 1 and one log line t
 `cargo test` runs everything; tests that need PostgreSQL or the contract are skipped when those are
 missing. [SETUP.md](SETUP.md) has the commands, also without a Rust installation.
 
-- Migrations run twice next to tables of another service, which stay untouched.
+- Migrations run from the M1 state, twice, next to tables of another service, which stay untouched.
+- Every rule for content has a failing example.
+- Parallel saves, publishes and restores; the database refuses to change a release.
+- The import gives release 1 with exactly the bytes of `seed/bundle.json`.
 - `/readyz` follows a database that goes away and comes back, and one that never answers.
-- Real responses are validated against the OpenAPI contract.
+- Every endpoint and status code of the OpenAPI contract is validated with a real response.
 - The real process serves, logs JSON without the DSN, and stops on SIGTERM.
 
 ## Licence

@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Content service for the landing page texts and station facts (ADR 0011). Publishing will commit a content bundle to the `web` repo; `web` never calls this service. It takes no part in the live simulation. A portfolio service: a git-based CMS would be the pragmatic choice for one page.
+Content service for the landing page texts and station facts (ADR 0011). Publishing stores a release; from M6 it also commits that content bundle to the `web` repo; `web` never calls this service. It takes no part in the live simulation. A portfolio service: a git-based CMS would be the pragmatic choice for one page.
 
 ## Stack
 
@@ -13,9 +13,10 @@ Content service for the landing page texts and station facts (ADR 0011). Publish
 
 ## Commands
 
-Status: M1 (CMS-01): health endpoints and migrations, no content yet.
+Status: M2 (CMS-01 to CMS-06): content, validation, drafts, releases, delivery API, import. Writing has no HTTP endpoint until accounts exist (M3).
 
-- `cargo run` — run on port 8082; needs `CMS_POSTGRES_DSN`
+- `cargo run` — run on port 8082; needs `CMS_POSTGRES_DSN`; `CMS_PREVIEW_KEY` opens the preview
+- `cargo run -- import < seed/bundle.json` — fill an empty database with release 1
 - `cargo fmt --check` and `cargo clippy --locked --all-targets -- -D warnings` — lint
 - `cargo test --locked` — tests; `CMS_TEST_POSTGRES_DSN`, `CMS_REQUIRE_INFRA`, `CMS_REQUIRE_PLATFORM` are in SETUP.md, with a way to run all of this in a container when Rust is not installed
 - `cargo deny check` — advisories and licences
@@ -27,17 +28,20 @@ Full stack: `make up` from `../platform`.
 ## Contracts
 
 - The delivery API is `../platform/contracts/cms/openapi.yaml`, in the private companion repo `platform` (members only). Never edit it here and never invent a field; change it in `platform` first, then here.
-- `tests/service.rs` validates real responses against it. Every new endpoint and status code joins that test.
+- `tests/service.rs` validates real responses against it and fails when an endpoint or status code of the contract is not covered.
+- `TEXTS` in `src/content.rs` lists every text key with its document and length; a test compares it with `SiteTexts`. A removed or renamed key also needs a migration of the stored drafts.
 
 Platform docs (same private repo): `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/decisions/0011-rust-cms.md`.
 
 ## Rules
 
-- No credentials in any file, prompt, commit or log. `.env` is untracked; `.env.example` has names only. Never log the DSN, and keep `Config` without `Debug`.
+- No credentials in any file, prompt, commit or log. `.env` is untracked; `.env.example` has names only. Never log the DSN or the preview key, and keep `Config` without `Debug`.
 - The database is shared with the Go api. Everything here lives in schema `cms`: write `cms.<table>` in every migration and query, never an unqualified name.
+- Every write goes through `src/store.rs`, whose transactions take one lock first. A release never changes; a trigger enforces it. The sha256 is of the stored bytes, so never format a bundle again when serving it.
 - Never edit an applied migration; add a new file to `migrations/`.
 - Use SQLx queries checked at run time (`sqlx::query`), not the macros that need a database while compiling: check-secrets.sh rejects the name of the variable they use.
-- `/healthz` never asks the database; `/readyz` always answers within about 2 s.
+- `/healthz` never asks the database; every other endpoint answers within about 2 s.
+- Logs: `ts`, `level`, `service`, `msg`, `request_id` (ADR 0012); every 5xx logs its cause.
 - No internal MRT hosts or databases. Station facts only from public MRT Jakarta sites, each with its source.
 - Any UI or doc surface shows: "Concept/demo — not an official MRT Jakarta product; data simulated."
 - Actions in CI are pinned by commit SHA with a version comment.
@@ -46,7 +50,7 @@ Platform docs (same private repo): `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/
 
 ## Requirements
 
-Owned (PRD `CMS-*`); only CMS-01 is done:
+Owned (PRD `CMS-*`); CMS-01 to CMS-06 are done:
 
 - CMS-01 service on port 8082 with `/healthz` and `/readyz`; migrations at start in schema `cms` (M1)
 - CMS-02 delivery API and bundle follow the contract (M2)

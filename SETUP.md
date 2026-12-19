@@ -28,6 +28,15 @@ CMS_POSTGRES_DSN='postgres://mrt3d@127.0.0.1:55434/mrt3d?sslmode=disable' cargo 
 curl localhost:8082/readyz        # in a second terminal
 ```
 
+Fill it with today's landing page, once (same DSN; it refuses when there is content):
+
+```bash
+CMS_POSTGRES_DSN='postgres://mrt3d@127.0.0.1:55434/mrt3d?sslmode=disable' cargo run -- import < seed/bundle.json
+curl localhost:8082/api/v1/releases/latest
+```
+
+In the compose stack of `platform`: `docker compose exec -T cms /cms import < ../cms/seed/bundle.json`.
+
 The variables are read from the process environment only; nothing loads `.env` by itself. To use one:
 `cp .env.example .env`, fill it in (never commit it), then `set -a; . ./.env; set +a`.
 
@@ -63,7 +72,16 @@ Licences and advisories: `brew install cargo-deny`, then `cargo deny check`. CI 
 
 Clean up: `docker rm -f -v cms-testdb && docker volume rm cms-cargo cms-target`.
 
-## 4. Before each commit (members)
+## 4. Compare the content with `web` (until M6)
+
+Needs Node 24 or newer and the `web` repo next to this one:
+
+```bash
+curl -s localhost:8082/api/v1/releases/1 | node seed/check.mjs   # 0 differences
+node seed/build.mjs > seed/bundle.json                           # only when the texts in web changed
+```
+
+## 5. Before each commit (members)
 
 ```bash
 bash ../platform/scripts/check-secrets.sh .
