@@ -133,19 +133,29 @@ After a publish or a restore, the cms commits the exact bytes of the latest rele
   release, the status and what to do.
 - `cms push` sends the latest release now and exits with 0 or 1. Use it after a failure, a stop during a push, or a new key. It does
   nothing for a release that was pushed before.
-- The table `cms.pushes` notes each release that reached `web`, with its commit; the admin interface does not show it yet.
+- The table `cms.pushes` notes each release that reached `web`, with its commit; the list of releases in the admin shows it.
 
 ## Admin interface
 
 Server-rendered with Leptos, in Indonesian and English, light and dark, down to 390 px wide.
 
+A rail at the left, a bar at the bottom of a phone, leads to four lists. A person sees only the items, buttons and pages that the
+rights of the account allow.
+
 | Page | What it does |
 |---|---|
-| `/admin` | The seven documents: complete or how many problems, changed since the latest release, last save and author |
-| `/admin/documents/{document}` | Both languages of every text side by side; for the station also its sources, groups and facts |
+| `/admin` | Goes to the first list that the person may see |
+| `/admin/content` | The six text documents: complete or how many problems, changed since the latest release, last save and author |
+| `/admin/station-facts` | The same for the stations, with the number of facts and sources |
+| `/admin/content/{document}`, `/admin/station-facts/{station}` | What the draft says, its state and its last five revisions |
+| the same with `/edit` | Both languages of every text side by side; for the station also its sources, groups and facts |
+| `/admin/releases`, `/admin/releases/{id}` | All releases and whether each reached `web`; one compared with the one before it or with the drafts |
 | `/admin/publish` | Every change against the latest release, or every problem that blocks it; who may publish does it here |
-| `/admin/releases`, `/admin/releases/{id}` | All releases; one compared with the one before it or with the drafts; who may restore does it here |
+| `/admin/releases/{id}/restore` | What a restore would replace, then the button for who may do it |
+| `/admin/revisions`, `/admin/revisions/{document}/{rev}` | Every save, filtered by document, author and date; what one save changed |
 
+- **One table** (`src/admin/table.rs`) for all lists. Sort, filters, page and size are the query string, so a reload, the back button and
+  a shared link keep them. A sort value from an address only picks one of a fixed list; it never reaches the SQL.
 - **It works without JavaScript.** Every action is a form or a link. The WASM (about 200 kB, 90 kB compressed) only adds live
   counters, the warning about unsaved text, and the language and theme menus; without it a page is in Indonesian and
   follows the theme of the system.
@@ -166,7 +176,8 @@ checks it with the public keys of `auth`, without a call for each request.
   it back to the same address. An open page refreshes the session every five minutes.
 - **Forms:** a form is never sent away. Without a valid token it comes back with what was typed and a link to sign in.
 - **Rights**, from the token: `content.view` and `content.update` for the texts, `station_facts.view` and `station_facts.update`
-  for the station, `releases.view` for reviewing and the releases. The preview needs `content.view` or the preview key.
+  for the station, `releases.view` for reviewing and the releases, `revisions.view` for the saves of the documents that the
+  person may read. The preview needs `content.view` or the preview key.
 - **Publishing and restoring** need `releases.publish` and `releases.restore`, and `auth` is asked at that moment over gRPC,
   because those go to the public site. No answer means no.
 - **Types:** `store` asks for an `Editor`, a `Publisher` or a `Restorer`, and only a person with the right can become one.
@@ -209,7 +220,8 @@ missing. [SETUP.md](SETUP.md) has the commands, also without a Rust installation
   ids, the way to `auth` and back without a loop, a right for each page and action, the question before publishing with the
   token and the request id, account events through a real RabbitMQ, and no token in the log.
 - Every endpoint and status code of the OpenAPI contract is validated with a real response.
-- The pages: who may open and send what, headers, escaping, a refused save that keeps the text, a stale review.
+- The pages: who may open and send what, headers, escaping, a refused save that keeps the text, a stale review, lists with their
+  filters, order and pages.
 - Pushing against a small GitHub made in the test: no change and no commit, the exact bytes, conflicts, faults, refusals, two
   quick publishes, no key in any log line, `cms push`.
 - `e2e/` runs the real images of cms and `auth` in Chromium at three sizes: sign in and out, a session that is refreshed, a
