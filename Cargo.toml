@@ -1,0 +1,23 @@
+[package]
+name = "cms"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+publish = false
+
+[dependencies]
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
+serde_json = "=1.0.157"
+sqlx = { version = "=0.9.1", default-features = false, features = ["macros", "migrate", "postgres", "runtime-tokio"] }
+tokio = { version = "=1.54.2", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tracing = "=0.1.45"
+tracing-subscriber = { version = "=0.3.24", default-features = false, features = ["fmt", "json"] }
+
+[dev-dependencies]
+jsonschema = { version = "=0.66.1", default-features = false }
+serde-saphyr = "=3.1.0"
+tower = { version = "=0.5.3", features = ["util"] }
+
+[profile.release]
+strip = true
