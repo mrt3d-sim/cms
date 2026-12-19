@@ -18,7 +18,7 @@ use super::{
         unanswered, when_or,
     },
     failed, notice, page,
-    page::{chip, forbidden, no_access, send_again},
+    page::{chip, forbidden, no_access, own_account, send_again},
     table::{Column, List, ListState, Sort, column, list, table},
 };
 use crate::{
@@ -259,7 +259,9 @@ impl Action {
             return Some(Reason::TargetHoldsMore);
         }
         match self.name {
-            "disable" | "delete" if target.id == user.id() => Some(Reason::SelfForbidden),
+            "setup-link" | "disable" | "delete" if target.id == user.id() => {
+                Some(Reason::SelfForbidden)
+            }
             "setup-link" if target.status() != UserStatus::Active => Some(Reason::NotActive),
             _ => None,
         }
@@ -317,7 +319,17 @@ pub async fn show(
         user: Some(&user),
     };
     let actor = user.clone();
-    page(of, move || show_view(&target, &sessions, &actor, done)).await
+    let account = own_account(&path_of(&target.id));
+    page(of, move || {
+        show_view(&target, &sessions, &actor, account, done)
+    })
+    .await
+}
+
+/// Nobody changes their own address or way of signing in here: `auth` asks for the present credentials first.
+fn own_note(account: String) -> AnyView {
+    view! { <p class="hint">{tr("users.own")} " " <a href=account>{tr("users.own.link")}</a></p> }
+        .into_any()
 }
 
 fn method(session: &Session) -> Localized {
@@ -366,9 +378,11 @@ fn show_view(
     target: &proto::User,
     sessions: &[Session],
     user: &User,
+    account: String,
     done: Option<Localized>,
 ) -> AnyView {
     let path = path_of(&target.id);
+    let own = (target.id == user.id()).then(|| own_note(account));
     let edit = may_edit(target, user).then(|| {
         view! { <a class="btn btn-primary" href=format!("{path}/edit")>{tr("form.edit")}</a> }
     });
@@ -418,6 +432,7 @@ fn show_view(
         </div>
         {done.map(|done| notice("ok", done, ()))}
         {out_of_reach}
+        {own}
         {facts(of_account)}
         <h2>{tr("column.permissions")}</h2>
         {permissions_view(&target.permission_codes)}
@@ -660,6 +675,9 @@ async fn edit_page(
         }
         None => {}
     }
+    if target.id == user.id() {
+        typed.email = target.email.clone();
+    }
     let title = t("users.edit").with("login", target.login.as_str());
     let of = Page {
         status: status_of(reason),
@@ -668,8 +686,9 @@ async fn edit_page(
         user: Some(user),
     };
     let actor = user.clone();
+    let account = own_account(&Part::Account.address(&target.id));
     let answer = page(of, move || {
-        edit_view(&target, &roles, &typed, &actor, reason, title)
+        edit_view(&target, &roles, &typed, &actor, (reason, title, account))
     });
     Ok(answer.await)
 }
@@ -679,22 +698,35 @@ fn edit_view(
     roles: &[Role],
     typed: &Typed,
     user: &User,
-    reason: Option<Reason>,
-    title: Localized,
+    (reason, title, account): (Option<Reason>, Localized, String),
 ) -> AnyView {
     let path = path_of(&target.id);
+    let is_own = target.id == user.id();
+    let email = match is_own {
+        // The call always has the address, so the form sends the one that is stored.
+        true => view! {
+            <input type="hidden" name="email" value=typed.email.clone() />
+            {own_note(account)}
+        }
+        .into_any(),
+        false => typed.email_field(reason),
+    };
     let obstacle = match may_edit(target, user) {
         true => None,
         false if target.status() == UserStatus::Deleted => Some(Reason::NotActive),
         false => Some(Reason::TargetHoldsMore),
     };
+    let save = match is_own {
+        true => tr("users.edit.save_name"),
+        false => tr("users.edit.save"),
+    };
     let of_account = (user.can(UPDATE) && obstacle.is_none()).then(|| {
         view! {
             <form class="panel form" method="post" action=format!("{path}/edit") novalidate>
-                <h2>{tr("users.edit.account")}</h2>
+                {(!is_own).then(|| view! { <h2>{tr("users.edit.account")}</h2> })}
                 {typed.name_field(reason)}
-                {typed.email_field(reason)}
-                <p class="actions"><button class="btn btn-primary">{tr("users.edit.save")}</button></p>
+                {email}
+                <p class="actions"><button class="btn btn-primary">{save}</button></p>
             </form>
         }
     });

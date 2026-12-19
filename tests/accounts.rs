@@ -11,7 +11,7 @@ use cms::auth::proto::{InvitationStatus, UserStatus};
 use common::{
     Log,
     accounts::{LINK_CODE, codes},
-    auth::{FakeAuth, claims, cookie, permissions, session, signed},
+    auth::{FakeAuth, ISSUER, claims, cookie, permissions, session, signed},
     http::{Answer, check_page, fields, get, post},
 };
 use sqlx::PgPool;
@@ -670,6 +670,27 @@ async fn what_would_be_refused_is_not_offered() {
     let (auth, app, owner) = site().await;
     let own = get(&app, "/admin/users/dida", &owner).await;
     assert!(own.has("/dida/edit") && !own.has("/dida/disable") && !own.has("/dida/delete"));
+    // Their address and credentials are changed at `auth`; the form only sends the address that is stored.
+    let account = "You change your own email and way of signing in on your account page.";
+    let link = format!(
+        r#"{ISSUER}/account?return_to=http%3A%2F%2Flocalhost%3A8082%2Fadmin%2Fusers%2Fdida""#
+    );
+    assert!(own.has(&link));
+    assert!(own.has(account) && !own.has("/dida/setup-link"));
+    let edit = get(&app, "/admin/users/dida/edit", &owner).await;
+    assert!(edit.has(account) && !edit.has(r#"id="email""#) && edit.has(r#"id="name""#));
+    assert_eq!(edit.hidden("email"), "dida@example.com");
+    auth.state().accounts.refuse = Some(("update_user", "self_forbidden"));
+    let form = fields(&[("name", "Dida Baru"), ("email", "other@example.com")]);
+    let page = post(&app, "/admin/users/dida/edit", &owner, &form).await;
+    assert_eq!(page.status, 409);
+    assert!(page.has(r#"value="Dida Baru""#) && page.hidden("email") == "dida@example.com");
+    auth.state().accounts.refuse = None;
+    assert!(
+        !get(&app, "/admin/users/edi/edit", &owner)
+            .await
+            .has(account)
+    );
     let held: Vec<_> = permissions("owner")
         .iter()
         .copied()

@@ -206,6 +206,11 @@ pub fn session_link() -> AnyView {
         .into_any()
 }
 
+/// The page of `auth` where somebody changes their own account, and then comes `back`.
+pub fn own_account(back: &str) -> String {
+    CONFIG.with(|config| config.at_auth("/account", back))
+}
+
 /// For a page that `auth` would fill, when it does not answer. `again` is the address of the page.
 pub async fn away(user: &User, section: &'static str, again: String) -> Response {
     let of = Page {

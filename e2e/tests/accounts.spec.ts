@@ -155,7 +155,17 @@ test('an account is created and edited, and the last owner stays', async ({ cms 
   await owner.getByRole('button', { name: 'Simpan nama dan email' }).click();
   await expect(owner.locator('.facts').first()).toContainText('Budi Baru');
 
-  await owner.goto(`${userPath(cms, 'owner')}/edit`);
+  const own = userPath(cms, 'owner');
+  await owner.goto(own);
+  await expect(owner.getByRole('link', { name: 'Buat tautan penyiapan' })).toHaveCount(0);
+  await owner.getByRole('link', { name: 'Ubah' }).click();
+  await owner.locator('#name').fill('Pemilik');
+  await owner.getByRole('button', { name: 'Simpan nama' }).click();
+  await expect(owner.locator('.facts').first()).toContainText('Pemilik');
+  await owner.getByRole('link', { name: 'Buka halaman akun' }).click();
+  await expect(owner).toHaveURL((url) => url.origin === cms.auth && url.pathname === '/account');
+
+  await owner.goto(`${own}/edit`);
   await owner.getByRole('checkbox', { name: 'owner' }).uncheck();
   await owner.getByRole('checkbox', { name: 'viewer' }).check();
   await owner.getByRole('button', { name: 'Simpan peran' }).click();
