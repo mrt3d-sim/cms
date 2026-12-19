@@ -6,11 +6,8 @@ use cms::{
     content::{Body, DOCUMENTS, Texts},
     store::{self, Error},
 };
-use common::TestDb;
+use common::{SEED, TestDb};
 use sqlx::PgPool;
-
-/// Today's landing page as a bundle.
-const SEED: &[u8] = include_bytes!("../seed/bundle.json");
 
 /// Everything outside schema `cms`.
 async fn foreign_objects(pool: &PgPool) -> Vec<String> {

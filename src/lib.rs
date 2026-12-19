@@ -3,18 +3,20 @@
 
 pub mod config;
 pub mod content;
+mod delivery;
 pub mod log;
 pub mod store;
 pub mod validate;
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use axum::{Json, Router, extract::State, http::StatusCode, middleware, routing::get};
 use serde_json::{Value, json};
 use sqlx::{PgPool, migrate::MigrateError};
 use tokio::time::timeout;
 
-const ANSWER_TIMEOUT: Duration = Duration::from_secs(2);
+/// A request never waits longer for the database.
+pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Runs the embedded migrations. The database is shared, so SQLx's own table lives in `cms` too.
 pub async fn migrate(pool: &PgPool) -> Result<(), MigrateError> {
@@ -24,11 +26,23 @@ pub async fn migrate(pool: &PgPool) -> Result<(), MigrateError> {
     migrator.run(pool).await
 }
 
-pub fn router(pool: PgPool) -> Router {
+#[derive(Clone)]
+struct App {
+    pool: PgPool,
+    preview_key: Option<Arc<str>>,
+}
+
+/// Without a preview key nobody can read the drafts.
+pub fn router(pool: PgPool, preview_key: Option<String>) -> Router {
+    let preview_key = preview_key.map(Arc::from);
     Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
-        .with_state(pool)
+        .route("/api/v1/releases/latest", get(delivery::latest))
+        .route("/api/v1/releases/{release_id}", get(delivery::by_id))
+        .route("/api/v1/preview", get(delivery::preview))
+        .fallback(delivery::unknown_path)
+        .with_state(App { pool, preview_key })
         .layer(middleware::from_fn(log::request_id))
 }
 
@@ -36,8 +50,8 @@ async fn healthz() -> Json<Value> {
     Json(json!({ "status": "ok" }))
 }
 
-async fn readyz(State(pool): State<PgPool>) -> (StatusCode, Json<Value>) {
-    let (code, status, postgres) = match answer(sqlx::query("SELECT 1").execute(&pool)).await {
+async fn readyz(State(app): State<App>) -> (StatusCode, Json<Value>) {
+    let (code, status, postgres) = match answer(sqlx::query("SELECT 1").execute(&app.pool)).await {
         Some(_) => (StatusCode::OK, "ready", "ok"),
         None => (StatusCode::SERVICE_UNAVAILABLE, "not_ready", "fail"),
     };

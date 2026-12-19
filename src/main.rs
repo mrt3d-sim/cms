@@ -1,7 +1,7 @@
 use std::{env, error::Error, process::ExitCode, time::Duration};
 
 use cms::{config::Config, log::JsonLines};
-use sqlx::PgPool;
+use sqlx::{PgPool, postgres::PgPoolOptions};
 use tokio::{
     net::TcpListener,
     signal::unix::{SignalKind, signal},
@@ -14,10 +14,14 @@ const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 #[tokio::main]
 async fn main() -> ExitCode {
     // Before logging starts: SQLx logs unknown DSN parameters together with their values.
-    let config = Config::new(env::var("CMS_POSTGRES_DSN").ok(), env::var("CMS_ADDR").ok());
+    let config = Config::new(
+        env::var("CMS_POSTGRES_DSN").ok(),
+        env::var("CMS_ADDR").ok(),
+        env::var("CMS_PREVIEW_KEY").ok(),
+    );
     tracing_subscriber::fmt().event_format(JsonLines).init();
 
-    match run(config).await {
+    match serve(config).await {
         Ok(()) => {
             tracing::info!("stopped");
             ExitCode::SUCCESS
@@ -29,7 +33,7 @@ async fn main() -> ExitCode {
     }
 }
 
-async fn run(config: Result<Config, &'static str>) -> Result<(), Box<dyn Error>> {
+async fn serve(config: Result<Config, &'static str>) -> Result<(), Box<dyn Error>> {
     let config = config?;
     let mut stop = Box::pin(stop_signal());
 
@@ -43,10 +47,11 @@ async fn run(config: Result<Config, &'static str>) -> Result<(), Box<dyn Error>>
     tracing::info!(addr = %listener.local_addr()?, "listening");
 
     let (stopping, stopped) = oneshot::channel();
-    let server = axum::serve(listener, cms::router(pool)).with_graceful_shutdown(async move {
-        stop.await;
-        let _ = stopping.send(());
-    });
+    let server = axum::serve(listener, cms::router(pool, config.preview_key))
+        .with_graceful_shutdown(async move {
+            stop.await;
+            let _ = stopping.send(());
+        });
     // Axum alone would wait forever for a client that never finishes its request.
     tokio::select! {
         result = server.into_future() => result?,
@@ -65,7 +70,11 @@ async fn open_database(config: &Config) -> Result<PgPool, String> {
     cms::migrate(&pool)
         .await
         .map_err(|e| format!("cannot run the migrations: {e}"))?;
-    Ok(pool)
+    pool.close().await;
+    // From here on a request waits, and 30 s is too long for that.
+    Ok(PgPoolOptions::new()
+        .acquire_timeout(cms::ANSWER_TIMEOUT)
+        .connect_lazy_with(config.postgres.clone()))
 }
 
 async fn stop_signal() {

@@ -3,14 +3,20 @@ use std::net::SocketAddr;
 use sqlx::postgres::PgConnectOptions;
 
 /// Not `Debug` on purpose: the connection options hold the DSN, which must never reach a log.
+/// The same is true of the preview key.
 pub struct Config {
     pub postgres: PgConnectOptions,
     pub addr: SocketAddr,
+    pub preview_key: Option<String>,
 }
 
 impl Config {
-    /// Takes the values of `CMS_POSTGRES_DSN` and `CMS_ADDR`; an empty value counts as unset.
-    pub fn new(dsn: Option<String>, addr: Option<String>) -> Result<Self, &'static str> {
+    /// Takes the values of `CMS_POSTGRES_DSN`, `CMS_ADDR` and `CMS_PREVIEW_KEY`; an empty value counts as unset.
+    pub fn new(
+        dsn: Option<String>,
+        addr: Option<String>,
+        preview_key: Option<String>,
+    ) -> Result<Self, &'static str> {
         let dsn = dsn
             .filter(|v| !v.is_empty())
             .ok_or("CMS_POSTGRES_DSN is not set")?;
@@ -28,6 +34,7 @@ impl Config {
                 .unwrap_or("0.0.0.0:8082")
                 .parse()
                 .map_err(|_| "CMS_ADDR must be an IP address and a port, like 0.0.0.0:8082")?,
+            preview_key: preview_key.filter(|v| !v.is_empty()),
         })
     }
 }
@@ -39,7 +46,7 @@ mod tests {
     const DSN: &str = "postgres://mrt3d@db.example:5433/content?sslmode=disable";
 
     fn config(dsn: &str, addr: &str) -> Result<Config, &'static str> {
-        Config::new(Some(dsn.into()), Some(addr.into()))
+        Config::new(Some(dsn.into()), Some(addr.into()), None)
     }
 
     #[test]
@@ -54,8 +61,16 @@ mod tests {
     #[test]
     fn addr_defaults_to_port_8082() {
         for addr in [None, Some(String::new())] {
-            let config = Config::new(Some(DSN.into()), addr).ok().unwrap();
+            let config = Config::new(Some(DSN.into()), addr, None).ok().unwrap();
             assert_eq!(config.addr.to_string(), "0.0.0.0:8082");
+        }
+    }
+
+    #[test]
+    fn an_empty_preview_key_is_no_key() {
+        for (value, key) in [(None, None), (Some(""), None), (Some("k"), Some("k"))] {
+            let config = Config::new(Some(DSN.into()), None, value.map(Into::into));
+            assert_eq!(config.ok().unwrap().preview_key.as_deref(), key);
         }
     }
 
@@ -63,7 +78,7 @@ mod tests {
     fn rejects_missing_and_invalid_values() {
         for dsn in [None, Some(String::new())] {
             assert_eq!(
-                Config::new(dsn, None).err(),
+                Config::new(dsn, None, None).err(),
                 Some("CMS_POSTGRES_DSN is not set")
             );
         }

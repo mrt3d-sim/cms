@@ -2,6 +2,9 @@ use std::env;
 
 use sqlx::{AssertSqlSafe, PgPool, postgres::PgConnectOptions};
 
+/// Today's landing page as a bundle.
+pub const SEED: &[u8] = include_bytes!("../../seed/bundle.json");
+
 /// A fresh database on the server of `CMS_TEST_POSTGRES_DSN`, so a test never touches existing data.
 pub struct TestDb {
     admin: PgPool,

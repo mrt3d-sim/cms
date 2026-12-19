@@ -73,7 +73,7 @@ async fn lines_have_the_shared_fields_and_the_request_id() {
         if let Some(id) = sent {
             request = request.header("X-Request-ID", id);
         }
-        let response = cms::router(pool.clone())
+        let response = cms::router(pool.clone(), None)
             .oneshot(request.body(Body::empty()).unwrap())
             .await
             .unwrap();
