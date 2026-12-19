@@ -39,7 +39,7 @@ export default async function setup(): Promise<() => void> {
   const input = randomBytes(24).toString('base64url');
   process.env['CMS_E2E_INPUT'] = input;
   const run = (variable: string, image: string, args: readonly string[], stdin: string | Buffer): string =>
-    docker(['run', '-i', '--rm', '--network', NETWORK, '-e', variable, image, ...args], stdin);
+    docker(['run', '-i', '--rm', '--network', NETWORK, '-e', 'AUTH_DEV_MODE=true', '-e', variable, image, ...args], stdin);
   const importBundle = (database: string, file: URL): string =>
     run(`CMS_POSTGRES_DSN=${dsn(database)}`, 'cms', ['import'], readFileSync(file));
   for (const role of ['owner', 'editor', 'viewer', 'operator']) {

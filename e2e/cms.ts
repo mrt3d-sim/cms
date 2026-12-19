@@ -68,6 +68,8 @@ export const test = base.extend<{ cms: Cms } & Options>({
       broker('set_permissions', '-p', info.testId, 'guest', '.*', '.*', '.*');
     }
     run(authName, `${authPort}:8083`, AUTH_IMAGE, [
+      // It makes its own signing key then (decision 243).
+      'AUTH_DEV_MODE=true',
       `AUTH_POSTGRES_DSN=${dsn(database)}`,
       `AUTH_PUBLIC_ORIGIN=${auth}`,
       `AUTH_ALLOWED_ORIGINS=${origin}`,
@@ -78,10 +80,10 @@ export const test = base.extend<{ cms: Cms } & Options>({
     const own = [
       `CMS_POSTGRES_DSN=${dsn(database)}`,
       `CMS_PUBLIC_ORIGIN=${origin}`,
-      `CMS_AUTH_URL=${auth}`,
-      `CMS_AUTH_JWKS_URL=http://${authName}:8083/.well-known/jwks.json`,
       // Stands for the landing page, so that a test can follow the link.
       `CMS_LANDING_URL=${origin}/healthz`,
+      `CMS_AUTH_URL=${auth}`,
+      `CMS_AUTH_JWKS_URL=http://${authName}:8083/.well-known/jwks.json`,
       `CMS_AUTH_GRPC_URL=http://${authName}:9083`,
       ...(connected ? [`CMS_AMQP_URL=${events}`] : []),
     ];
@@ -152,9 +154,9 @@ export const PAGES = [
   '/admin/content',
   HERO,
   `${HERO}/edit`,
+  ...['navbar', 'story_order', 'app_links', 'footer'].flatMap((d) => [`/admin/content/${d}`, `/admin/content/${d}/edit`]),
   '/admin/station-facts',
   STATION,
-  ...['navbar', 'story_order', 'app_links', 'footer'].flatMap((d) => [`/admin/content/${d}`, `/admin/content/${d}/edit`]),
   `${STATION}/edit`,
   '/admin/publish',
   '/admin/releases',
