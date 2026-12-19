@@ -197,9 +197,12 @@ async fn the_preview_needs_a_right_or_the_key() {
     let app = cms::router(pool, fake.config(&[("CMS_PREVIEW_KEY", PREVIEW_KEY)]));
     let key = format!("Bearer {PREVIEW_KEY}");
     let key = HeaderMap::from_iter([(header::AUTHORIZATION, key.parse().unwrap())]);
+    let only = |permission| cookie(&signed("test", &claims("a", &[permission])));
     for (who, status) in [
         (session("a", "viewer"), 200),
         (key, 200),
+        (only("content.view"), 401),
+        (only("station_facts.view"), 401),
         (session("a", "operator"), 401),
         (HeaderMap::new(), 401),
     ] {

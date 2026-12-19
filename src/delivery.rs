@@ -18,6 +18,7 @@ use serde_json::json;
 use crate::{
     App, answer, attempt,
     auth::{NoUser, same},
+    content::DOCUMENTS,
     store::{self, Bundle, Error},
 };
 
@@ -48,7 +49,10 @@ pub async fn preview(State(app): State<App>, headers: HeaderMap) -> Response {
     let allowed = match &app.config.preview_key {
         Some(key) if bearer(&headers).is_some_and(|sent| same(sent, key)) => true,
         _ => match app.auth.user(&headers).await {
-            Ok(user) => user.can("content.view"),
+            // It has every document, so it needs the right for each of them.
+            Ok(user) => DOCUMENTS
+                .into_iter()
+                .all(|document| user.can_view(document)),
             Err(NoUser::SignedOut) => false,
             Err(NoUser::Unavailable) => {
                 return error(
