@@ -211,8 +211,11 @@ main:focus {
   flex: none;
   align-items: center;
   gap: var(--space-2);
-  color: var(--text);
   font-weight: 600;
+}
+
+.brand a {
+  color: var(--text);
   text-decoration: none;
 }
 

@@ -326,11 +326,15 @@ fn shell(
                 <a class="skip-link" href="#main">{tr("skip.main")}</a>
                 <header class="head">
                     <div class="header">
-                        <a class="brand" href="/admin">
-                            <img class="logo-light" src="/pkg/logo-light.png" alt=t("brand.alt").id />
-                            <img class="logo-dark" src="/pkg/logo-dark.png" alt=t("brand.alt").id />
-                            <span class="brand-name">{tr("brand.name")}</span>
-                        </a>
+                        <div class="brand">
+                            // Decision 254: the mark leads to the landing page.
+                            <a href=config.landing_url.clone()>
+                                <img class="logo-light" src="/pkg/logo-light.png" alt="" />
+                                <img class="logo-dark" src="/pkg/logo-dark.png" alt="" />
+                                <span class="sr-only">{tr("brand.home")}</span>
+                            </a>
+                            <a class="brand-name" href="/admin">{tr("brand.name")}</a>
+                        </div>
                         // The popover opens and closes without any script; on a wide screen it is part of the header.
                         <button type="button" class="header-control header-toggle" popovertarget="header-tools">
                             <span class="sr-only">{tr("header.menu")}</span>

@@ -15,6 +15,8 @@ pub struct Config {
     pub cors_origins: Vec<String>,
     /// The origin of this service as a browser sees it.
     pub public_origin: String,
+    /// The landing page, where the mark in the header leads.
+    pub landing_url: String,
     /// The origin of `auth` as a browser sees it; also the issuer in its tokens.
     pub auth_url: String,
     pub auth_jwks_url: String,
@@ -53,13 +55,17 @@ impl Config {
         if !is_origin(&public_origin) {
             return Err("CMS_PUBLIC_ORIGIN must be an origin like http://localhost:8082");
         }
+        let is_http = |uri: Uri| matches!(uri.scheme_str(), Some("http" | "https"));
+        let landing_url = or("CMS_LANDING_URL", "http://localhost:4321/");
+        if !landing_url.parse().is_ok_and(is_http) {
+            return Err("CMS_LANDING_URL must be an address like http://localhost:4321/");
+        }
         let auth_url = or("CMS_AUTH_URL", "http://localhost:8083");
         if !is_origin(&auth_url) {
             return Err("CMS_AUTH_URL must be an origin like http://localhost:8083");
         }
         let jwks = format!("{auth_url}/.well-known/jwks.json");
         let auth_jwks_url = or("CMS_AUTH_JWKS_URL", &jwks);
-        let is_http = |uri: Uri| matches!(uri.scheme_str(), Some("http" | "https"));
         if !auth_jwks_url.parse().is_ok_and(is_http) {
             return Err(
                 "CMS_AUTH_JWKS_URL must be an address like http://localhost:8083/.well-known/jwks.json",
@@ -101,6 +107,7 @@ impl Config {
             preview_key: value("CMS_PREVIEW_KEY"),
             cors_origins,
             public_origin,
+            landing_url,
             auth_url,
             auth_jwks_url,
             auth_grpc_url,
@@ -173,6 +180,7 @@ mod tests {
             ("CMS_PREVIEW_KEY", ""),
             ("CMS_CORS_ALLOWED_ORIGINS", ""),
             ("CMS_PUBLIC_ORIGIN", ""),
+            ("CMS_LANDING_URL", ""),
             ("CMS_AUTH_URL", ""),
             ("CMS_AUTH_JWKS_URL", ""),
             ("CMS_AUTH_GRPC_URL", ""),
@@ -187,6 +195,7 @@ mod tests {
             assert_eq!(config.preview_key, None);
             assert_eq!(config.cors_origins, ["http://localhost:4322"]);
             assert_eq!(config.public_origin, "http://localhost:8082");
+            assert_eq!(config.landing_url, "http://localhost:4321/");
             assert_eq!(config.auth_url, "http://localhost:8083");
             assert_eq!(
                 config.auth_jwks_url,
@@ -274,6 +283,10 @@ mod tests {
                 &["8082", ":8082", "localhost:8082", "0.0.0.0:99999"],
             ),
             ("CMS_PUBLIC_ORIGIN", &["*", "http://localhost:8082/admin"]),
+            (
+                "CMS_LANDING_URL",
+                &["/", "localhost:4321", "javascript:alert(1)", "ftp://a/"],
+            ),
             (
                 "CMS_AUTH_URL",
                 &["localhost:8083", "http://localhost:8083/"],

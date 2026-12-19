@@ -80,6 +80,8 @@ export const test = base.extend<{ cms: Cms } & Options>({
       `CMS_PUBLIC_ORIGIN=${origin}`,
       `CMS_AUTH_URL=${auth}`,
       `CMS_AUTH_JWKS_URL=http://${authName}:8083/.well-known/jwks.json`,
+      // Stands for the landing page, so that a test can follow the link.
+      `CMS_LANDING_URL=${origin}/healthz`,
       `CMS_AUTH_GRPC_URL=http://${authName}:9083`,
       ...(connected ? [`CMS_AMQP_URL=${events}`] : []),
     ];

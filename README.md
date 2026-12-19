@@ -87,6 +87,7 @@ The full stack (simulator, api, web and the others) starts with `make up` in the
 | `CMS_ADDR` | `0.0.0.0:8082` | IP address and port to listen on |
 | `CMS_PREVIEW_KEY` | none | Key for `GET /api/v1/preview`, sent as `Authorization: Bearer <key>`. Without it the answer is always 401 |
 | `CMS_PUBLIC_ORIGIN` | `http://localhost:8082` | Origin of this service in the browser. A request that is not GET or HEAD must send it as `Origin` |
+| `CMS_LANDING_URL` | `http://localhost:4321/` | The landing page, where the mark in the header leads |
 | `CMS_AUTH_URL` | `http://localhost:8083` | Origin of `auth` in the browser; also the issuer that its tokens must name |
 | `CMS_AUTH_JWKS_URL` | `<CMS_AUTH_URL>/.well-known/jwks.json` | Address from which this service reads the public keys of `auth` |
 | `CMS_AUTH_GRPC_URL` | `http://localhost:9083` | The gRPC interface of `auth` |
