@@ -54,7 +54,8 @@ export default async function setup(): Promise<() => void> {
   importBundle(TEMPLATE, new URL('../seed/bundle.json', import.meta.url));
   for (let tries = 0; ; tries++) {
     try {
-      docker(['exec', BROKER, 'rabbitmq-diagnostics', '-q', 'check_port_connectivity']);
+      // Not as root: the first command makes the cookie file, and the server must be able to read it.
+      docker(['exec', '-u', 'rabbitmq', BROKER, 'rabbitmq-diagnostics', '-q', 'check_port_connectivity']);
       break;
     } catch (error) {
       if (tries === 60) throw error;
