@@ -28,6 +28,18 @@ CMS_POSTGRES_DSN='postgres://mrt3d@127.0.0.1:55434/mrt3d?sslmode=disable' cargo 
 curl localhost:8082/readyz        # in a second terminal
 ```
 
+The admin interface at <http://localhost:8082/admin> also needs its files in `target/site/pkg`. Without them the pages work but
+have no style. Once, and again after a change in `public/` or in `src/islands.rs` and what it uses:
+
+```bash
+cargo install wasm-bindgen-cli --version 0.2.130 --locked     # the same version as in Cargo.toml
+rm -rf target/site && mkdir -p target/site && cp -r public target/site/pkg
+cargo rustc --locked --lib --crate-type cdylib --profile browser --target wasm32-unknown-unknown \
+  --no-default-features --features hydrate
+wasm-bindgen --target web --no-typescript --out-dir target/site/pkg --out-name cms \
+  target/wasm32-unknown-unknown/browser/cms.wasm
+```
+
 Fill it with today's landing page, once (same DSN; it refuses when there is content):
 
 ```bash
@@ -64,6 +76,7 @@ With Rust and the database of section 2:
 ```bash
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
+cargo clippy --locked --lib --target wasm32-unknown-unknown --no-default-features --features hydrate -- -D warnings
 CMS_TEST_POSTGRES_DSN='postgres://mrt3d@127.0.0.1:55434/mrt3d?sslmode=disable' \
 CMS_REQUIRE_INFRA=1 cargo test --locked
 ```
@@ -80,6 +93,16 @@ docker run --rm --network container:cms-testdb -v "$(dirname "$PWD")":/w -w "/w/
 ```
 
 Licences and advisories: `brew install cargo-deny`, then `cargo deny check`. CI runs it too.
+
+The admin interface in a browser (Docker, Node 24 or newer and pnpm; it starts its own PostgreSQL and services on the ports from
+18200 and removes them, but tests the image `cms`, so build that first):
+
+```bash
+docker build -t cms .
+cd e2e && pnpm install && pnpm exec playwright install chromium
+pnpm typecheck && pnpm e2e
+pnpm sync:upstream --check     # tokens.css and the mark are those of platform and assets
+```
 
 Clean up: `docker rm -f -v cms-testdb && docker volume rm cms-cargo cms-target`.
 

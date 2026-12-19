@@ -7,11 +7,15 @@ Content service of MRT3D Sim, in Rust: it holds the texts and station facts of t
 ## What it is
 
 MRT3D Sim is a concept demo of a 3D simulation of an MRT Jakarta station (Bundaran HI). This repo is
-one small Rust service (Axum, SQLx, PostgreSQL) next to it. It keeps the landing page texts in Indonesian
+one small Rust service (Axum, Leptos, SQLx, PostgreSQL) next to it. It keeps the landing page texts in Indonesian
 and English, checks them, and publishes them as a release that never changes.
 
 **This is a portfolio service.** For one page and one editor, a git-based CMS would be the pragmatic
 choice. This one exists to show a contract-first Rust service.
+
+![The editor: both languages of a text side by side, with the problems that block publishing](docs/editor.png)
+
+![Review before publishing: every change against the latest release, old and new](docs/review.png)
 
 How it fits:
 
@@ -23,15 +27,14 @@ How it fits:
 
 ## Status
 
-Milestone M3: content, checks, releases, the delivery API and sign-in. There is **no way to edit over HTTP yet**:
-the functions exist and are tested, but they wait for the admin interface. Until M6 the landing page does not use
-the cms.
+Milestone M4: content, checks, releases, the delivery API, sign-in and the admin interface. Until M6 the landing
+page does not use the cms.
 
 | Works now | Not there yet |
 |---|---|
-| Drafts with a revision for every save; publish and restore (as library functions) | Admin interface (M4), so the sign-in has no page yet |
+| Admin interface at `/admin`: edit, review, publish, compare and restore | Pictures (M5) |
 | `cms import`: today's landing page as release 1 | Publishing to `web` (M6) |
-| `GET /api/v1/releases/latest`, `/api/v1/releases/{id}`, `/api/v1/preview` | Pictures (M5) |
+| `GET /api/v1/releases/latest`, `/api/v1/releases/{id}`, `/api/v1/preview` | |
 | Accounts (`owner`, `editor`), `POST /sign-in`, `POST /sign-out` | |
 | `GET /healthz`, `GET /readyz`, JSON logs, clean stop on SIGTERM | |
 
@@ -57,6 +60,8 @@ printf '%s' "$P" | docker exec -i cms-demo /cms user create --login me --role ow
 docker logs cms-demo
 ```
 
+Then open <http://localhost:8082> and sign in as `me`.
+
 The first `curl` can fail for a few seconds while PostgreSQL starts. Clean up:
 
 ```bash
@@ -74,6 +79,7 @@ The full stack (simulator, api, web and the others) starts with `make up` in the
 | `CMS_ADDR` | `0.0.0.0:8082` | IP address and port to listen on |
 | `CMS_PREVIEW_KEY` | none | Key for `GET /api/v1/preview`, sent as `Authorization: Bearer <key>`. Without it the answer is always 401 |
 | `CMS_PUBLIC_ORIGIN` | `http://localhost:8082` | Origin of this service in the browser. A request that is not GET or HEAD must send it as `Origin` |
+| `CMS_SITE_DIR` | `target/site` (image: `/site`) | Folder whose `pkg` holds the styles, fonts and WASM of the admin interface |
 | `CMS_CORS_ALLOWED_ORIGINS` | `http://localhost:4322` | Origins, separated by commas, whose pages may read the health and release endpoints. `*` is refused |
 
 A missing DSN or an invalid value stops the process with exit code 1 and one log line that names the variable.
@@ -102,6 +108,28 @@ The content types are code (`src/content.rs`), there is no schema builder. Each 
 [web](https://github.com/mrt3d-sim/web) and `seed/check.mjs` compares a bundle with `web` in both directions;
 both go when the bundle becomes the source (M6).
 
+## Admin interface
+
+Server-rendered with Leptos, in Indonesian and English, light and dark, down to 390 px wide.
+
+| Page | What it does |
+|---|---|
+| `/admin` | The seven documents: complete or how many problems, changed since the latest release, last save and author |
+| `/admin/documents/{document}` | Both languages of every text side by side; for the station also its sources, groups and facts |
+| `/admin/publish` | Every change against the latest release, or every problem that blocks it; an owner publishes from here |
+| `/admin/releases`, `/admin/releases/{id}` | All releases; one compared with the one before it or with the drafts; an owner can restore it |
+
+- **It works without JavaScript.** Every action is a form or a link. The WASM (about 200 kB, 90 kB compressed) only adds live
+  counters, the warning about unsaved text, and the language and theme menus; without it a page is in Indonesian and
+  follows the theme of the system.
+- **No text gets lost.** A save that fails answers with the same form and what was typed: when somebody else saved first
+  (with a comparison), when the session has ended, and when the database does not answer.
+- **Only what was reviewed is published.** The form carries the hash of the bundle on the page; if a draft changed in the
+  meantime, nothing is published and the page shows the new state.
+- **Islands instead of a single-page app.** Leptos hydrates three small components, not whole pages. Its server functions are
+  not used: without WASM they answer a form with a redirect, and the text of a refused save would be gone.
+- **Headers:** a content security policy with a nonce and no inline scripts or styles, no framing, `no-store`, and no CORS.
+
 ## Accounts and sign-in
 
 - **Accounts** are made on the command line; the passphrase comes from stdin, never from a flag or a variable.
@@ -112,8 +140,9 @@ both go when the bundle becomes the source (M6).
 - **Sign-in:** a form post of `login` and `passphrase` to `/sign-in`; works without JavaScript. It answers 303 to `/admin`,
   or back to `/sign-in?problem=credentials` or `?problem=limit`. `POST /sign-out` ends the session.
 - **Sessions** are rows in the database that hold only a hash of the token. The cookie `cms_session` is `HttpOnly`,
-  `Secure` and `SameSite=Strict`. It ends after 12 hours without a request and in any case after 7 days. Chrome
-  accepts a `Secure` cookie from `http://localhost`; another browser may refuse it.
+  `Secure` and `SameSite=Strict`. It ends after 12 hours without a request and in any case after 7 days. The
+  cookies work on `http://localhost` in Chromium, Firefox 159 and WebKit 27.2 (Playwright's builds, on macOS); Safari itself is
+  not tested.
 - **Limit:** per login 5 attempts and then one per minute, over all logins 30 and then one per 5 seconds. Client addresses do
   not count, because behind Docker's proxy they are all the same. A browser that signed in before carries the cookie
   `cms_device` and has its own 5 attempts, so a flood of guesses does not lock its user out. A new browser has to wait until
@@ -152,9 +181,14 @@ missing. [SETUP.md](SETUP.md) has the commands, also without a Rust installation
 - Sign-in over the real router: cookies, both lifetimes, changed and ended sessions, origin, limit under a parallel burst,
   roles, and no secret in the log.
 - Every endpoint and status code of the OpenAPI contract is validated with a real response.
+- The pages: who may open and send what, headers, escaping, a refused save that keeps the text, a stale review.
+- `e2e/` runs the real image in Chromium at three sizes: every operation, also without JavaScript and by keyboard, and
+  axe on every page in both themes.
 - The real process serves, logs JSON without the DSN, and stops on SIGTERM.
 
 ## Licence
 
 Code: MIT ([LICENSE](LICENSE)). Docs: CC BY 4.0 ([LICENSE-docs](LICENSE-docs)). Third-party crates keep
-their own licences (checked by `cargo deny`, see `deny.toml`). Public repo; no deploy, no hosting.
+their own licences (checked by `cargo deny`, see `deny.toml`). `public/` also holds the font Archivo (SIL Open Font License 1.1,
+`public/archivo-OFL.txt`) and icons in `src/icons.rs` are from Lucide (ISC). The mark is made for this project
+(`public/logo-*.provenance.json`). Public repo; no deploy, no hosting.

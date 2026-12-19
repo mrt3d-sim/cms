@@ -8,20 +8,23 @@ Content service for the landing page texts and station facts (ADR 0011). Publish
 
 ## Stack
 
-- Rust, one crate, one binary: Axum, SQLx, PostgreSQL. Rust is allowed only in this repo (NFR-16).
-- Exact crate versions in `Cargo.toml`, committed `Cargo.lock`, toolchain in `rust-toolchain.toml`. The Rust version also stands in `Dockerfile` and `SETUP.md`; change them together.
+- Rust, one crate, one binary: Axum, Leptos (server-rendered, islands), SQLx, PostgreSQL. Rust is allowed only in this repo (NFR-16).
+- Exact crate versions in `Cargo.toml`, committed `Cargo.lock`, toolchain in `rust-toolchain.toml`. The versions of Rust and wasm-bindgen also stand in `Dockerfile` and `SETUP.md`; change them together.
+- `e2e/` is test tooling only: Playwright in strict TypeScript, pnpm, Node 24 or newer. No TypeScript in the service.
 
 ## Commands
 
-Status: M3 (CMS-01 to CMS-07): content, validation, drafts, releases, delivery API, import, accounts and sign-in. No page and no endpoint for editing until M4.
+Status: M4 (CMS-01 to CMS-09): content, validation, drafts, releases, delivery API, import, accounts, sign-in and the admin interface. No pictures (M5), nothing written to `web` (M6).
 
 - `cargo run` — run on port 8082; needs `CMS_POSTGRES_DSN`; `CMS_PREVIEW_KEY` opens the preview
 - `cargo run -- import < seed/bundle.json` — fill an empty database with release 1
 - `cargo run -- user create --login <name> --role owner|editor`, `cargo run -- user passphrase --login <name>` — passphrase from stdin
 - `cargo fmt --check` and `cargo clippy --locked --all-targets -- -D warnings` — lint
+- the same clippy with `--lib --target wasm32-unknown-unknown --no-default-features --features hydrate` instead of `--all-targets` — lint of the code for the browser
 - `cargo test --locked` — tests; `CMS_TEST_POSTGRES_DSN`, `CMS_REQUIRE_INFRA`, `CMS_REQUIRE_PLATFORM` are in SETUP.md, with a way to run all of this in a container when Rust is not installed
 - `cargo deny check` — advisories and licences
-- `docker build -t cms .` — image
+- `docker build -t cms .` — image, with the WASM; without Docker, SETUP.md has the steps
+- `cd e2e && pnpm e2e` — the image `cms` in a browser; `pnpm typecheck`; `pnpm sync:upstream [--check]` — tokens and mark from the siblings
 - `bash ../platform/scripts/check-secrets.sh .` — run before every commit
 
 Full stack: `make up` from `../platform`.
@@ -43,9 +46,14 @@ Platform docs (same private repo): `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/
 - Use SQLx queries checked at run time (`sqlx::query`), not the macros that need a database while compiling: check-secrets.sh rejects the name of the variable they use.
 - `/healthz` never asks the database; every other endpoint answers within about 2 s.
 - Who may write is decided by types: `store` takes `&User` (from a session) or `&Owner`. Never make another way to get an `Owner`; `Owner::of_the_command_line` is only for `main.rs`.
-- Routes behind the sign-in go into `private` of `src/lib.rs` (no-store). The origin check covers the whole router; a GET must not change anything.
+- Routes behind the sign-in go into `private` of `src/server.rs` (no-store), pages through `admin::routes`. The origin check covers the whole router; a GET must not change anything.
 - Sign-in code stays in `src/auth/` and its tests in `tests/auth.rs`; elsewhere write "passphrase" (check-secrets.sh).
-- CORS is per route: only the routes in `public` of `src/lib.rs` (health, releases) may be read by other origins. Never the preview, sign-in or admin.
+- CORS is per route: only the routes in `public` of `src/server.rs` (health, releases) may be read by other origins. Never the preview, sign-in or admin.
+- Every action of the admin is a form or a link that works without WASM; an island only adds comfort. A save that is refused answers with the form and the typed text. No Leptos server functions (see `src/admin/mod.rs`).
+- The library compiles twice: `ssr` (server) and `hydrate` (browser). Only `content`, `validate`, `icons` and `islands` reach the browser; nothing of the server may.
+- UI texts are in `i18n/id.json` and `en.json`, both in every page; the tests find a missing or unused key. Every page goes through `admin::page`, which has the disclaimer and the security headers.
+- `public/tokens.css` is a copy of `platform/design/tokens.css`; never edit it here.
+- View functions return `AnyView`: the nested types of Leptos otherwise exhaust the linker.
 - Logs: `ts`, `level`, `service`, `msg`, `request_id` (ADR 0012); every 5xx logs its cause.
 - No internal MRT hosts or databases. Station facts only from public MRT Jakarta sites, each with its source.
 - Any UI or doc surface shows: "Concept/demo — not an official MRT Jakarta product; data simulated."
@@ -55,7 +63,7 @@ Platform docs (same private repo): `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/
 
 ## Requirements
 
-Owned (PRD `CMS-*`); CMS-01 to CMS-07 are done:
+Owned (PRD `CMS-*`); CMS-01 to CMS-09 are done:
 
 - CMS-01 service on port 8082 with `/healthz` and `/readyz`; migrations at start in schema `cms` (M1)
 - CMS-02 delivery API and bundle follow the contract (M2)
