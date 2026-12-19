@@ -1,6 +1,6 @@
 //! The rules for published content (CMS-04). Pure: no database and no clock.
 
-use std::{collections::BTreeSet, fmt};
+use std::{borrow::Cow, collections::BTreeSet, fmt};
 
 use time::{Date, OffsetDateTime, UtcOffset, format_description::well_known::Iso8601};
 
@@ -49,10 +49,13 @@ pub struct Problem {
 pub enum Rule {
     Shape(String),
     Empty,
-    TooLong { max: usize },
+    TooLong {
+        max: usize,
+    },
     NotPlainText,
     OfficialClaim(&'static str),
-    Denied(&'static str),
+    /// A phrase of `DENIED`, or the words that were copied; both as `words` writes them.
+    Denied(Cow<'static, str>),
     NoEntries,
     KeyFormat,
     KeyRepeated,
@@ -161,7 +164,12 @@ impl Found<'_> {
                 self.add(key, language, Rule::OfficialClaim(word));
             }
             if let Some(phrase) = DENIED.into_iter().find(has) {
-                self.add(key, language, Rule::Denied(phrase));
+                self.add(key, language, Rule::Denied(phrase.into()));
+            }
+            // The browser gets neither the list nor the check.
+            #[cfg(feature = "ssr")]
+            if let Some(copied) = crate::copied::find(&words) {
+                self.add(key, language, Rule::Denied(copied.into()));
             }
         }
     }
@@ -220,7 +228,7 @@ impl Found<'_> {
 }
 
 /// The words of a text in lower case, with one space around each: "Tidak resmi!" is " tidak resmi ".
-fn words(text: &str) -> String {
+pub(crate) fn words(text: &str) -> String {
     let lower = text.to_lowercase();
     let words: Vec<_> = lower
         .split(|c: char| !c.is_alphanumeric())
@@ -382,7 +390,7 @@ mod tests {
             ("12,45 m", "12 45 m"),
             ("12.45 meter", "12 45 meter"),
         ] {
-            assert_eq!(rules(text), [Rule::Denied(phrase)], "{text}");
+            assert_eq!(rules(text), [Rule::Denied(phrase.into())], "{text}");
         }
         for text in [
             "at 12.45",
@@ -392,6 +400,27 @@ mod tests {
         ] {
             assert_eq!(rules(text), [], "{text}");
         }
+    }
+
+    #[test]
+    fn nothing_copied_from_the_description_in_any_text() {
+        let copied = || both("Kucing oranye tidur di atas meja kayu dekat rumah");
+        let denied = Rule::Denied("kucing oranye tidur di atas meja kayu dekat".into());
+        let found = after(|s| {
+            s.sources[0].label = copied();
+            s.groups[0].title = copied();
+            s.groups[0].facts[0].label = copied();
+            s.groups[0].facts[0].value = copied();
+            s.groups[0].facts[0].note = Some(copied());
+        });
+        assert_eq!(found.iter().filter(|(_, rule)| *rule == denied).count(), 10);
+
+        let mut texts = Body::empty("facts");
+        if let Body::Texts(texts) = &mut texts {
+            texts.0.insert("facts.intro", copied());
+        }
+        let found = problems("facts", &texts, day("2026-12-19"));
+        assert_eq!(found.iter().filter(|p| p.rule == denied).count(), 2);
     }
 
     #[test]

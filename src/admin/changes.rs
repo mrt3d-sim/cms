@@ -21,7 +21,7 @@ pub fn advice(rule: &Rule) -> Localized {
         Rule::TooLong { max } => t("rule.too_long").with("max", *max),
         Rule::NotPlainText => t("rule.plain"),
         Rule::OfficialClaim(word) => t("rule.claim").with("word", *word),
-        Rule::Denied(words) => t("rule.denied").with("word", *words),
+        Rule::Denied(words) => t("rule.denied").with("word", words.as_ref()),
         Rule::NoEntries => t("rule.entries"),
         Rule::KeyFormat => t("rule.key"),
         Rule::KeyRepeated => t("rule.repeated"),

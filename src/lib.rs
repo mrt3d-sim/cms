@@ -19,6 +19,8 @@ pub mod auth;
 #[cfg(feature = "ssr")]
 pub mod config;
 #[cfg(feature = "ssr")]
+mod copied;
+#[cfg(feature = "ssr")]
 mod delivery;
 #[cfg(feature = "ssr")]
 mod diff;
