@@ -1,0 +1,70 @@
+# Setup (MacBook, this repo only)
+
+> Concept/demo — not an official MRT Jakarta product; data simulated.
+
+No access to `platform`? The README's Run it steps are enough.
+
+## 1. Prerequisites
+
+1. [Homebrew](https://brew.sh), then Docker Desktop: `brew install --cask docker-desktop`. Open it once.
+2. Clone this repo: `git clone https://github.com/mrt3d-sim/cms.git && cd cms`. Optional, members only:
+   clone the private companion repo `platform` next to it (contract, compose stack, check-secrets).
+3. Rust, only if you want to work without containers (section 3 shows the way without it):
+
+   ```bash
+   brew install rustup
+   export PATH="$(brew --prefix rustup)/bin:$PATH"   # add this line to ~/.zshrc
+   rustup toolchain install                          # reads rust-toolchain.toml
+   ```
+
+## 2. Run from source
+
+Start a throwaway PostgreSQL on a free port, then the service:
+
+```bash
+docker run -d --name cms-testdb -p 127.0.0.1:55434:5432 -e POSTGRES_HOST_AUTH_METHOD=trust \
+  -e POSTGRES_USER=mrt3d -e POSTGRES_DB=mrt3d postgres:18.1-alpine
+CMS_POSTGRES_DSN='postgres://mrt3d@127.0.0.1:55434/mrt3d?sslmode=disable' cargo run
+curl localhost:8082/readyz        # in a second terminal
+```
+
+The variables are read from the process environment only; nothing loads `.env` by itself. To use one:
+`cp .env.example .env`, fill it in (never commit it), then `set -a; . ./.env; set +a`.
+
+## 3. Test
+
+| Variable | Effect |
+|---|---|
+| `CMS_TEST_POSTGRES_DSN` | PostgreSQL server for the integration tests; each test creates and drops its own database `cms_test_*` |
+| `CMS_REQUIRE_INFRA=1` | fail instead of skip when the variable above is unset |
+| `CMS_REQUIRE_PLATFORM=1` | fail instead of skip when `../platform` (contract) is missing |
+
+With Rust and the database of section 2:
+
+```bash
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+CMS_TEST_POSTGRES_DSN='postgres://mrt3d@127.0.0.1:55434/mrt3d?sslmode=disable' \
+CMS_REQUIRE_INFRA=1 cargo test --locked
+```
+
+Without Rust, in the official image (the two volumes keep downloads and build output between runs; the
+parent folder is mounted so that the contract test finds `../platform`):
+
+```bash
+docker run --rm --network container:cms-testdb -v "$(dirname "$PWD")":/w -w "/w/$(basename "$PWD")" \
+  -v cms-cargo:/usr/local/cargo/registry -v cms-target:/target -e CARGO_TARGET_DIR=/target \
+  -e CMS_TEST_POSTGRES_DSN='postgres://mrt3d@127.0.0.1:5432/mrt3d?sslmode=disable' \
+  -e CMS_REQUIRE_INFRA=1 rust:1.100.1 \
+  sh -c 'cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked'
+```
+
+Licences and advisories: `brew install cargo-deny`, then `cargo deny check`. CI runs it too.
+
+Clean up: `docker rm -f -v cms-testdb && docker volume rm cms-cargo cms-target`.
+
+## 4. Before each commit (members)
+
+```bash
+bash ../platform/scripts/check-secrets.sh .
+```
