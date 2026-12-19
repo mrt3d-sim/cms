@@ -354,3 +354,14 @@ async fn only_an_owner_publishes_and_restores_what_was_on_the_page() {
     assert!(hero.has("station, simulated") && !hero.has("Newer title"));
     site.db.drop().await;
 }
+
+#[tokio::test]
+async fn the_text_comes_back_without_a_database() {
+    let pool = PgPool::connect_lazy("postgres://cms@127.0.0.1:1/cms").unwrap();
+    let app = cms::router(pool, config(None));
+    let who = HeaderMap::from_iter([(header::COOKIE, "cms_session=x".parse().unwrap())]);
+    let page = post(&app, HERO, &who, &hero(1, "Typed")).await;
+    assert_eq!(page.status, 503);
+    assert!(page.has(r#"value="Typed""#) && page.has("The database does not answer"));
+    assert_eq!(get(&app, "/admin", &who).await.status, 503);
+}
