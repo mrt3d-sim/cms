@@ -1,5 +1,5 @@
 import { type BrowserContextOptions, type Page, test as base, expect } from '@playwright/test';
-import { AUTH_IMAGE, DATABASE, NETWORK, TEMPLATE, docker, dsn } from './docker.ts';
+import { AUTH_IMAGE, BROKER, DATABASE, MAIL, NETWORK, TEMPLATE, docker, dsn } from './docker.ts';
 
 export { expect };
 
@@ -30,13 +30,16 @@ interface Options {
   template: string;
   /** Variables of the service, as NAME=value. */
   variables: string[];
+  /** Whether `auth` has a mail server and tells the service about changed accounts. */
+  connected: boolean;
 }
 
 /** Every test has its own two services with their own copy of the database, so the tests can run at the same time. */
 export const test = base.extend<{ cms: Cms } & Options>({
   template: [TEMPLATE, { option: true }],
   variables: async ({}, use) => use([]),
-  cms: [async ({ browser, viewport, template, variables }, use, info) => {
+  connected: [false, { option: true }],
+  cms: [async ({ browser, viewport, template, variables, connected }, use, info) => {
     const port = 18200 + info.parallelIndex;
     const origin = `http://localhost:${port}`;
     const database = `test_${info.parallelIndex}`;
@@ -58,12 +61,19 @@ export const test = base.extend<{ cms: Cms } & Options>({
       const own = ['--name', container, '--label', NETWORK, '--network', NETWORK, '-p', `127.0.0.1:${publish}`];
       docker(['run', '-d', ...own, ...more, ...env, image]);
     };
+    const events = `amqp://${BROKER}:5672/${info.testId}`;
+    if (connected) {
+      const broker = (...args: string[]): string => docker(['exec', BROKER, 'rabbitmqctl', '-q', ...args]);
+      broker('add_vhost', info.testId);
+      broker('set_permissions', '-p', info.testId, 'guest', '.*', '.*', '.*');
+    }
     run(authName, `${authPort}:8083`, AUTH_IMAGE, [
       `AUTH_POSTGRES_DSN=${dsn(database)}`,
       `AUTH_PUBLIC_ORIGIN=${auth}`,
       `AUTH_ALLOWED_ORIGINS=${origin}`,
       `AUTH_ADMIN_URL=${origin}/admin`,
       `AUTH_HOME_URL=${origin}/`,
+      ...(connected ? [`AUTH_SMTP_URL=smtp://${MAIL}:1025`, `AUTH_AMQP_URL=${events}`] : []),
     ]);
     const own = [
       `CMS_POSTGRES_DSN=${dsn(database)}`,
@@ -71,6 +81,7 @@ export const test = base.extend<{ cms: Cms } & Options>({
       `CMS_AUTH_URL=${auth}`,
       `CMS_AUTH_JWKS_URL=http://${authName}:8083/.well-known/jwks.json`,
       `CMS_AUTH_GRPC_URL=http://${authName}:9083`,
+      ...(connected ? [`CMS_AMQP_URL=${events}`] : []),
     ];
     // Docker Desktop knows this name by itself, Docker on Linux does not.
     const host = ['--add-host', 'host.docker.internal:host-gateway'];
@@ -151,5 +162,24 @@ export const PAGES = [
   '/admin/revisions?author=nobody',
   '/admin/revisions/hero/1',
   '/admin/revisions/station.BHI/1',
+  '/admin/access',
+  '/admin/users',
+  '/admin/users?q=nobody',
+  '/admin/users/new',
+  '/admin/roles',
+  '/admin/roles/new',
+  '/admin/roles/owner',
+  '/admin/roles/editor',
+  '/admin/roles/editor/edit',
+  '/admin/roles/editor/delete',
+  '/admin/roles/matrix',
+  '/admin/invitations',
+  '/admin/invitations/new',
+  '/admin/audit',
+  '/admin/audit?kind=user',
   '/admin/nope',
 ] as const;
+
+/** The address of an account. */
+export const userPath = (cms: Cms, login: string): string =>
+  `/admin/users/${cms.sql(`SELECT id FROM auth.users WHERE login = '${login}'`)}`;

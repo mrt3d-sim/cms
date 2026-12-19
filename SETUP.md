@@ -98,8 +98,8 @@ docker run --rm --network container:cms-testdb -v "$(dirname "$PWD")":/w -w "/w/
 
 Licences and advisories: `brew install cargo-deny`, then `cargo deny check`. CI runs it too.
 
-The admin interface in a browser (Docker, Node 24 or newer and pnpm; it starts its own PostgreSQL and services on the ports from
-18200 and removes them, but tests the images `cms` and `auth`, so build those first; `AUTH_IMAGE` names another one than `auth`):
+The admin interface in a browser (Docker, Node 24 or newer and pnpm; it starts its own PostgreSQL, RabbitMQ, mail server (Mailpit) and
+services on the ports from 18200 and removes them, but tests the images `cms` and `auth`, so build those first; `AUTH_IMAGE` names another one than `auth`):
 
 ```bash
 docker build -t cms . && docker build -t auth ../auth

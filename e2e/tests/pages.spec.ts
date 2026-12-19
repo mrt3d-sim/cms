@@ -1,9 +1,23 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { DISCLAIMER_EN, DISCLAIMER_ID, HERO, PAGES, STATION, expect, field, fillSignIn, hydrated, openTools, test } from '../cms.ts';
+import {
+  type Cms,
+  DISCLAIMER_EN,
+  DISCLAIMER_ID,
+  HERO,
+  PAGES,
+  STATION,
+  expect,
+  field,
+  fillSignIn,
+  hydrated,
+  openTools,
+  test,
+  userPath,
+} from '../cms.ts';
 
 /** Every address of the interface, and the pages that only a problem shows. */
-async function everyPage(page: Page, look: (name: string) => Promise<void>): Promise<void> {
+async function everyPage(page: Page, cms: Cms, look: (name: string) => Promise<void>): Promise<void> {
   const signIn = async (login: string): Promise<void> => {
     await page.context().clearCookies();
     await page.goto('/admin');
@@ -36,13 +50,44 @@ async function everyPage(page: Page, look: (name: string) => Promise<void>): Pro
   await page.goto(`${STATION}/edit`);
   await page.locator('button[value="add sources"]').click();
   await look('station with problems');
+
+  const editor = userPath(cms, 'editor');
+  for (const path of ['', '/edit', '/setup-link', '/disable', '/delete']) {
+    await page.goto(editor + path);
+    await look(`an account${path}`);
+  }
+  await page.goto(`${userPath(cms, 'owner')}/delete`);
+  await look('a question that would be refused');
+  await page.goto('/admin/invitations/new');
+  await page.locator('#email').fill('nia@');
+  await page.locator('#login').fill('nia');
+  await page.locator('input[value="viewer"]').check();
+  await page.locator('form .btn-primary').click();
+  await look('a form that was refused');
+  await page.locator('#email').fill('nia@example.org');
+  await page.locator('form .btn-primary').click();
+  await expect(page.locator('#link')).toHaveValue(/invitations/);
+  await look('a link that is shown once');
+  await page.locator('.actions a').first().click();
+  await look('an invitation');
+  await page.locator('.actions a').first().click();
+  await look('revoke an invitation');
+  await page.goto('/admin/roles/matrix');
+  await page.locator('input[value="owner users.view"]').scrollIntoViewIfNeeded();
+  await page.locator('input[value="editor releases.publish"]').check();
+  await look('a changed matrix');
+  await page.locator('form .btn-primary').click();
+  await look('the differences of the matrix');
+  await page.goto('/admin/audit');
+  await page.locator('tbody th a').first().click();
+  await look('an audit event');
 }
 
 for (const lang of ['id', 'en'] as const) {
-  test(`the disclaimer is one line in sight on every page, and nothing is too wide (${lang})`, async ({ page }) => {
+  test(`the disclaimer is one line in sight on every page, and nothing is too wide (${lang})`, async ({ page, cms }) => {
     test.slow();
     await page.addInitScript((l) => localStorage.setItem('lang', l), lang);
-    await everyPage(page, async (name) => {
+    await everyPage(page, cms, async (name) => {
       const bar = page.getByTestId('disclaimer');
       await expect(bar, name).toHaveText(lang === 'id' ? DISCLAIMER_ID : DISCLAIMER_EN, { useInnerText: true });
       const found = await bar.evaluate((element) => {
@@ -63,7 +108,7 @@ for (const lang of ['id', 'en'] as const) {
 }
 
 for (const theme of ['light', 'dark'] as const) {
-  test(`axe finds nothing serious on any page (${theme})`, async ({ page }) => {
+  test(`axe finds nothing serious on any page (${theme})`, async ({ page, cms }) => {
     test.slow();
     await page.addInitScript((t) => localStorage.setItem('theme', t), theme);
     const check = async (name: string): Promise<void> => {
@@ -74,7 +119,7 @@ for (const theme of ['light', 'dark'] as const) {
       const found = serious.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
       expect(found, name).toEqual([]);
     };
-    await everyPage(page, check);
+    await everyPage(page, cms, check);
     await page.goto('/admin');
     await hydrated(page);
     await openTools(page);

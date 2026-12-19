@@ -1,7 +1,20 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { AUTH_IMAGE, DATABASE, NETWORK, TEMPLATE, WEB_FILE, WEB_TEMPLATE, cleanUp, docker, dsn } from './docker.ts';
+import {
+  AUTH_IMAGE,
+  BROKER,
+  DATABASE,
+  MAIL,
+  MAILPIT,
+  NETWORK,
+  TEMPLATE,
+  WEB_FILE,
+  WEB_TEMPLATE,
+  cleanUp,
+  docker,
+  dsn,
+} from './docker.ts';
 
 /** PostgreSQL, filled by the command lines of the two images. What opens the accounts exists only while the tests run. */
 export default async function setup(): Promise<() => void> {
@@ -9,6 +22,10 @@ export default async function setup(): Promise<() => void> {
   docker(['network', 'create', NETWORK]);
   const trust = ['-e', 'POSTGRES_HOST_AUTH_METHOD=trust', '-e', 'POSTGRES_USER=mrt3d'];
   docker(['run', '-d', '--name', DATABASE, '--label', NETWORK, '--network', NETWORK, ...trust, 'postgres:18.1-alpine']);
+  const beside = ['--label', NETWORK, '--network', NETWORK];
+  docker(['run', '-d', '--name', BROKER, ...beside, 'rabbitmq:4.2.1-management-alpine']);
+  const mailPort = `127.0.0.1:${new URL(MAILPIT).port}:8025`;
+  docker(['run', '-d', '--name', MAIL, ...beside, '-p', mailPort, 'axllent/mailpit:v1.35.1']);
   for (let tries = 0; ; tries++) {
     try {
       // Over TCP: during its first start, PostgreSQL only listens on the socket.
@@ -35,5 +52,14 @@ export default async function setup(): Promise<() => void> {
     importBundle(WEB_TEMPLATE, WEB_FILE);
   }
   importBundle(TEMPLATE, new URL('../seed/bundle.json', import.meta.url));
+  for (let tries = 0; ; tries++) {
+    try {
+      docker(['exec', BROKER, 'rabbitmq-diagnostics', '-q', 'check_port_connectivity']);
+      break;
+    } catch (error) {
+      if (tries === 60) throw error;
+      await sleep(500);
+    }
+  }
   return cleanUp;
 }

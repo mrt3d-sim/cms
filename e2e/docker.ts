@@ -3,6 +3,11 @@ import { execFileSync } from 'node:child_process';
 /** Names of this run only, so nothing else on the machine is touched. */
 export const NETWORK = 'cms-e2e';
 export const DATABASE = 'cms-e2e-db';
+/** Account events go through it, each test in a virtual host of its own: the accounts have the same ids in every copy. */
+export const BROKER = 'cms-e2e-mq';
+/** Takes the messages of `auth`; none leaves this machine. */
+export const MAIL = 'cms-e2e-mail';
+export const MAILPIT = 'http://localhost:18290';
 /** The service that people sign in at. CI builds it from the commit in `.github/workflows/ci.yml`. */
 export const AUTH_IMAGE = process.env['AUTH_IMAGE'] ?? 'auth';
 /** The database that every test gets a copy of: the landing page as release 1, and one account per role at `auth`. */
