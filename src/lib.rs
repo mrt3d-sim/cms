@@ -2,7 +2,9 @@
 //! Concept/demo — not an official MRT Jakarta product; data simulated.
 
 pub mod config;
+pub mod content;
 pub mod log;
+pub mod validate;
 
 use std::time::Duration;
 

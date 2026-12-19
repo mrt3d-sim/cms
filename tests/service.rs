@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeSet,
     env,
     io::{BufRead, BufReader, Read, Write},
     net::{TcpListener, TcpStream},
@@ -11,6 +12,7 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, header::CONTENT_TYPE},
 };
+use cms::content::TEXTS;
 use serde_json::{Value, json};
 use sqlx::{AssertSqlSafe, ConnectOptions, PgPool, postgres::PgConnectOptions};
 use tower::ServiceExt;
@@ -176,14 +178,31 @@ async fn readyz_does_not_hang_with_the_database() {
     assert!(start.elapsed() < Duration::from_secs(3));
 }
 
-#[tokio::test]
-async fn responses_match_the_contract() {
+/// The contract of `platform`; `None` (skip) without it, unless `CMS_REQUIRE_PLATFORM=1`.
+fn contract() -> Option<Value> {
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../platform/contracts/cms/openapi.yaml");
     if !file.exists() && !required("CMS_REQUIRE_PLATFORM") {
         eprintln!("skipped: {} not found", file.display());
-        return;
+        return None;
     }
-    let contract: Value = serde_saphyr::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    Some(serde_saphyr::from_str(&std::fs::read_to_string(file).unwrap()).unwrap())
+}
+
+#[test]
+fn texts_are_the_site_texts_of_the_contract() {
+    let Some(contract) = contract() else { return };
+    let schema = &contract["components"]["schemas"]["SiteTexts"];
+    let keys: Vec<_> = TEXTS.iter().map(|field| field.key).collect();
+    assert_eq!(schema["required"], json!(keys));
+
+    let properties: BTreeSet<_> = schema["properties"].as_object().unwrap().keys().collect();
+    assert_eq!(properties.len(), keys.len());
+    assert!(keys.iter().all(|key| properties.contains(&key.to_string())));
+}
+
+#[tokio::test]
+async fn responses_match_the_contract() {
+    let Some(contract) = contract() else { return };
     let Some(db) = TestDb::create("contract").await else {
         return;
     };
