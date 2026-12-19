@@ -109,7 +109,8 @@ for (const lang of ['id', 'en'] as const) {
 
 for (const theme of ['light', 'dark'] as const) {
   test(`axe finds nothing serious on any page (${theme})`, async ({ page, cms }) => {
-    test.slow();
+    // Some 45 pages, each read by axe: on a busy machine far more than `slow` allows.
+    test.setTimeout(300_000);
     await page.addInitScript((t) => localStorage.setItem('theme', t), theme);
     const check = async (name: string): Promise<void> => {
       // A menu that fades in has too little contrast for a moment.
