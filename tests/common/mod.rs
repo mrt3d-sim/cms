@@ -1,6 +1,8 @@
 #![allow(dead_code)] // Every test file uses another part of this one.
 
+pub mod accounts;
 pub mod auth;
+pub mod http;
 
 use std::{
     env,

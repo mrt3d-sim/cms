@@ -20,10 +20,10 @@ use super::{
 };
 use crate::{
     App, answer,
-    auth::{SignedIn, view_permission},
+    auth::{COMMAND_LINE, SignedIn, view_permission},
     content::{Body, DOCUMENTS, Localized},
     diff::diff,
-    i18n::{t, tr},
+    i18n::{author, t, tr},
     islands::both,
     store::{self, Revision, RevisionFilter, RevisionSort, StoredRevision},
     validate::date,
@@ -59,8 +59,17 @@ pub fn columns() -> [Column<'static, Revision>; 3] {
     ]
 }
 
+/// What to look for in the stored authors: the page has a word of its own for the command line.
+fn stored_author(typed: &str) -> String {
+    let shown = author(COMMAND_LINE).id;
+    match typed.to_lowercase() == shown.to_lowercase() {
+        true => COMMAND_LINE.into(),
+        false => typed.into(),
+    }
+}
+
 /// The start of a day in Jakarta.
-fn start(day: Date) -> OffsetDateTime {
+pub fn start(day: Date) -> OffsetDateTime {
     let jakarta = UtcOffset::from_hms(7, 0, 0).expect("a valid offset");
     day.midnight().assume_offset(jakarta)
 }
@@ -87,7 +96,7 @@ pub async fn index(
             true => documents.clone(),
             false => chosen,
         },
-        author: state.filter("author").to_owned(),
+        author: stored_author(state.filter("author")),
         from: date(state.filter("from")).map(start),
         before: date(state.filter("to")).and_then(Date::next_day).map(start),
     };

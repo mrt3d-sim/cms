@@ -9,88 +9,20 @@ use std::time::{Duration, Instant};
 
 use axum::{
     Router,
-    body::{Body, to_bytes},
+    body::Body,
     http::{HeaderMap, Request, header},
 };
 use cms::{auth::Publisher, content::TEXTS, store};
 use common::{
     SEED, TestDb,
     auth::{FakeAuth, ISSUER, claims, cookie, session, signed},
+    http::{check_page, fields, get, post, resume, send},
 };
-use form_urlencoded::byte_serialize;
 use sqlx::PgPool;
 use tonic::Code;
-use tower::ServiceExt;
 
-const ORIGIN: &str = "http://localhost:8082";
 const HERO: &str = "/admin/content/hero/edit";
 const STATION: &str = "/admin/station-facts/BHI/edit";
-
-struct Answer {
-    status: u16,
-    headers: HeaderMap,
-    body: String,
-}
-
-impl Answer {
-    fn header(&self, name: header::HeaderName) -> &str {
-        self.headers.get(name).map_or("", |v| v.to_str().unwrap())
-    }
-
-    fn has(&self, text: &str) -> bool {
-        self.body.contains(text)
-    }
-
-    /// The value of a hidden field.
-    fn hidden(&self, name: &str) -> &str {
-        let start = format!(r#"name="{name}" value=""#);
-        let (_, rest) = self
-            .body
-            .split_once(&start)
-            .expect("the page has the field");
-        rest.split('"').next().unwrap()
-    }
-}
-
-async fn send(app: &Router, request: Request<Body>) -> Answer {
-    let response = app.clone().oneshot(request).await.unwrap();
-    let (parts, body) = response.into_parts();
-    let body = to_bytes(body, usize::MAX).await.unwrap();
-    Answer {
-        status: parts.status.as_u16(),
-        headers: parts.headers,
-        body: String::from_utf8(body.to_vec()).unwrap(),
-    }
-}
-
-async fn get(app: &Router, path: &str, who: &HeaderMap) -> Answer {
-    let mut request = Request::get(path).body(Body::empty()).unwrap();
-    request.headers_mut().extend(who.clone());
-    send(app, request).await
-}
-
-async fn post(app: &Router, path: &str, who: &HeaderMap, fields: &[(String, String)]) -> Answer {
-    let body: Vec<_> = fields
-        .iter()
-        .map(|(name, value)| format!("{}={}", encoded(name), encoded(value)))
-        .collect();
-    let mut request = Request::post(path)
-        .header(header::ORIGIN, ORIGIN)
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .body(Body::from(body.join("&")))
-        .unwrap();
-    request.headers_mut().extend(who.clone());
-    send(app, request).await
-}
-
-fn encoded(text: &str) -> String {
-    text.bytes().map(|byte| format!("%{byte:02X}")).collect()
-}
-
-fn fields(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
-    let owned = |(name, value): &(&str, &str)| ((*name).to_owned(), (*value).to_owned());
-    pairs.iter().map(owned).collect()
-}
 
 /// The form of the hero, as an editor would send it: every text short, and this title.
 fn hero(rev: i32, title: &str) -> Vec<(String, String)> {
@@ -211,34 +143,6 @@ async fn every_page_needs_a_session_and_has_the_safe_headers() {
         check_page(&page, path);
     }
     site.db.drop().await;
-}
-
-/// The page of `auth` that refreshes the session and sends the browser back to `back`.
-fn resume(back: &str) -> String {
-    let back: String = byte_serialize(format!("{ORIGIN}{back}").as_bytes()).collect();
-    format!("{ISSUER}/v1/session/resume?return_to={back}")
-}
-
-fn check_page(page: &Answer, path: &str) {
-    assert_eq!(page.header(header::CACHE_CONTROL), "no-store", "{path}");
-    assert_eq!(page.header(header::X_CONTENT_TYPE_OPTIONS), "nosniff");
-    assert_eq!(page.header(header::REFERRER_POLICY), "strict-origin");
-    assert_eq!(
-        page.header(header::ACCESS_CONTROL_ALLOW_ORIGIN),
-        "",
-        "{path}"
-    );
-    let policy = page.header(header::CONTENT_SECURITY_POLICY);
-    assert!(policy.contains("frame-ancestors 'none'") && !policy.contains("unsafe-inline"));
-    assert!(policy.contains(&format!("form-action 'self' {ISSUER};")));
-    assert!(policy.contains(&format!("connect-src 'self' {ISSUER};")));
-    let (_, nonce) = policy.split_once("'nonce-").unwrap();
-    let nonce = format!(r#"nonce="{}""#, nonce.split('\'').next().unwrap());
-    for script in page.body.split("<script").skip(1) {
-        assert!(script.split('>').next().unwrap().contains(&nonce), "{path}");
-    }
-    assert!(page.has("bukan produk resmi MRT Jakarta; data disimulasikan."));
-    assert!(page.has("not an official MRT Jakarta product; data simulated."));
 }
 
 #[tokio::test]

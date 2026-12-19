@@ -5,7 +5,7 @@ use leptos::prelude::*;
 use crate::{
     content::{Body, Localized},
     diff::{Change, diff},
-    i18n::{t, tr},
+    i18n::{join, t, tr},
     icons::{Icon, icon},
     islands::both,
     validate::{Problem, Rule},
@@ -64,14 +64,6 @@ fn name_of_field(problem: &Problem) -> Localized {
     match part {
         Some(part) => join(&[name, t(&format!("part.{part}"))], " — "),
         None => name,
-    }
-}
-
-fn join(texts: &[Localized], between: &str) -> Localized {
-    let side = |of: fn(&Localized) -> &str| texts.iter().map(of).collect::<Vec<_>>().join(between);
-    Localized {
-        id: side(|text| &text.id),
-        en: side(|text| &text.en),
     }
 }
 

@@ -6,16 +6,27 @@ use std::{collections::BTreeMap, fmt::Display, sync::LazyLock};
 use leptos::prelude::*;
 use time::{Date, OffsetDateTime};
 
-use crate::{content::Localized, islands::both, validate::jakarta};
+use crate::{auth::COMMAND_LINE, content::Localized, islands::both, validate::jakarta};
 
 type Catalog = BTreeMap<String, String>;
 
-static CATALOGS: LazyLock<[Catalog; 2]> = LazyLock::new(|| {
+/// The second file of a language has the sign-in wording, which is allowed only in `src/auth/`.
+const FILES: [[&str; 2]; 2] = [
     [
         include_str!("../i18n/id.json"),
+        include_str!("auth/i18n/id.json"),
+    ],
+    [
         include_str!("../i18n/en.json"),
-    ]
-    .map(|json| serde_json::from_str(json).expect("the tests read both catalogs"))
+        include_str!("auth/i18n/en.json"),
+    ],
+];
+
+static CATALOGS: LazyLock<[Catalog; 2]> = LazyLock::new(|| {
+    let read = |json: &str| -> Catalog {
+        serde_json::from_str(json).expect("the tests read every catalog")
+    };
+    FILES.map(|files| files.into_iter().flat_map(read).collect())
 });
 
 /// The text of a key. An unknown one shows as itself; the tests look for those.
@@ -31,6 +42,32 @@ pub fn t(key: &str) -> Localized {
 /// The view of a key.
 pub fn tr(key: &str) -> AnyView {
     both(t(key))
+}
+
+/// The word for a code of `auth`, or the code itself when this version has none. `kind` is the start of its key.
+pub fn word(kind: &str, code: &str) -> Localized {
+    let key = format!("{kind}{code}");
+    match CATALOGS[0].contains_key(&key) {
+        true => t(&key),
+        false => same(code),
+    }
+}
+
+/// Who saved or published something: a username, or the command line.
+pub fn author(login: &str) -> Localized {
+    match login {
+        COMMAND_LINE => t("author.command_line"),
+        login => same(login),
+    }
+}
+
+/// Several texts as one.
+pub fn join(texts: &[Localized], between: &str) -> Localized {
+    let side = |of: fn(&Localized) -> &str| texts.iter().map(of).collect::<Vec<_>>().join(between);
+    Localized {
+        id: side(|text| &text.id),
+        en: side(|text| &text.en),
+    }
 }
 
 /// The same text in both languages.
@@ -152,6 +189,11 @@ mod tests {
     fn both_catalogs_have_the_same_keys_and_places() {
         let [id, en] = &*CATALOGS;
         assert!(id.keys().eq(en.keys()));
+        let sizes =
+            |files: [&str; 2]| files.map(|f| serde_json::from_str::<Catalog>(f).unwrap().len());
+        let [main, sign_in] = sizes(FILES[0]);
+        assert_eq!(sizes(FILES[1]), [main, sign_in]);
+        assert_eq!(id.len(), main + sign_in, "a key is in both files");
         let places = |text: &str| -> BTreeSet<String> {
             let places = text.split('{').skip(1);
             places
@@ -166,7 +208,13 @@ mod tests {
     #[test]
     fn every_key_in_the_code_exists_and_every_key_is_used() {
         let [id, _] = &*CATALOGS;
-        let used = keys_in_sources(&["t(\"", "tr(\"", "t(&format!(\"", "tr(&format!(\""]);
+        let used = keys_in_sources(&[
+            "t(\"",
+            "tr(\"",
+            "t(&format!(\"",
+            "tr(&format!(\"",
+            "word(\"",
+        ]);
         assert!(used.len() > 50);
         for key in &used {
             let exists = match key.strip_suffix('.') {

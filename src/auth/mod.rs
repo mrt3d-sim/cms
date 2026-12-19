@@ -4,6 +4,7 @@
 //! functions in `store` ask for an `Editor`, a `Publisher` or a `Restorer`, and those come only from a `User` with the
 //! right, so a caller cannot forget the check.
 
+mod accounts;
 mod client;
 mod events;
 mod http;
@@ -29,6 +30,9 @@ pub mod proto {
 
 /// The access token. The name is in the contract.
 const ACCESS: &str = "mrt3d_access";
+
+/// The author of what the command line did. No account can have this name.
+pub(crate) const COMMAND_LINE: &str = "command line";
 
 pub struct Auth {
     tokens: Tokens,
@@ -97,6 +101,10 @@ pub struct User {
 }
 
 impl User {
+    pub(crate) fn id(&self) -> &str {
+        &self.id
+    }
+
     pub fn login(&self) -> &str {
         &self.login
     }
@@ -160,7 +168,7 @@ pub struct Publisher(String);
 impl Publisher {
     /// Only for the command line: who can run the binary with its DSN owns the database anyway.
     pub fn of_the_command_line() -> Self {
-        Self("command line".into())
+        Self(COMMAND_LINE.into())
     }
 
     pub fn login(&self) -> &str {

@@ -9,8 +9,8 @@ use leptos::{
     prelude::*,
     wasm_bindgen::{JsCast, JsValue, closure::Closure},
     web_sys::{
-        self, BeforeUnloadEvent, Element, Event, HtmlElement, KeyboardEvent, RequestCredentials,
-        RequestInit, js_sys,
+        self, BeforeUnloadEvent, Element, Event, HtmlElement, HtmlInputElement, KeyboardEvent,
+        RequestCredentials, RequestInit, js_sys,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -49,6 +49,37 @@ pub fn Counter(max: usize, count: usize, over: Localized, children: Children) ->
                 {move || count.get()} " / " {max}
                 <span class="count-over">" · " {both(over)}</span>
             </span>
+        </div>
+    }
+}
+
+/// A button that copies the field inside. Without it, or when the browser does not allow it, the text can still be
+/// selected; the button is hidden while there are no scripts.
+#[island]
+pub fn Copy(copy: Localized, copied: Localized, children: Children) -> impl IntoView {
+    let done = RwSignal::new(false);
+    let root = NodeRef::<Div>::new();
+    let on_click = move |_| {
+        let field = root.get_untracked().and_then(|root| query(&root, "input"));
+        let Some(field) = field.and_then(|field| field.dyn_into::<HtmlInputElement>().ok()) else {
+            return;
+        };
+        field.select();
+        // Elsewhere a browser has no clipboard to write to.
+        if window().is_secure_context() {
+            let written = window().navigator().clipboard().write_text(&field.value());
+            let on_written = Closure::once(move |_: JsValue| done.set(true));
+            let on_refused = Closure::once(|_: JsValue| ());
+            let _ = written.then2(&on_written, &on_refused);
+            on_written.forget();
+            on_refused.forget();
+        }
+    };
+    view! {
+        <div class="copy" node_ref=root>
+            {children()}
+            <button type="button" class="btn" on:click=on_click>{icon(Icon::Copy, 16, "")} {both(copy)}</button>
+            <span role="status"><span hidden=move || !done.get()>{both(copied)}</span></span>
         </div>
     }
 }

@@ -10,7 +10,7 @@ use time::OffsetDateTime;
 
 use crate::{
     content::Localized,
-    i18n::{moment, number, t, tr},
+    i18n::{author, moment, number, t, tr},
     icons::{Icon, icon},
     islands::both,
     store::Slice,
@@ -141,6 +141,7 @@ impl<S: Sort> ListState<S> {
                     name=name
                     type=kind
                     value=self.filter(name).to_owned()
+                    maxlength="64"
                     autocomplete="off"
                     autocapitalize="off"
                     spellcheck="false"
@@ -328,9 +329,9 @@ pub fn when(at: OffsetDateTime) -> AnyView {
     view! { <span class="when num">{both(moment(at))}</span> }.into_any()
 }
 
-/// A username in a cell; it can have 64 characters.
+/// Who did something, in a cell; a username can have 64 characters.
 pub fn who(login: &str) -> AnyView {
-    view! { <span class="who">{login.to_owned()}</span> }.into_any()
+    view! { <span class="who">{both(author(login))}</span> }.into_any()
 }
 
 /// A table with its filters and pages.

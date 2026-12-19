@@ -1,0 +1,6 @@
+{
+  "method.credentials": "Password",
+  "question.setup-link.body": "With this link the person chooses a new password; you never see it. It replaces the old way of signing in, and an earlier link may stop working.",
+  "link.hint.setup": "Anybody who has it can choose the password of this account. It works one time.",
+  "audit.user.credentials_changed": "Password changed"
+}

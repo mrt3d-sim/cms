@@ -7,7 +7,7 @@ use axum::{
     body::Body,
     extract::{Request, State},
     http::{
-        HeaderValue, StatusCode,
+        HeaderMap, HeaderValue, StatusCode,
         header::{CACHE_CONTROL, CONTENT_SECURITY_POLICY, REFERRER_POLICY, X_CONTENT_TYPE_OPTIONS},
     },
     middleware::{self, Next},
@@ -20,7 +20,7 @@ use time::OffsetDateTime;
 use super::rail::rail;
 use crate::{
     App,
-    auth::User,
+    auth::{NoUser, User},
     config::Config,
     content::Localized,
     i18n::{same, t, tr},
@@ -158,14 +158,31 @@ pub async fn signed_out() -> Response {
     .await
 }
 
-/// A form without text that could not be handled now, with its fields, to send it once more. `name` is `session` or
-/// `auth`.
-pub async fn send_again(
+/// The user of a form, or the page that answers instead: with the fields, to send them again when that can help.
+pub async fn sender<N: Into<String> + Clone>(
+    app: &App,
+    headers: &HeaderMap,
+    action: &str,
+    fields: &[(N, String)],
+) -> Result<User, Response> {
+    let name = match app.auth.user(headers).await {
+        Ok(user) => return Ok(user),
+        Err(NoUser::SignedOut) => "session",
+        Err(NoUser::Unavailable) => "auth",
+    };
+    Err(send_again(name, None, action.into(), fields.to_vec()).await)
+}
+
+/// A form that could not be handled now, with its fields, to send it once more. `name` is `session`, `auth`, or
+/// `accounts` when `auth` may have done it without an answer.
+pub async fn send_again<N: Into<String>>(
     name: &'static str,
     user: Option<&User>,
     action: String,
-    fields: Vec<(&'static str, String)>,
+    fields: Vec<(N, String)>,
 ) -> Response {
+    let fields = fields.into_iter().map(|(name, value)| (name.into(), value));
+    let fields: Vec<(String, String)> = fields.collect();
     let sign_in = (name == "session").then(session_link);
     message(name, user, t(&format!("error.{name}.body")), move || {
         let fields = fields
@@ -189,6 +206,36 @@ pub fn session_link() -> AnyView {
         .into_any()
 }
 
+/// For a page that `auth` would fill, when it does not answer. `again` is the address of the page.
+pub async fn away(user: &User, section: &'static str, again: String) -> Response {
+    let of = Page {
+        status: StatusCode::SERVICE_UNAVAILABLE,
+        title: t("error.away.title"),
+        section,
+        user: Some(user),
+    };
+    page(of, move || {
+        view! {
+            <div class="narrow">
+                <h1>{tr("error.away.title")}</h1>
+                <p>{tr("error.away.body")}</p>
+                <p><a class="btn btn-primary" href=again>{tr("error.again")}</a></p>
+            </div>
+        }
+    })
+    .await
+}
+
+/// For a page whose token still counts here, while `auth` has ended its session. Not a redirect, so it can never be a
+/// loop.
+pub async fn ended(back: &str) -> Response {
+    let resume = CONFIG.with(|config| config.at_auth("/v1/session/resume", back));
+    message("ended", None, t("error.ended.body"), move || {
+        view! { <p><a class="btn btn-primary" href=resume>{tr("error.signed_out.link")}</a></p> }
+    })
+    .await
+}
+
 async fn message<V: IntoView + 'static>(
     name: &'static str,
     user: Option<&User>,
@@ -197,11 +244,11 @@ async fn message<V: IntoView + 'static>(
 ) -> Response {
     let status = match name {
         "bad_form" => StatusCode::BAD_REQUEST,
-        "session" | "signed_out" => StatusCode::UNAUTHORIZED,
+        "ended" | "session" | "signed_out" => StatusCode::UNAUTHORIZED,
         "forbidden" | "no_access" | "origin" => StatusCode::FORBIDDEN,
         "not_found" => StatusCode::NOT_FOUND,
         "too_large" => StatusCode::PAYLOAD_TOO_LARGE,
-        "auth" | "unavailable" => StatusCode::SERVICE_UNAVAILABLE,
+        "accounts" | "auth" | "unavailable" => StatusCode::SERVICE_UNAVAILABLE,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     };
     let title = t(&format!("error.{name}.title"));

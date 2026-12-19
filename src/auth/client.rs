@@ -41,40 +41,50 @@ pub enum Reason {
     Unavailable,
 }
 
+const REASONS: [(&str, Reason); 24] = [
+    ("unauthenticated", Reason::Unauthenticated),
+    ("session_ended", Reason::SessionEnded),
+    ("permission_denied", Reason::PermissionDenied),
+    ("permission_not_held", Reason::PermissionNotHeld),
+    ("target_holds_more", Reason::TargetHoldsMore),
+    ("not_found", Reason::NotFound),
+    ("login_taken", Reason::LoginTaken),
+    ("email_taken", Reason::EmailTaken),
+    ("code_taken", Reason::CodeTaken),
+    ("last_owner", Reason::LastOwner),
+    ("self_forbidden", Reason::SelfForbidden),
+    ("role_locked", Reason::RoleLocked),
+    ("role_in_use", Reason::RoleInUse),
+    ("not_active", Reason::NotActive),
+    ("invalid_login", Reason::InvalidLogin),
+    ("invalid_email", Reason::InvalidEmail),
+    ("invalid_display_name", Reason::InvalidDisplayName),
+    ("invalid_code", Reason::InvalidCode),
+    ("invalid_name", Reason::InvalidName),
+    ("invalid_page", Reason::InvalidPage),
+    ("invalid_query", Reason::InvalidQuery),
+    ("unknown_role", Reason::UnknownRole),
+    ("unknown_permission", Reason::UnknownPermission),
+    ("no_role", Reason::NoRole),
+];
+
 impl Reason {
     fn of(status: &Status) -> Self {
         let reason = status.metadata().get("x-reason");
-        match reason.and_then(|reason| reason.to_str().ok()) {
-            Some("unauthenticated") => Self::Unauthenticated,
-            Some("session_ended") => Self::SessionEnded,
-            Some("permission_denied") => Self::PermissionDenied,
-            Some("permission_not_held") => Self::PermissionNotHeld,
-            Some("target_holds_more") => Self::TargetHoldsMore,
-            Some("not_found") => Self::NotFound,
-            Some("login_taken") => Self::LoginTaken,
-            Some("email_taken") => Self::EmailTaken,
-            Some("code_taken") => Self::CodeTaken,
-            Some("last_owner") => Self::LastOwner,
-            Some("self_forbidden") => Self::SelfForbidden,
-            Some("role_locked") => Self::RoleLocked,
-            Some("role_in_use") => Self::RoleInUse,
-            Some("not_active") => Self::NotActive,
-            Some("invalid_login") => Self::InvalidLogin,
-            Some("invalid_email") => Self::InvalidEmail,
-            Some("invalid_display_name") => Self::InvalidDisplayName,
-            Some("invalid_code") => Self::InvalidCode,
-            Some("invalid_name") => Self::InvalidName,
-            Some("invalid_page") => Self::InvalidPage,
-            Some("invalid_query") => Self::InvalidQuery,
-            Some("unknown_role") => Self::UnknownRole,
-            Some("unknown_permission") => Self::UnknownPermission,
-            Some("no_role") => Self::NoRole,
-            _ => match status.code() {
-                Code::Unauthenticated => Self::Unauthenticated,
-                Code::PermissionDenied => Self::PermissionDenied,
-                _ => Self::Unavailable,
-            },
+        let reason = reason.and_then(|reason| reason.to_str().ok());
+        let known = REASONS.iter().find(|(name, _)| Some(*name) == reason);
+        match (known, status.code()) {
+            (Some((_, reason)), _) => *reason,
+            (None, Code::Unauthenticated) => Self::Unauthenticated,
+            (None, Code::PermissionDenied) => Self::PermissionDenied,
+            _ => Self::Unavailable,
         }
+    }
+
+    /// As in the proto.
+    pub(crate) fn name(self) -> &'static str {
+        let known = REASONS.iter().find(|(_, reason)| *reason == self);
+        known.map_or("unavailable", |(name, _)| *name)
     }
 }
 
@@ -148,6 +158,9 @@ mod tests {
                 reason != Reason::Unavailable && !seen.contains(&reason),
                 "{name}"
             );
+            assert_eq!(reason.name(), name);
+            let key = format!("reason.{name}");
+            assert_ne!(crate::i18n::t(&key).id, key);
             seen.push(reason);
         }
         assert_eq!(Reason::of(&Status::unknown("")), Reason::Unavailable);

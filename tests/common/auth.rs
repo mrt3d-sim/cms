@@ -17,6 +17,10 @@ use cms::{
         proto::{
             CheckPermissionRequest, CheckPermissionResponse,
             access_service_server::{AccessService, AccessServiceServer},
+            audit_service_server::AuditServiceServer,
+            invitation_service_server::InvitationServiceServer,
+            role_service_server::RoleServiceServer,
+            user_service_server::UserServiceServer,
         },
     },
     config::Config,
@@ -29,6 +33,8 @@ use tonic::{
     metadata::MetadataMap,
     transport::{Server, server::TcpIncoming},
 };
+
+use super::accounts::Accounts;
 
 /// The issuer of the fixtures too. Only a name here: the fake listens on free ports.
 pub const ISSUER: &str = "http://localhost:8083";
@@ -47,6 +53,20 @@ pub fn permissions(role: &str) -> &'static [&'static str] {
             "releases.publish",
             "releases.restore",
             "revisions.view",
+            "users.view",
+            "users.create",
+            "users.update",
+            "users.delete",
+            "users.assign_roles",
+            "roles.view",
+            "roles.create",
+            "roles.update",
+            "roles.delete",
+            "invitations.view",
+            "invitations.invite",
+            "invitations.revoke",
+            "audit.view",
+            "sim.control",
         ],
         "editor" => &[
             "content.view",
@@ -82,6 +102,8 @@ pub struct State {
     pub error: Option<(Code, &'static str)>,
     /// What came with each question, and the permission in it.
     pub questions: Vec<(MetadataMap, String)>,
+    /// Behind the pages about accounts.
+    pub accounts: Accounts,
 }
 
 #[derive(Clone)]
@@ -153,6 +175,7 @@ impl FakeAuth {
             security_version: 1,
             error: None,
             questions: Vec::new(),
+            accounts: Accounts::new(),
         };
         let auth = Self {
             state: Arc::new(Mutex::new(state)),
@@ -162,7 +185,12 @@ impl FakeAuth {
         let keys = auth.clone();
         let keys = Router::new().route("/keys", get(async move || keys.keys()));
         tokio::spawn(async move { axum::serve(http, keys).await });
-        let server = Server::builder().add_service(AccessServiceServer::new(auth.clone()));
+        let server = Server::builder()
+            .add_service(AccessServiceServer::new(auth.clone()))
+            .add_service(UserServiceServer::new(auth.clone()))
+            .add_service(RoleServiceServer::new(auth.clone()))
+            .add_service(InvitationServiceServer::new(auth.clone()))
+            .add_service(AuditServiceServer::new(auth.clone()));
         tokio::spawn(server.serve_with_incoming(TcpIncoming::from(grpc)));
         auth
     }
@@ -220,6 +248,13 @@ impl FakeAuth {
     }
 }
 
+pub fn refusal(code: Code, reason: &str) -> Status {
+    let mut status = Status::new(code, "no");
+    let reason = reason.parse().unwrap();
+    status.metadata_mut().insert("x-reason", reason);
+    status
+}
+
 #[tonic::async_trait]
 impl AccessService for FakeAuth {
     async fn check_permission(
@@ -238,10 +273,7 @@ impl AccessService for FakeAuth {
         let mut state = self.state();
         state.questions.push((metadata, question.permission));
         if let Some((code, reason)) = state.error {
-            let mut status = Status::new(code, "no");
-            let reason = reason.parse().unwrap();
-            status.metadata_mut().insert("x-reason", reason);
-            return Err(status);
+            return Err(refusal(code, reason));
         }
         Ok(Response::new(CheckPermissionResponse {
             allowed: holds && !state.rights_gone,

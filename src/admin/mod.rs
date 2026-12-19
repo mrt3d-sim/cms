@@ -3,16 +3,22 @@
 //! Every write is a form post to the address of its page. Leptos' server functions are not used on purpose: without
 //! WASM they answer a form with a redirect, and the text that could not be saved would be gone.
 
+mod accounts;
+mod audit;
 mod changes;
 mod documents;
 mod editor;
 mod form;
+mod invitations;
+mod matrix;
 mod page;
 mod rail;
 mod releases;
 mod revisions;
+mod roles;
 mod show;
 mod table;
+mod users;
 
 use axum::{
     Router,
@@ -27,6 +33,8 @@ pub use rail::with_query;
 
 /// Form encoding can make a text three to twelve times longer, and a draft may be over every maximum.
 const DOCUMENT_LIMIT: usize = 1024 * 1024;
+/// A matrix with many roles; `auth` takes a message of this size.
+const MATRIX_LIMIT: usize = 64 * 1024;
 
 pub fn routes() -> Router<App> {
     let form = || {
@@ -56,5 +64,52 @@ pub fn routes() -> Router<App> {
         )
         .route("/admin/revisions", get(revisions::index))
         .route("/admin/revisions/{document}/{rev}", get(revisions::show))
+        .route("/admin/users", get(users::index))
+        .route("/admin/users/new", get(users::new).post(users::create))
+        .route("/admin/users/{id}", get(users::show))
+        .route("/admin/users/{id}/edit", get(users::edit).post(users::save))
+        .route(
+            "/admin/users/{id}/roles",
+            get(users::edit).post(users::save_roles),
+        )
+        .route(
+            "/admin/users/{id}/{action}",
+            get(users::confirm).post(users::act),
+        )
+        .route("/admin/roles", get(roles::index))
+        .route("/admin/roles/new", get(roles::new).post(roles::create))
+        .route(
+            "/admin/roles/matrix",
+            get(matrix::show)
+                .post(matrix::review)
+                .layer(DefaultBodyLimit::max(MATRIX_LIMIT)),
+        )
+        .route(
+            "/admin/roles/matrix/apply",
+            get(matrix::show)
+                .post(matrix::apply)
+                .layer(DefaultBodyLimit::max(MATRIX_LIMIT)),
+        )
+        .route("/admin/roles/{code}", get(roles::show))
+        .route(
+            "/admin/roles/{code}/edit",
+            get(roles::edit).post(roles::save),
+        )
+        .route(
+            "/admin/roles/{code}/delete",
+            get(roles::confirm).post(roles::delete),
+        )
+        .route("/admin/invitations", get(invitations::index))
+        .route(
+            "/admin/invitations/new",
+            get(invitations::new).post(invitations::create),
+        )
+        .route("/admin/invitations/{id}", get(invitations::show))
+        .route(
+            "/admin/invitations/{id}/revoke",
+            get(invitations::confirm).post(invitations::revoke),
+        )
+        .route("/admin/audit", get(audit::index))
+        .route("/admin/audit/{id}", get(audit::show))
         .route("/admin/{*path}", get(async || failed("not_found").await))
 }

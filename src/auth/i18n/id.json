@@ -1,0 +1,6 @@
+{
+  "method.credentials": "Kata sandi",
+  "question.setup-link.body": "Dengan tautan ini orang tersebut memilih kata sandi baru; Anda tidak pernah melihatnya. Cara masuk yang lama diganti, dan tautan sebelumnya mungkin tidak berlaku lagi.",
+  "link.hint.setup": "Siapa pun yang memegangnya dapat memilih kata sandi akun ini. Tautan berlaku untuk satu kali pakai.",
+  "audit.user.credentials_changed": "Kata sandi diubah"
+}

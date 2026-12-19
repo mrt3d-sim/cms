@@ -14,7 +14,7 @@ use crate::{
     auth::User,
     content::{Body, Fact, FactGroup, FactSource, Localized, StationFacts, TEXTS},
     diff::Change,
-    i18n::{moment, same, t, tr},
+    i18n::{author, moment, same, t, tr},
     icons::{Icon, icon},
     islands::{Counter, Unsaved, both},
     store::Revision,
@@ -174,7 +174,7 @@ fn notice_view(of: Notice, document: &str, rev: i32, last: Option<&Revision>) ->
             let title = t("editor.conflict.title").with("n", rev);
             let title = match last {
                 Some(last) => title
-                    .with("author", last.author.as_str())
+                    .with("author", author(&last.author))
                     .with("time", moment(last.saved_at)),
                 None => title,
             };

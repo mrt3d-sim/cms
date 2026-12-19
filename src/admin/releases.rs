@@ -20,14 +20,14 @@ use super::{
     changes::{Changes, changes_view, compare, problem_links},
     documents::{Site, from_release, path_of, review_link},
     failed, notice, page,
-    page::{chip, forbidden, no_access, send_again},
+    page::{chip, forbidden, no_access, send_again, sender},
     table::{List, ListState, Sort, column, list as list_of, when, who},
 };
 use crate::{
     App, answer, attempt,
-    auth::{NoUser, Reason, SignedIn, User},
+    auth::{Reason, SignedIn, User},
     content::{Body, Localized, to_bundle},
-    i18n::{kilobytes, moment, t, tr},
+    i18n::{author, kilobytes, moment, t, tr},
     icons::Icon,
     islands::both,
     push,
@@ -56,24 +56,6 @@ fn release_path(id: i32) -> String {
 
 fn name(id: i32) -> Localized {
     t("releases.name").with("n", id)
-}
-
-/// The user of a form, or the page that answers instead: with the fields, to send them again when that can help.
-async fn sender(
-    app: &App,
-    headers: &HeaderMap,
-    action: &str,
-    fields: &[(&'static str, String)],
-) -> Result<User, Response> {
-    match app.auth.user(headers).await {
-        Ok(user) => Ok(user),
-        Err(NoUser::SignedOut) => {
-            Err(send_again("session", None, action.into(), fields.into()).await)
-        }
-        Err(NoUser::Unavailable) => {
-            Err(send_again("auth", None, action.into(), fields.into()).await)
-        }
-    }
 }
 
 /// `auth` did not say yes.
@@ -385,7 +367,7 @@ impl OneRelease {
     fn meta(&self) -> Localized {
         t("releases.meta")
             .with("time", moment(self.release.published_at))
-            .with("author", self.release.author.as_str())
+            .with("author", author(&self.release.author))
             .with("size", kilobytes(self.release.size))
             .with("hash", short(&self.release.sha256).as_str())
     }

@@ -27,7 +27,7 @@ use crate::{
     auth::{NoUser, SignedIn, User, view_permission},
     content::{Body, DOCUMENTS, Localized, StationFacts, from_bundle},
     diff::diff,
-    i18n::{moment, t, tr},
+    i18n::{author, moment, t, tr},
     icons::Icon,
     islands::both,
     store::{self, Error, Revision},
@@ -156,7 +156,7 @@ impl Site {
             Some((release, _)) => t("documents.latest")
                 .with("n", release.id)
                 .with("time", moment(release.published_at))
-                .with("author", release.author.as_str()),
+                .with("author", author(&release.author)),
             None => t("documents.no_release"),
         }
     }
@@ -339,7 +339,7 @@ pub fn saved_by(save: Option<&Revision>) -> AnyView {
         Some(save) => t("editor.revision")
             .with("n", save.rev)
             .with("time", moment(save.saved_at))
-            .with("author", save.author.as_str()),
+            .with("author", author(&save.author)),
         None => t("editor.never"),
     })
 }

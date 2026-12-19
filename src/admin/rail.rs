@@ -7,7 +7,7 @@ use axum::{
 };
 use leptos::prelude::*;
 
-use super::{Page, page, page::no_access};
+use super::{Page, audit, invitations, page, page::no_access, roles, users};
 use crate::{
     auth::{SignedIn, User},
     i18n::{t, tr},
@@ -50,7 +50,32 @@ const CONTENT: &[Entry] = &[
 ];
 
 /// Accounts and rights. A phone has no room for them, so there one item opens a page that lists these.
-const ACCESS: &[Entry] = &[];
+const ACCESS: &[Entry] = &[
+    Entry {
+        path: users::PATH,
+        key: "users",
+        icon: Icon::Users,
+        permission: "users.view",
+    },
+    Entry {
+        path: roles::PATH,
+        key: "roles",
+        icon: Icon::Shield,
+        permission: "roles.view",
+    },
+    Entry {
+        path: invitations::PATH,
+        key: "invitations",
+        icon: Icon::Mail,
+        permission: "invitations.view",
+    },
+    Entry {
+        path: audit::PATH,
+        key: "audit",
+        icon: Icon::Log,
+        permission: "audit.view",
+    },
+];
 
 const ACCESS_PAGE: Entry = Entry {
     path: "/admin/access",
@@ -156,24 +181,18 @@ fn access_view(entries: &[&Entry]) -> AnyView {
 mod tests {
     use super::*;
 
-    const USERS: Entry = Entry {
-        path: "/admin/users",
-        key: "content",
-        icon: Icon::Key,
-        permission: "users.view",
-    };
-
     #[test]
     fn a_phone_reaches_the_second_group_over_one_item() {
         let content: Vec<_> = CONTENT.iter().collect();
-        let html = view(&content, &[&USERS], USERS.path).to_html();
+        let users = &ACCESS[0];
+        let html = view(&content, &[users], users.path).to_html();
         assert_eq!(html.matches("rail-item").count(), 6);
         assert_eq!(html.matches(r#"data-shown="wide""#).count(), 1);
         assert_eq!(html.matches(r#"data-shown="phone""#).count(), 1);
         assert!(html.contains("rail-rule"));
         // Itself on a wide screen, the item for the group on a phone.
         assert_eq!(html.matches(r#"aria-current="page""#).count(), 2);
-        assert!(access_view(&[&USERS]).to_html().contains("/admin/users"));
+        assert!(access_view(&[users]).to_html().contains("/admin/users"));
 
         let html = view(&content[..2], &[], "/admin/station-facts").to_html();
         assert_eq!(html.matches("rail-item").count(), 2);
