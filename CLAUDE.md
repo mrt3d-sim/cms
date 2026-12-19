@@ -8,24 +8,23 @@ Content service for the landing page texts and station facts (ADR 0011). Publish
 
 ## Stack
 
-- Rust, one crate, one binary: Axum, Leptos (server-rendered, islands), SQLx, PostgreSQL. Rust is allowed only in this repo (NFR-16).
+- Rust, one crate, one binary: Axum, Leptos (server-rendered, islands), SQLx, PostgreSQL. Go in simulator and api; Rust in cms and auth (NFR-16).
 - Exact crate versions in `Cargo.toml`, committed `Cargo.lock`, toolchain in `rust-toolchain.toml`. The versions of Rust and wasm-bindgen also stand in `Dockerfile` and `SETUP.md`; change them together.
 - `e2e/` is test tooling only: Playwright in strict TypeScript, pnpm, Node 24 or newer. No TypeScript in the service.
 
 ## Commands
 
-Status: M6 (CMS-01 to CMS-10): content, validation, drafts, releases, delivery API, import, accounts, sign-in, the admin interface, and pushing a release to `web`. No pictures: M5 is skipped (decision 206).
+Status: M6 (CMS-01 to CMS-10): content, validation, drafts, releases, delivery API, import, sign-in through `auth`, the admin interface, and pushing a release to `web`. No pictures: M5 is skipped (decision 206).
 
-- `cargo run` — run on port 8082; needs `CMS_POSTGRES_DSN`; `CMS_PREVIEW_KEY` opens the preview, `CMS_GITHUB_KEY` lets it push to `web`
+- `cargo run` — run on port 8082; needs `CMS_POSTGRES_DSN`, and `auth` on 8083 and 9083 to sign in; `CMS_PREVIEW_KEY` opens the preview, `CMS_GITHUB_KEY` lets it push to `web`
 - `cargo run -- import < seed/bundle.json` — fill an empty database with release 1
 - `cargo run -- push` — commit the latest release to `web` now; needs `CMS_GITHUB_KEY`
-- `cargo run -- user create --login <name> --role owner|editor`, `cargo run -- user passphrase --login <name>` — passphrase from stdin
 - `cargo fmt --check` and `cargo clippy --locked --all-targets -- -D warnings` — lint
 - the same clippy with `--lib --target wasm32-unknown-unknown --no-default-features --features hydrate` instead of `--all-targets` — lint of the code for the browser
-- `cargo test --locked` — tests; `CMS_TEST_POSTGRES_DSN`, `CMS_REQUIRE_INFRA`, `CMS_REQUIRE_PLATFORM` are in SETUP.md, with a way to run all of this in a container when Rust is not installed
+- `cargo test --locked` — tests; `CMS_TEST_POSTGRES_DSN`, `CMS_TEST_AMQP_URL`, `CMS_REQUIRE_INFRA`, `CMS_REQUIRE_PLATFORM` are in SETUP.md, with a way to run all of this in a container when Rust is not installed
 - `cargo deny check` — advisories and licences
 - `docker build -t cms .` — image, with the WASM; without Docker, SETUP.md has the steps
-- `cd e2e && pnpm e2e` — the image `cms` in a browser; `pnpm typecheck`; `pnpm sync:upstream [--check]` — tokens and mark from the siblings
+- `cd e2e && pnpm e2e` — the images `cms` and `auth` in a browser; `pnpm typecheck`; `pnpm sync:upstream [--check]` — tokens, gRPC contract and mark from the siblings
 - `bash ../platform/scripts/check-secrets.sh .` — run before every commit
 
 Full stack: `make up` from `../platform`.
@@ -35,20 +34,22 @@ Full stack: `make up` from `../platform`.
 - The delivery API is `../platform/contracts/cms/openapi.yaml`, in the private companion repo `platform` (members only). Never edit it here and never invent a field; change it in `platform` first, then here.
 - `tests/service.rs` validates real responses against it and fails when an endpoint or status code of the contract is not covered.
 - `TEXTS` in `src/content.rs` lists every text key with its document and length; a test compares it with `SiteTexts`. A removed or renamed key also needs a migration of the stored drafts.
+- `proto/` is a copy of `../platform/contracts/auth/proto`; take a new one with `pnpm sync:upstream`.
 
 Platform docs (same private repo): `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/decisions/0011-rust-cms.md`.
 
 ## Rules
 
-- No credentials in any file, prompt, commit or log. `.env` is untracked; `.env.example` has names only. Never log the DSN, the preview key, a passphrase, a cookie or a login that has no account, and keep `Config` without `Debug`.
+- No credentials in any file, prompt, commit or log. `.env` is untracked; `.env.example` has names only. Never log the DSN, the preview key, a cookie or an access token, and keep `Config` and `User` without `Debug`.
 - The database is shared with the Go api. Everything here lives in schema `cms`: write `cms.<table>` in every migration and query, never an unqualified name.
 - Every write goes through `src/store.rs`, whose transactions take one lock first. A release never changes; a trigger enforces it. The sha256 is of the stored bytes, so never format a bundle again when serving it.
 - Never edit an applied migration; add a new file to `migrations/`.
 - Use SQLx queries checked at run time (`sqlx::query`), not the macros that need a database while compiling: check-secrets.sh rejects the name of the variable they use.
 - `/healthz` never asks the database; every other endpoint answers within about 2 s.
-- Who may write is decided by types: `store` takes `&User` (from a session) or `&Owner`. Never make another way to get an `Owner`; `Owner::of_the_command_line` is only for `main.rs`.
+- Who may write is decided by types: `store` takes `&Editor`, `&Publisher` or `&Restorer`, made in `src/auth/` from a `User` with the right; publishing and restoring ask `auth` at that moment. Never make another way; `Publisher::of_the_command_line` is only for `main.rs`.
 - Routes behind the sign-in go into `private` of `src/server.rs` (no-store), pages through `admin::routes`. The origin check covers the whole router; a GET must not change anything.
-- Sign-in code stays in `src/auth/` and its tests in `tests/auth.rs`; elsewhere write "passphrase" (check-secrets.sh).
+- People sign in at `auth` (ADR 0014); there are no accounts, sessions or sign-in pages here. `src/auth/` checks the token and calls `auth`; a page without a token goes to `auth` (GET only), a form comes back with its text. check-secrets.sh allows sign-in wording only in `src/auth/`.
+- `cms.users` stays until the owner has signed in through `auth` (decision 231); nothing here reads it.
 - CORS is per route: only the routes in `public` of `src/server.rs` (health, releases) may be read by other origins. Never the preview, sign-in or admin.
 - Every action of the admin is a form or a link that works without WASM; an island only adds comfort. A save that is refused answers with the form and the typed text. No Leptos server functions (see `src/admin/mod.rs`).
 - The library compiles twice: `ssr` (server) and `hydrate` (browser). Only `content`, `validate`, `icons` and `islands` reach the browser; nothing of the server may.
@@ -72,9 +73,9 @@ Owned (PRD `CMS-*`); CMS-01 to CMS-10 are done:
 - CMS-04 publishing checks every text and every fact (M2)
 - CMS-05 immutable releases of the whole site; restore an old one as a new one (M2)
 - CMS-06 import of today's `web` content as release 1 (M2)
-- CMS-07 sign-in with server-side sessions; only `owner` publishes or restores; limited attempts (M3)
+- CMS-07 sign-in through `auth`; a right for each page and action; publish and restore checked at that moment
 - CMS-08 admin interface: both languages side by side, errors at the field, release diff and restore (M4)
 - CMS-09 the admin follows the shared design, with the disclaimer on every view (M4)
 - CMS-10 publishing commits the bundle to `web`; without a GitHub key it only stores the release (M6)
 
-Applicable NFRs: NFR-09 (Indonesian and English), NFR-10 (disclaimer), NFR-12 (data provenance), NFR-13 (no credentials), NFR-14 (public, no hosting), NFR-15 (contract-first), NFR-16 (Rust only here), NFR-17 (runs standalone), NFR-18 (CI: lint, tests, check-secrets).
+Applicable NFRs: NFR-09 (Indonesian and English), NFR-10 (disclaimer), NFR-12 (data provenance), NFR-13 (no credentials), NFR-14 (public, no hosting), NFR-15 (contract-first), NFR-16 (Rust in cms and auth), NFR-17 (runs standalone), NFR-18 (CI: lint, tests, check-secrets).
