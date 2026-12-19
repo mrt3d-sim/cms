@@ -1,6 +1,6 @@
 use std::{env, error::Error, process::ExitCode, time::Duration};
 
-use cms::config::Config;
+use cms::{config::Config, log::JsonLines};
 use sqlx::PgPool;
 use tokio::{
     net::TcpListener,
@@ -15,7 +15,7 @@ const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 async fn main() -> ExitCode {
     // Before logging starts: SQLx logs unknown DSN parameters together with their values.
     let config = Config::new(env::var("CMS_POSTGRES_DSN").ok(), env::var("CMS_ADDR").ok());
-    tracing_subscriber::fmt().json().flatten_event(true).init();
+    tracing_subscriber::fmt().event_format(JsonLines).init();
 
     match run(config).await {
         Ok(()) => {

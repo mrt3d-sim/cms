@@ -256,8 +256,10 @@ async fn process_migrates_serves_and_stops_on_sigterm() {
             .expect("cms stopped before it listened")
             .unwrap();
         let entry: Value = serde_json::from_str(&line).expect("a log line is JSON");
+        assert_eq!(entry["service"], "cms", "{line}");
+        assert_eq!(entry["level"], "INFO", "{line}");
         log.push(line);
-        if entry["message"] == "listening" {
+        if entry["msg"] == "listening" {
             break entry["addr"].as_str().unwrap().to_owned();
         }
     };
