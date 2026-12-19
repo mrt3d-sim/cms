@@ -45,16 +45,26 @@ async fn lines_have_the_shared_fields_and_the_request_id() {
             .finish(),
     );
 
-    tracing::info!(level = "mine", count = 3, quoted = "a\"b\nc", "started");
+    tracing::info!(
+        level = "mine",
+        error = "cause",
+        count = 3,
+        quoted = "a\"b\nc",
+        "started"
+    );
     let lines = log.take();
     assert_eq!(lines.len(), 1);
     let line = lines[0].as_object().unwrap();
     let keys: Vec<_> = line.keys().collect();
-    assert_eq!(keys, ["count", "level", "msg", "quoted", "service", "ts"]);
+    assert_eq!(
+        keys,
+        ["count", "err", "level", "msg", "quoted", "service", "ts"]
+    );
     assert_eq!(line["level"], "INFO");
     assert_eq!(line["service"], "cms");
     assert_eq!(line["msg"], "started");
     assert_eq!(line["count"], 3);
+    assert_eq!(line["err"], "cause");
     assert_eq!(line["quoted"], "a\"b\nc");
     let ts = line["ts"].as_str().unwrap();
     assert!(
@@ -86,6 +96,6 @@ async fn lines_have_the_shared_fields_and_the_request_id() {
         assert_eq!(lines.len(), 1, "{lines:?}");
         assert_eq!(lines[0]["level"], "ERROR");
         assert_eq!(lines[0]["request_id"], id);
-        assert!(lines[0]["error"].is_string());
+        assert!(lines[0]["err"].is_string());
     }
 }

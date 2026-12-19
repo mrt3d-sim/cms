@@ -89,6 +89,7 @@ impl Line {
     fn insert(&mut self, field: &Field, value: Value) {
         let name = match field.name() {
             "message" => "msg",
+            "error" => "err",
             name => name,
         };
         self.0.insert(name.into(), value);
