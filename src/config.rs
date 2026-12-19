@@ -13,6 +13,8 @@ pub struct Config {
     pub cors_origins: Vec<String>,
     /// The origin of this service as a browser sees it.
     pub public_origin: String,
+    /// Holds the folder `pkg` with the styles, the fonts and the WASM.
+    pub site_dir: String,
 }
 
 impl Config {
@@ -49,6 +51,7 @@ impl Config {
             preview_key: value("CMS_PREVIEW_KEY"),
             cors_origins,
             public_origin,
+            site_dir: or("CMS_SITE_DIR", "target/site"),
         })
     }
 }
@@ -105,6 +108,7 @@ mod tests {
             ("CMS_PREVIEW_KEY", ""),
             ("CMS_CORS_ALLOWED_ORIGINS", ""),
             ("CMS_PUBLIC_ORIGIN", ""),
+            ("CMS_SITE_DIR", ""),
         ];
         for variables in [&[][..], &empty] {
             let config = config(variables).ok().unwrap();
@@ -112,6 +116,7 @@ mod tests {
             assert_eq!(config.preview_key, None);
             assert_eq!(config.cors_origins, ["http://localhost:4322"]);
             assert_eq!(config.public_origin, "http://localhost:8082");
+            assert_eq!(config.site_dir, "target/site");
         }
         assert_eq!(
             Config::new(|_| None).err(),

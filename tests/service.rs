@@ -1,3 +1,5 @@
+#![allow(clippy::disallowed_methods)] // The tests import as the command line does.
+
 mod common;
 
 use std::{
@@ -302,7 +304,7 @@ async fn other_origins_may_only_read_health_and_releases() {
 #[tokio::test]
 async fn unknown_paths_and_a_missing_preview_key() {
     let down = unreachable_pool();
-    for path in ["/", "/api/v1/nope", "/api/v1/releases/"] {
+    for path in ["/nope", "/api/v1/nope", "/api/v1/releases/"] {
         let response = get(&down, path).await;
         assert_eq!(response.status, 404);
         assert_eq!(response.json()["reason"], "not_found");

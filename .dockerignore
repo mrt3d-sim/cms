@@ -4,3 +4,5 @@
 !build.rs
 !migrations
 !src
+!i18n
+!public

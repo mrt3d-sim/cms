@@ -16,7 +16,7 @@ use axum::{
 use serde_json::json;
 
 use crate::{
-    App, answer,
+    App, answer, attempt,
     auth::{User, same},
     store::{self, Bundle, Error},
 };
@@ -59,14 +59,7 @@ pub async fn preview(State(app): State<App>, headers: HeaderMap) -> Response {
             "sign in or send a preview key",
         );
     }
-    // Only a database error is an error for `answer`; the problems of a draft are a result.
-    let bundle = async {
-        match store::draft_bundle(&app.pool).await {
-            Err(Error::Database(error)) => Err(error),
-            result => Ok(result),
-        }
-    };
-    match answer(bundle).await {
+    match attempt(store::draft_bundle(&app.pool)).await {
         Some(Ok(bundle)) => ([(CONTENT_TYPE, "application/json")], bundle).into_response(),
         Some(Err(problems)) => error(StatusCode::CONFLICT, "draft_invalid", &problems.to_string()),
         None => unavailable(),

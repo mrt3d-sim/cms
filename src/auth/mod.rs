@@ -6,6 +6,7 @@
 mod hash;
 mod http;
 mod limit;
+mod page;
 
 use std::hint::black_box;
 
@@ -15,6 +16,7 @@ use sqlx::PgPool;
 
 pub(crate) use http::{no_store, own_origin, sign_in, sign_out};
 pub(crate) use limit::Limiter;
+pub(crate) use page::sign_in_page;
 
 /// The name is in the contract.
 const SESSION: &str = "cms_session";

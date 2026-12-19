@@ -1,0 +1,482 @@
+//! Publishing, the list of releases, their differences, and restoring one.
+
+use std::collections::HashMap;
+
+use axum::{
+    Form,
+    extract::{
+        Path, Query, State,
+        rejection::{FormRejection, PathRejection},
+    },
+    http::StatusCode,
+    response::{IntoResponse, Redirect, Response},
+};
+use leptos::prelude::*;
+use serde::Deserialize;
+use time::Date;
+
+use super::{
+    Page, SignedIn,
+    changes::{Changes, changes_view, compare, problem_links},
+    documents::{Site, from_release},
+    failed, notice, page,
+    page::chip,
+};
+use crate::{
+    App, answer, attempt,
+    auth::{Role, User},
+    content::{Body, Localized, to_bundle},
+    i18n::{moment, t, tr},
+    icons::Icon,
+    islands::both,
+    store::{self, Error, Release, Seen},
+    validate::{Problem, today},
+};
+
+type Documents = Vec<(&'static str, Body)>;
+
+fn release_path(id: i32) -> String {
+    format!("/admin/releases/{id}")
+}
+
+fn name(id: i32) -> Localized {
+    t("releases.name").with("n", id)
+}
+
+pub async fn review(State(app): State<App>, SignedIn(user): SignedIn) -> Response {
+    review_page(&app, &user, StatusCode::OK).await
+}
+
+/// With `CONFLICT`, the page also says that nothing was published because something changed.
+async fn review_page(app: &App, user: &User, status: StatusCode) -> Response {
+    let site = match Site::load(app).await {
+        Ok(site) => site,
+        Err(failure) => return failure,
+    };
+    let of = Page {
+        status,
+        title: t("publish.title"),
+        section: "/admin",
+        user: Some(user),
+    };
+    let role = user.role();
+    page(of, move || review_view(site, role, status, today())).await
+}
+
+fn review_view(site: Site, role: Role, status: StatusCode, today: Date) -> AnyView {
+    let latest = site.latest.as_ref().map_or(0, |(release, _)| release.id);
+    let next = latest + 1;
+    let moved = (status == StatusCode::CONFLICT).then(|| notice("warn", t("publish.moved"), ()));
+    let action = match (to_bundle(&site.drafts, today), role) {
+        _ if site.changes.is_empty() => {
+            notice("info", t("publish.same").with("n", latest), ()).into_any()
+        }
+        (Err(problems), _) => blocked(&problems).into_any(),
+        (Ok(_), Role::Editor) => notice("info", t("publish.editor"), ()).into_any(),
+        (Ok(bundle), Role::Owner) => {
+            let seen = Seen::new(latest, &bundle);
+            view! {
+                <form class="panel confirm" method="post" action="/admin/publish">
+                    <input type="hidden" name="latest" value=seen.latest />
+                    <input type="hidden" name="sha256" value=seen.sha256 />
+                    <label class="check">
+                        <input type="checkbox" name="confirmed" value="yes" required />
+                        <span>{tr("publish.confirm")}</span>
+                    </label>
+                    <button class="btn btn-primary">{both(t("publish.submit").with("n", next))}</button>
+                </form>
+            }
+            .into_any()
+        }
+    };
+    let (heading, old) = match latest {
+        0 => (t("publish.first"), t("diff.none")),
+        id => (t("publish.changes").with("n", id), name(id)),
+    };
+    let changes = (!site.changes.is_empty()).then(|| {
+        view! {
+            <h2>{both(heading)}</h2>
+            {changes_view(site.changes, old, t("publish.draft"))}
+        }
+    });
+    view! {
+        <p class="back"><a href="/admin">{tr("editor.back")}</a></p>
+        <h1>{tr("publish.title")}</h1>
+        <p class="muted">{both(t("publish.intro").with("n", next))}</p>
+        {moved}
+        {action}
+        {changes}
+    }
+    .into_any()
+}
+
+fn blocked(problems: &[Problem]) -> AnyView {
+    let mut documents: Vec<&str> = problems.iter().map(|p| p.document.as_str()).collect();
+    documents.dedup();
+    let lists = documents.into_iter().map(|document| {
+        let of_document = problems.iter().filter(|p| p.document == document);
+        let of_document: Vec<_> = of_document.cloned().collect();
+        view! {
+            <h3>{tr(&format!("document.{document}"))}</h3>
+            {problem_links(&of_document, &format!("/admin/documents/{document}"))}
+        }
+    });
+    let lists = lists.collect_view();
+    let body = view! { <p>{tr("publish.blocked.body")}</p> {lists} };
+    notice(
+        "crit",
+        t("publish.blocked.title").with("n", problems.len()),
+        body,
+    )
+}
+
+#[derive(Deserialize)]
+pub struct PublishForm {
+    latest: i32,
+    sha256: String,
+    #[serde(rename = "confirmed")]
+    _confirmed: String,
+}
+
+pub async fn publish(
+    State(app): State<App>,
+    SignedIn(user): SignedIn,
+    form: Result<Form<PublishForm>, FormRejection>,
+) -> Response {
+    let Some(owner) = user.into_owner() else {
+        return failed("forbidden").await;
+    };
+    let Ok(Form(form)) = form else {
+        return failed("bad_form").await;
+    };
+    let seen = Seen {
+        latest: form.latest,
+        sha256: form.sha256,
+    };
+    match attempt(store::publish(&app.pool, Some(&seen), &owner)).await {
+        Some(Ok(id)) => {
+            tracing::info!(release = id, login = owner.user().login(), "published");
+            Redirect::to(&format!("/admin/releases?published={id}")).into_response()
+        }
+        // `Invalid` too: the drafts were valid when the button was there.
+        Some(Err(_)) => review_page(&app, owner.user(), StatusCode::CONFLICT).await,
+        None => failed("unavailable").await,
+    }
+}
+
+pub async fn list(
+    State(app): State<App>,
+    SignedIn(user): SignedIn,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let Some(releases) = answer(store::list_releases(&app.pool)).await else {
+        return failed("unavailable").await;
+    };
+    let of = Page {
+        status: StatusCode::OK,
+        title: t("releases.title"),
+        section: "/admin/releases",
+        user: Some(&user),
+    };
+    // Only about the release that is the latest, so an old address says nothing wrong.
+    let latest = releases.first().map(|release| release.id);
+    let is_latest = |name: &str| {
+        let id = query.get(name).and_then(|id| id.parse().ok());
+        id.filter(|_| id == latest)
+    };
+    let done = match (is_latest("published"), is_latest("restored")) {
+        (Some(id), _) => Some(t("releases.published").with("n", id)),
+        (_, Some(id)) => Some(t("releases.restored").with("n", id)),
+        _ => None,
+    };
+    page(of, move || list_view(releases, done)).await
+}
+
+fn list_view(releases: Vec<Release>, done: Option<Localized>) -> AnyView {
+    let latest = releases.first().map(|release| release.id);
+    let row = |release: Release| {
+        let is_latest = Some(release.id) == latest;
+        view! {
+            <li class="row">
+                <p class="chips">
+                    <a class="row-name" href=release_path(release.id)>{both(name(release.id))}</a>
+                    {is_latest.then(|| chip("ok", Icon::Ok, t("status.latest")))}
+                </p>
+                <p class="num">{both(moment(release.published_at))}</p>
+                <p>{release.author}</p>
+                <p><code title=release.sha256.clone()>{short(&release.sha256)}</code></p>
+            </li>
+        }
+    };
+    let none = releases
+        .is_empty()
+        .then(|| view! { <p class="panel">{tr("releases.none")}</p> });
+    view! {
+        <div class="title-row">
+            <h1>{tr("releases.title")}</h1>
+            <a class="btn btn-primary" href="/admin/publish">{tr("documents.review")}</a>
+        </div>
+        {done.map(|done| notice("ok", done, ()))}
+        {none}
+        <ul class="rows releases">{releases.into_iter().map(row).collect_view()}</ul>
+    }
+    .into_any()
+}
+
+fn short(sha256: &str) -> String {
+    sha256.chars().take(12).collect()
+}
+
+/// What the pages about one release need.
+struct OneRelease {
+    release: Release,
+    documents: Documents,
+    /// The number of the one before; 0 for the first.
+    previous: i32,
+    latest: i32,
+}
+
+impl OneRelease {
+    async fn load(app: &App, id: Result<Path<i32>, PathRejection>) -> Result<Self, Response> {
+        let Ok(Path(id)) = id else {
+            return Err(failed("not_found").await);
+        };
+        let Some(releases) = answer(store::list_releases(&app.pool)).await else {
+            return Err(failed("unavailable").await);
+        };
+        let latest = releases.first().map_or(0, |release| release.id);
+        let Some(release) = releases.into_iter().find(|release| release.id == id) else {
+            return Err(failed("not_found").await);
+        };
+        Ok(Self {
+            release,
+            documents: documents_of(app, id).await?,
+            previous: id - 1,
+            latest,
+        })
+    }
+
+    fn meta(&self) -> Localized {
+        t("releases.meta")
+            .with("time", moment(self.release.published_at))
+            .with("author", self.release.author.as_str())
+            .with("hash", short(&self.release.sha256).as_str())
+    }
+}
+
+async fn documents_of(app: &App, id: i32) -> Result<Documents, Response> {
+    match answer(store::release(&app.pool, id)).await {
+        Some(Some(bundle)) => from_release(&bundle).await,
+        Some(None) => Err(failed("not_found").await),
+        None => Err(failed("unavailable").await),
+    }
+}
+
+async fn drafts(app: &App) -> Result<Documents, Response> {
+    match answer(store::load_drafts(&app.pool)).await {
+        Some(drafts) => Ok(drafts.into_iter().map(|d| (d.document, d.body)).collect()),
+        None => Err(failed("unavailable").await),
+    }
+}
+
+pub async fn show(
+    State(app): State<App>,
+    SignedIn(user): SignedIn,
+    id: Result<Path<i32>, PathRejection>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let one = match OneRelease::load(&app, id).await {
+        Ok(one) => one,
+        Err(failure) => return failure,
+    };
+    let with_drafts = query
+        .get("against")
+        .is_some_and(|against| against == "drafts");
+    let changes = if with_drafts {
+        drafts(&app)
+            .await
+            .map(|drafts| Some(compare(&one.documents, &drafts)))
+    } else if one.previous > 0 {
+        let previous = documents_of(&app, one.previous).await;
+        previous.map(|previous| Some(compare(&previous, &one.documents)))
+    } else {
+        Ok(None)
+    };
+    let changes = match changes {
+        Ok(changes) => changes,
+        Err(failure) => return failure,
+    };
+    let of = Page {
+        status: StatusCode::OK,
+        title: name(one.release.id),
+        section: "/admin/releases",
+        user: Some(&user),
+    };
+    let role = user.role();
+    page(of, move || show_view(one, changes, with_drafts, role)).await
+}
+
+fn show_view(one: OneRelease, changes: Option<Changes>, with_drafts: bool, role: Role) -> AnyView {
+    let id = one.release.id;
+    let path = release_path(id);
+    let restore = match role {
+        Role::Owner => {
+            view! { <a class="btn" href=format!("{path}/restore")>{tr("restore.open")}</a> }
+                .into_any()
+        }
+        Role::Editor => view! { <p class="muted">{tr("restore.editor")}</p> }.into_any(),
+    };
+    let (old, new) = match with_drafts {
+        true => (name(id), t("publish.draft")),
+        false => (name(one.previous), name(id)),
+    };
+    let against = |drafts: bool, href: String, text: Localized| {
+        let current = (drafts == with_drafts).then_some("true");
+        view! { <a href=href aria-current=current>{both(text)}</a> }
+    };
+    let previous = (one.previous > 0).then(|| {
+        let text = t("releases.against_previous").with("n", name(one.previous));
+        against(false, path.clone(), text)
+    });
+    let meta = one.meta();
+    view! {
+        <p class="back"><a href="/admin/releases">{tr("releases.back")}</a></p>
+        <div class="title-row">
+            <div>
+                <h1>{both(name(id))}</h1>
+                <p class="muted num">{both(meta)}</p>
+            </div>
+            {restore}
+        </div>
+        <nav class="against" aria-labelledby="against-name">
+            <span id="against-name" class="muted">{tr("releases.against")}</span>
+            {previous}
+            {against(true, format!("{path}?against=drafts"), t("releases.against_drafts"))}
+        </nav>
+        {match changes {
+            None => view! { <p class="panel">{tr("releases.first")}</p> }.into_any(),
+            Some(changes) if changes.is_empty() => {
+                view! { <p class="panel">{tr("releases.no_changes")}</p> }.into_any()
+            }
+            Some(changes) => changes_view(changes, old, new).into_any(),
+        }}
+    }
+    .into_any()
+}
+
+pub async fn confirm_restore(
+    State(app): State<App>,
+    SignedIn(user): SignedIn,
+    id: Result<Path<i32>, PathRejection>,
+) -> Response {
+    restore_page(&app, &user, id, StatusCode::OK, None).await
+}
+
+async fn restore_page(
+    app: &App,
+    user: &User,
+    id: Result<Path<i32>, PathRejection>,
+    status: StatusCode,
+    refused: Option<Error>,
+) -> Response {
+    let loaded = async {
+        let one = OneRelease::load(app, id).await?;
+        let drafts = drafts(app).await?;
+        Ok::<_, Response>((one, drafts))
+    };
+    let (one, drafts) = match loaded.await {
+        Ok(loaded) => loaded,
+        Err(failure) => return failure,
+    };
+    let of = Page {
+        status,
+        title: t("restore.title").with("n", one.release.id),
+        section: "/admin/releases",
+        user: Some(user),
+    };
+    let role = user.role();
+    page(of, move || restore_view(one, &drafts, role, refused)).await
+}
+
+fn restore_view(
+    one: OneRelease,
+    drafts: &Documents,
+    role: Role,
+    refused: Option<Error>,
+) -> AnyView {
+    let (id, next) = (one.release.id, one.latest + 1);
+    let changes = compare(drafts, &one.documents);
+    let refused = refused.map(|refused| match refused {
+        Error::Invalid(problems) => {
+            let problems = problem_links(&problems, &release_path(id));
+            notice("crit", t("restore.invalid"), problems).into_any()
+        }
+        _ => notice("warn", t("restore.moved"), ()).into_any(),
+    });
+    let warning = match changes.is_empty() {
+        true => t("restore.same"),
+        false => t("restore.warning"),
+    };
+    let warning = warning.with("n", id).with("next", next);
+    let action = match role {
+        Role::Editor => notice("info", t("restore.editor"), ()).into_any(),
+        Role::Owner => {
+            let form = view! {
+                <form class="confirm" method="post" action=format!("{}/restore", release_path(id))>
+                    <input type="hidden" name="latest" value=one.latest />
+                    <button class="btn btn-primary">{both(t("restore.submit").with("next", next))}</button>
+                    <a class="btn" href=release_path(id)>{tr("restore.cancel")}</a>
+                </form>
+            };
+            notice("warn", warning, form).into_any()
+        }
+    };
+    let meta = one.meta();
+    view! {
+        <p class="back"><a href="/admin/releases">{tr("releases.back")}</a></p>
+        <h1>{both(t("restore.title").with("n", id))}</h1>
+        <p class="muted num">{both(meta)}</p>
+        {refused}
+        {action}
+        {(!changes.is_empty()).then(|| changes_view(changes, t("publish.draft"), name(id)))}
+    }
+    .into_any()
+}
+
+#[derive(Deserialize)]
+pub struct RestoreForm {
+    latest: i32,
+}
+
+pub async fn restore(
+    State(app): State<App>,
+    SignedIn(user): SignedIn,
+    id: Result<Path<i32>, PathRejection>,
+    form: Result<Form<RestoreForm>, FormRejection>,
+) -> Response {
+    let Some(owner) = user.into_owner() else {
+        return failed("forbidden").await;
+    };
+    let (Ok(Path(number)), Ok(Form(form))) = (&id, form) else {
+        return failed("bad_form").await;
+    };
+    match attempt(store::restore(
+        &app.pool,
+        *number,
+        Some(form.latest),
+        &owner,
+    ))
+    .await
+    {
+        Some(Ok(new)) => {
+            let login = owner.user().login();
+            tracing::info!(release = new, restored = number, login, "restored");
+            Redirect::to(&format!("/admin/releases?restored={new}")).into_response()
+        }
+        Some(Err(refused)) => {
+            let status = StatusCode::CONFLICT;
+            restore_page(&app, owner.user(), id, status, Some(refused)).await
+        }
+        None => failed("unavailable").await,
+    }
+}

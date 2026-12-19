@@ -1,10 +1,10 @@
-//! Sign-in and sign-out as plain form posts. The page with the form (`GET /sign-in`) belongs to the admin interface.
+//! Sign-in and sign-out as plain form posts. `page` has the form.
 
 use axum::{
     Form,
     extract::{Request, State},
     http::{
-        HeaderMap, HeaderValue, Method, StatusCode,
+        HeaderMap, HeaderValue, Method,
         header::{CACHE_CONTROL, ORIGIN, SET_COOKIE},
     },
     middleware::Next,
@@ -14,7 +14,11 @@ use serde::Deserialize;
 use sqlx::PgPool;
 
 use super::{SESSION, alive, cookie, hash, hex, normal_login, random_text, same, sha256};
-use crate::{App, answer, delivery::unavailable};
+use crate::{
+    App,
+    admin::{failed, failed_with},
+    answer,
+};
 
 const ADMIN_PAGE: &str = "/admin";
 const SIGN_IN_PAGE: &str = "/sign-in";
@@ -88,7 +92,7 @@ pub async fn sign_in(
     let account = match &login {
         Some(login) => match answer(Account::find(&app.pool, login)).await {
             Some(account) => account,
-            None => return unavailable(),
+            None => return failed("unavailable").await,
         },
         None => None,
     };
@@ -116,14 +120,14 @@ pub async fn sign_in(
         Ok(token) => token,
         Err(error) => {
             tracing::error!(%error, "no random numbers");
-            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+            return failed("internal").await;
         }
     };
     let old_token = cookie(&headers, SESSION);
     match answer(account.start_session(&app.pool, &token, old_token)).await {
         Some(true) => {}
         Some(false) => return Redirect::to(WRONG).into_response(),
-        None => return unavailable(),
+        None => return failed("unavailable").await,
     }
     app.limiter.give_back(&login, known_device);
     tracing::info!(login = known, "signed in");
@@ -142,7 +146,7 @@ pub async fn sign_out(State(app): State<App>, headers: HeaderMap) -> Response {
             .bind(sha256(token))
             .execute(&app.pool);
         if answer(deleted).await.is_none() {
-            return unavailable();
+            return failed("unavailable").await;
         }
     }
     redirect(SIGN_IN_PAGE, [set_cookie(SESSION, "", "; Max-Age=0")])
@@ -155,11 +159,8 @@ pub async fn own_origin(State(app): State<App>, request: Request, next: Next) ->
     if reads || origin.is_some_and(|origin| *origin == *app.config.public_origin) {
         return next.run(request).await;
     }
-    (
-        StatusCode::FORBIDDEN,
-        "the Origin header must be the one of this service (CMS_PUBLIC_ORIGIN)",
-    )
-        .into_response()
+    let origin = app.config.public_origin.as_str();
+    failed_with("origin", |text| text.with("origin", origin)).await
 }
 
 /// Middleware for everything behind the sign-in: no copy in the browser or on the way.

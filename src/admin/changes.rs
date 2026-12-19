@@ -1,0 +1,231 @@
+//! How fields, problems and changes look and what they are called, on every page alike.
+
+use leptos::prelude::*;
+
+use crate::{
+    content::{Body, Localized},
+    diff::{Change, diff},
+    i18n::{t, tr},
+    icons::{Icon, icon},
+    islands::both,
+    validate::{Problem, Rule},
+};
+
+use super::form::split_index;
+
+/// What to do about a problem.
+pub fn advice(rule: &Rule) -> Localized {
+    match rule {
+        Rule::Shape(_) => t("rule.shape"),
+        Rule::Empty => t("rule.empty"),
+        Rule::TooLong { max } => t("rule.too_long").with("max", *max),
+        Rule::NotPlainText => t("rule.plain"),
+        Rule::OfficialClaim(word) => t("rule.claim").with("word", *word),
+        Rule::Denied(words) => t("rule.denied").with("word", *words),
+        Rule::NoEntries => t("rule.entries"),
+        Rule::KeyFormat => t("rule.key"),
+        Rule::KeyRepeated => t("rule.repeated"),
+        Rule::UnknownSource => t("rule.source"),
+        Rule::SourceUrl => t("rule.url"),
+        Rule::AccessDate => t("rule.date"),
+    }
+}
+
+/// The name of the form field of a problem, which is also its id in the editor.
+pub fn field_id(problem: &Problem) -> String {
+    match problem.language {
+        Some(language) => format!("{}.{language}", problem.key),
+        None => problem.key.clone(),
+    }
+}
+
+/// What the editor calls the field of a problem: "Hero — judul", or "Kelompok 1, Fakta 2 — Nilai".
+fn name_of_field(problem: &Problem) -> Localized {
+    if !problem.document.starts_with("station.") {
+        return t(&format!("field.{}", problem.key));
+    }
+    let (at, part) = match problem.key.rsplit_once('.') {
+        Some((at, part)) if split_index(at).is_some() => (at, Some(part)),
+        _ => (problem.key.as_str(), None),
+    };
+    let steps = at.split('.').map(|step| match split_index(step) {
+        Some((list, i)) => {
+            let one = match list {
+                "sources" => t("station.source"),
+                "groups" => t("station.group"),
+                _ => t("station.fact"),
+            };
+            one.with("n", i + 1)
+        }
+        None => t(&format!("part.{step}")),
+    });
+    let steps: Vec<_> = steps.collect();
+    let name = join(&steps, ", ");
+    match part {
+        Some(part) => join(&[name, t(&format!("part.{part}"))], " — "),
+        None => name,
+    }
+}
+
+fn join(texts: &[Localized], between: &str) -> Localized {
+    let side = |of: fn(&Localized) -> &str| texts.iter().map(of).collect::<Vec<_>>().join(between);
+    Localized {
+        id: side(|text| &text.id),
+        en: side(|text| &text.en),
+    }
+}
+
+/// Links to every field with a problem. On the page of the document itself, `page` is empty.
+pub fn problem_links(problems: &[Problem], page: &str) -> AnyView {
+    let link = |problem: &Problem| {
+        let language = problem
+            .language
+            .map(|l| view! { " (" {l.to_uppercase()} ")" });
+        view! {
+            <li>
+                <a href=format!("{page}#{}", field_id(problem))>{both(name_of_field(problem))} {language}</a>
+                ": "
+                {both(advice(&problem.rule))}
+            </li>
+        }
+    };
+    view! { <ul class="problems">{problems.iter().map(link).collect_view()}</ul> }.into_any()
+}
+
+/// The documents in which two states of the site differ, with their changes.
+pub type Changes = Vec<(&'static str, Vec<Change>)>;
+
+pub fn compare(old: &[(&'static str, Body)], new: &[(&'static str, Body)]) -> Changes {
+    let pairs = old.iter().zip(new);
+    pairs
+        .map(|((document, old), (_, new))| (*document, diff(document, old, new)))
+        .filter(|(_, changes)| !changes.is_empty())
+        .collect()
+}
+
+/// Every change, with the two sides under the names of what is compared.
+pub fn changes_view(changes: Changes, old: Localized, new: Localized) -> AnyView {
+    let of_document = |(document, changes): (&'static str, Vec<Change>)| {
+        view! {
+            <section class="panel" data-document=document>
+                <h3>{tr(&format!("document.{document}"))}</h3>
+                {list(changes, &old, &new)}
+            </section>
+        }
+    };
+    let count: usize = changes.iter().map(|(_, changes)| changes.len()).sum();
+    view! {
+        <p class="muted">{both(t("diff.count").with("n", count))}</p>
+        {changes.into_iter().map(of_document).collect_view()}
+    }
+    .into_any()
+}
+
+pub fn list(changes: Vec<Change>, old: &Localized, new: &Localized) -> AnyView {
+    let mut fields: Vec<(String, Vec<Change>)> = Vec::new();
+    for change in changes {
+        match fields
+            .last_mut()
+            .filter(|(field, _)| *field == change.field)
+        {
+            Some((_, changes)) => changes.push(change),
+            None => fields.push((change.field.clone(), vec![change])),
+        }
+    }
+    let side = |tone: &'static str,
+                name: &Localized,
+                language: Option<&'static str>,
+                text: Option<String>| {
+        let text = match text {
+            None => view! { <p class="muted">{tr("diff.none")}</p> }.into_any(),
+            Some(text) if text.is_empty() => {
+                view! { <p class="muted">{tr("diff.empty")}</p> }.into_any()
+            }
+            Some(text) => view! { <p lang=language>{text}</p> }.into_any(),
+        };
+        let language = language.map(|l| view! { " · " {l.to_uppercase()} });
+        view! { <div class="side" data-tone=tone><h5>{both(name.clone())} {language}</h5> {text}</div> }
+    };
+    let views = fields.into_iter().map(|(field, changes)| {
+        let pairs = changes.into_iter().map(|change| {
+            view! {
+                <div class="pair">
+                    {side("old", old, change.language, change.old)}
+                    {side("new", new, change.language, change.new)}
+                </div>
+            }
+        });
+        view! {
+            <div class="change">
+                <h4>{both(name_of_change(&field))} " " <code>{field}</code></h4>
+                {pairs.collect_view()}
+            </div>
+        }
+    });
+    views.collect_view().into_any()
+}
+
+/// `Change::field` in words: a text key, the order of a list, or `facts.<key>.<part>`.
+fn name_of_change(field: &str) -> Localized {
+    let mut parts = field.split('.');
+    let (Some(list @ ("sources" | "groups" | "facts")), last) = (parts.next(), parts.next_back())
+    else {
+        return t(&format!("field.{field}"));
+    };
+    let Some(part) = last else {
+        return t(&format!("part.{list}"));
+    };
+    let key = &field[list.len()..field.len() - part.len()];
+    if key == "." {
+        // `facts.title` is a text of the landing page, not a fact.
+        return t(&format!("field.{field}"));
+    }
+    t(&format!("diff.of.{list}"))
+        .with("key", key.trim_matches('.'))
+        .with("part", t(&format!("part.{part}")))
+}
+
+/// The problems under a field, with the id its input points to.
+pub fn advice_list(problems: &[&Problem], id: String) -> Option<AnyView> {
+    let line = |problem: &&Problem| view! { <p>{icon(Icon::Alert, 14, "")} <span>{both(advice(&problem.rule))}</span></p> };
+    let lines = problems.iter().map(line).collect_view();
+    let advice = || view! { <div class="advice" id=id>{lines}</div> }.into_any();
+    (!problems.is_empty()).then(advice)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn name(document: &str, key: &str) -> String {
+        name_of_field(&Problem {
+            document: document.into(),
+            key: key.into(),
+            language: None,
+            rule: Rule::Empty,
+        })
+        .en
+    }
+
+    #[test]
+    fn fields_have_names() {
+        assert_eq!(name("hero", "hero.title"), "Hero — title");
+        for (key, text) in [
+            ("sources", "Order of sources"),
+            ("groups[0].facts", "Group 1 — Order of facts"),
+            ("sources[1].url", "Source 2 — Page address"),
+            ("groups[0].facts[2].value", "Group 1, Fact 3 — Value"),
+        ] {
+            assert_eq!(name("station.BHI", key), text);
+        }
+        for (field, text) in [
+            ("hero.title", "Hero — title"),
+            ("facts.title", "Station facts — title"),
+            ("facts.first-last.value", "Fact first-last — Value"),
+            ("groups.access.facts", "Group access — Order of facts"),
+            ("sources", "Order of sources"),
+        ] {
+            assert_eq!(name_of_change(field).en, text);
+        }
+    }
+}

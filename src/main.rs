@@ -86,6 +86,7 @@ async fn serve(config: Result<Config, &'static str>) -> Result<(), Box<dyn Error
 }
 
 /// Fills an empty cms with the bundle on stdin.
+#[allow(clippy::disallowed_methods)]
 async fn import(config: Result<Config, &'static str>) -> Result<(), Box<dyn Error>> {
     let config = config?;
     let mut bundle = Vec::new();

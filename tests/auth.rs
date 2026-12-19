@@ -1,5 +1,7 @@
 //! Accounts, sessions and sign-in (CMS-07) over the real router and PostgreSQL.
 
+#![allow(clippy::disallowed_methods)] // The tests import as the command line does.
+
 mod common;
 
 use std::{io::Write, process::Stdio, time::Duration};
