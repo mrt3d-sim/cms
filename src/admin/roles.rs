@@ -441,7 +441,6 @@ fn edit_forms(
     });
     view! {
         <form class="panel form" method="post" action=format!("{}/edit", path_of(&role.code)) novalidate>
-            <h2>{tr("column.name")}</h2>
             {name_field(name, reason)}
             <p class="actions"><button class="btn btn-primary">{tr("roles.edit.save_name")}</button></p>
         </form>

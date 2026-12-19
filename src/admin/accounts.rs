@@ -325,6 +325,7 @@ fn tick(
                 aria-describedby=(!may_give).then_some("not-held")
             />
             <span>{words}</span>
+            {(!may_give).then(|| icon(Icon::Lock, 14, ""))}
         </label>
     }
     .into_any()
@@ -371,7 +372,7 @@ pub fn permission_boxes(
 /// What a disabled box means; the boxes refer to it.
 pub fn not_held_note(needed: bool) -> Option<AnyView> {
     needed.then(|| {
-        view! { <p class="hint" id="not-held">{icon(Icon::Info, 14, "")} {tr("form.not_held")}</p> }
+        view! { <p class="hint" id="not-held">{icon(Icon::Lock, 14, "")} " " {tr("form.not_held")}</p> }
             .into_any()
     })
 }
@@ -478,7 +479,7 @@ pub fn handover_view(of: Handover) -> AnyView {
                 <input class="input" id="link" type="text" readonly value=of.url aria-describedby="link-hint" />
             </Copy>
             <div id="link-hint">
-                <p><b>{tr("link.once")}</b> {both(of.hint)}</p>
+                <p><b>{tr("link.once")}</b> " " {both(of.hint)}</p>
                 {expires}
             </div>
         </section>

@@ -18,7 +18,7 @@ use super::{
         unanswered, when_or,
     },
     failed, notice, page,
-    page::{chip, no_access, send_again},
+    page::{chip, forbidden, no_access, send_again},
     table::{Column, List, ListState, Sort, column, list, table},
 };
 use crate::{
@@ -553,6 +553,9 @@ pub async fn create(State(app): State<App>, headers: HeaderMap, sent: Sent) -> R
         Ok(user) => user,
         Err(answer) => return answer,
     };
+    if !user.can(ASSIGN) {
+        return forbidden(&user).await;
+    }
     let typed = Typed::of(&sent);
     let request = CreateUserRequest {
         login: typed.login.clone(),
@@ -700,7 +703,6 @@ fn edit_view(
     let of_roles = (user.can(ASSIGN) && obstacle.is_none()).then(|| {
         view! {
             <form class="panel form" method="post" action=format!("{path}/roles") novalidate>
-                <h2>{tr("column.roles")}</h2>
                 {role_boxes(roles, &typed.roles, user, reason)}
                 {own}
                 <p class="actions"><button class="btn btn-primary">{tr("users.edit.save_roles")}</button></p>

@@ -148,6 +148,7 @@ fn matrix_view(matrix: &Matrix, user: &User, note: Note) -> AnyView {
                         aria-describedby=reason
                     />
                     <span class="sr-only">{role.code.clone()} ": " {both(permission_name(code))}</span>
+                    {(reason == Some("not-held")).then(|| icon(Icon::Lock, 12, ""))}
                 </label>
             </td>
         }
@@ -192,9 +193,9 @@ fn matrix_view(matrix: &Matrix, user: &User, note: Note) -> AnyView {
             {note}
             {roles::tabs(PATH)}
             <div class="matrix-notes">
-                <p class="hint" id="locked-note">{icon(Icon::Lock, 14, "")} {tr("matrix.locked_note")}</p>
+                <p class="hint" id="locked-note">{icon(Icon::Shield, 14, "")} " " {tr("matrix.locked_note")}</p>
                 {not_held_note(may_update && lacks_some)}
-                {(!may_update).then(|| view! { <p class="hint" id="read-only">{icon(Icon::Info, 14, "")} {tr("matrix.read_only")}</p> })}
+                {(!may_update).then(|| view! { <p class="hint" id="read-only">{icon(Icon::Info, 14, "")} " " {tr("matrix.read_only")}</p> })}
             </div>
             {unlocked.map(|role| was(role, user)).collect_view()}
             <div class="table-scroll matrix-scroll" role="region" aria-labelledby="matrix" tabindex="0">
