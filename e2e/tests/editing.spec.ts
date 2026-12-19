@@ -1,22 +1,6 @@
-import { DISCLAIMER_EN, expect, field, fillSignIn, hydrated, passphrase, test } from '../cms.ts';
+import { DISCLAIMER_EN, expect, field, fillSignIn, hydrated, openTools, test } from '../cms.ts';
 
 const HERO = '/admin/documents/hero';
-
-test('signs in, says what is wrong, and signs out', async ({ page, cms }) => {
-  await page.goto('/');
-  await expect(page).toHaveURL(`${cms.origin}/sign-in`);
-  await fillSignIn(page, 'owner', 'not the passphrase');
-  await expect(page.getByRole('alert')).toContainText('Nama pengguna atau frasa sandi salah.');
-  await fillSignIn(page, 'owner', passphrase());
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Dokumen/);
-  await expect(page.locator('.row')).toHaveCount(7);
-
-  if (await page.locator('.header-toggle').isVisible()) await page.locator('.header-toggle').click();
-  await page.getByRole('button', { name: 'Keluar' }).click();
-  await expect(page).toHaveURL(`${cms.origin}/sign-in`);
-  await page.goto('/admin');
-  await expect(page).toHaveURL(`${cms.origin}/sign-in`);
-});
 
 test('counts as the server does, shows every problem at its field and saves an incomplete draft', async ({ cms }) => {
   const page = await cms.signIn('editor');
@@ -94,7 +78,7 @@ test('a session that ends does not cost the text', async ({ cms }) => {
   const page = await cms.signIn('editor');
   await page.goto(HERO);
   await field(page, 'hero.title', 'id').fill('Diketik lama');
-  cms.sql("UPDATE cms.sessions SET created_at = now() - interval '8 days'");
+  await page.context().clearCookies();
   await page.getByRole('button', { name: 'Simpan draf' }).click();
   await expect(page.getByRole('alert')).toContainText('Sesi Anda berakhir');
   await expect(field(page, 'hero.title', 'id')).toHaveValue('Diketik lama');
@@ -103,7 +87,7 @@ test('a session that ends does not cost the text', async ({ cms }) => {
   await page.getByRole('link', { name: 'Masuk di tab baru' }).click();
   const tab = await opened;
   await fillSignIn(tab, 'editor');
-  await tab.waitForURL('**/admin');
+  await tab.waitForURL(`${cms.origin}/admin`);
   await page.getByRole('button', { name: 'Simpan draf' }).click();
   await expect(page.getByText('Tersimpan sebagai revisi 2.')).toBeVisible();
   await expect(field(page, 'hero.title', 'id')).toHaveValue('Diketik lama');
@@ -169,9 +153,8 @@ test('everything works without JavaScript', async ({ cms }) => {
   await expect(page.getByText('Rilis 3 sudah terbit dan semua draf kini sama dengannya.')).toBeVisible();
 
   // The popover of the header needs no script either.
-  const toggle = page.locator('.header-toggle');
-  if (await toggle.isVisible()) await toggle.click();
-  await page.getByRole('button', { name: 'Keluar' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Masuk/);
+  await openTools(page);
   await expect(page.getByTestId('disclaimer')).not.toContainText(DISCLAIMER_EN, { useInnerText: true });
+  await page.getByRole('button', { name: 'Keluar' }).click();
+  await page.waitForURL(`${cms.auth}/signed-out?*`);
 });

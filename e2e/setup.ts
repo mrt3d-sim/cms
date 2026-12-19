@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { DATABASE, NETWORK, TEMPLATE, WEB_FILE, WEB_TEMPLATE, cleanUp, docker, dsn } from './docker.ts';
+import { AUTH_IMAGE, DATABASE, NETWORK, TEMPLATE, WEB_FILE, WEB_TEMPLATE, cleanUp, docker, dsn } from './docker.ts';
 
-/** PostgreSQL, filled by the command line of the image `cms`. The passphrase exists only while the tests run. */
+/** PostgreSQL, filled by the command lines of the two images. What opens the accounts exists only while the tests run. */
 export default async function setup(): Promise<() => void> {
   cleanUp();
   docker(['network', 'create', NETWORK]);
@@ -19,19 +19,21 @@ export default async function setup(): Promise<() => void> {
       await sleep(500);
     }
   }
-  const phrase = randomBytes(24).toString('base64url');
-  process.env['CMS_E2E_PHRASE'] = phrase;
-  const cms = (database: string, args: readonly string[], input: string | Buffer): string =>
-    docker(
-      ['run', '-i', '--rm', '--network', NETWORK, '-e', `CMS_POSTGRES_DSN=${dsn(database)}`, 'cms', ...args],
-      input,
-    );
-  for (const role of ['owner', 'editor']) cms(TEMPLATE, ['user', 'create', '--login', role, '--role', role], phrase);
+  const input = randomBytes(24).toString('base64url');
+  process.env['CMS_E2E_INPUT'] = input;
+  const run = (variable: string, image: string, args: readonly string[], stdin: string | Buffer): string =>
+    docker(['run', '-i', '--rm', '--network', NETWORK, '-e', variable, image, ...args], stdin);
+  const importBundle = (database: string, file: URL): string =>
+    run(`CMS_POSTGRES_DSN=${dsn(database)}`, 'cms', ['import'], readFileSync(file));
+  for (const role of ['owner', 'editor', 'viewer', 'operator']) {
+    const command = ['user', 'create', '--login', role, '--role', role];
+    run(`AUTH_POSTGRES_DSN=${dsn(TEMPLATE)}`, AUTH_IMAGE, command, input);
+  }
   if (existsSync(WEB_FILE)) {
     const copy = `CREATE DATABASE ${WEB_TEMPLATE} TEMPLATE ${TEMPLATE}`;
     docker(['exec', DATABASE, 'psql', '-h', 'localhost', '-U', 'mrt3d', '-c', copy]);
-    cms(WEB_TEMPLATE, ['import'], readFileSync(WEB_FILE));
+    importBundle(WEB_TEMPLATE, WEB_FILE);
   }
-  cms(TEMPLATE, ['import'], readFileSync(new URL('../seed/bundle.json', import.meta.url)));
+  importBundle(TEMPLATE, new URL('../seed/bundle.json', import.meta.url));
   return cleanUp;
 }

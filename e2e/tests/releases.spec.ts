@@ -54,10 +54,10 @@ test('an editor saves, and sees why publishing is not there', async ({ cms }) =>
   await page.getByRole('button', { name: 'Simpan draf' }).click();
   await expect(page.getByText('Tersimpan sebagai revisi 2.')).toBeVisible();
   await page.goto('/admin/publish');
-  await expect(page.getByText('Hanya pemilik yang dapat menerbitkan.')).toBeVisible();
+  await expect(page.getByText('Akun Anda tidak boleh menerbitkan.')).toBeVisible();
   await expect(page.locator('.change')).toContainText('Dari editor');
   await page.goto('/admin/releases/1');
-  await expect(page.getByText('Hanya pemilik yang dapat memulihkan rilis.')).toBeVisible();
+  await expect(page.getByText('Akun Anda tidak boleh memulihkan rilis.')).toBeVisible();
   await page.goto('/admin/releases/1/restore');
   await expect(page.locator('main').getByRole('button')).toHaveCount(0);
 });

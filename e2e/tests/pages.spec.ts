@@ -1,15 +1,23 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { DISCLAIMER_EN, DISCLAIMER_ID, PAGES, expect, fillSignIn, hydrated, openTools, test } from '../cms.ts';
+import { DISCLAIMER_EN, DISCLAIMER_ID, PAGES, expect, field, fillSignIn, hydrated, openTools, test } from '../cms.ts';
 
 /** Every address of the interface, and the pages that only a problem shows. */
 async function everyPage(page: Page, look: (name: string) => Promise<void>): Promise<void> {
-  for (const path of ['/sign-in', '/sign-in?problem=credentials']) {
-    await page.goto(path);
-    await look(path);
-  }
-  await fillSignIn(page, 'owner');
-  await page.waitForURL('**/admin');
+  const signIn = async (login: string): Promise<void> => {
+    await page.context().clearCookies();
+    await page.goto('/admin');
+    await fillSignIn(page, login);
+    await page.waitForURL('**/admin');
+  };
+  await page.goto('/admin?resumed=1');
+  await look('not signed in');
+  await signIn('operator');
+  await look('no access');
+  await signIn('viewer');
+  await page.goto('/admin/documents/hero');
+  await look('only to read');
+  await signIn('owner');
   for (const path of PAGES) {
     await page.goto(path);
     await look(path);
@@ -70,17 +78,20 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
-test('language and theme: menus, addresses from the other apps, and no flash', async ({ page }) => {
-  await page.goto('/sign-in?theme=dark&lang=en&problem=limit');
-  await expect(page).toHaveURL(/\/sign-in\?problem=limit$/);
-  await expect(page).toHaveTitle('Sign in · MRT3D Sim');
-  await expect(page.getByRole('alert')).toContainText('Too many attempts.');
+test('language and theme: menus, addresses from the other apps, and no flash', async ({ cms }) => {
+  const page = await cms.signIn('editor');
+  await page.goto('/admin/documents/hero?theme=dark&lang=en&saved=1');
+  await expect(page).toHaveURL(/\/hero\?saved=1$/);
+  await expect(page).toHaveTitle('Hero · MRT3D Sim');
+  await expect(page.locator('.notice')).toContainText('Saved as revision 1.');
+  await expect(page.getByRole('button', { name: 'Save draft' })).toBeVisible();
   const html = page.locator('html');
   await expect(html).toHaveAttribute('data-theme', 'dark');
   await hydrated(page);
 
   // What somebody has typed stays.
-  await page.getByLabel('Login').fill('typed');
+  const title = field(page, 'hero.title', 'id');
+  await title.fill('typed');
   const pick = async (menu: 'lang' | 'theme', item: string): Promise<void> => {
     await openTools(page);
     await page.locator(`.${menu}-button`).click();
@@ -89,8 +100,8 @@ test('language and theme: menus, addresses from the other apps, and no flash', a
   };
   await pick('lang', 'Bahasa Indonesia');
   await expect(html).toHaveAttribute('lang', 'id');
-  await expect(page).toHaveTitle('Masuk · MRT3D Sim');
-  await expect(page.getByLabel('Nama pengguna')).toHaveValue('typed');
+  await expect(page.getByRole('button', { name: 'Simpan draf' })).toBeVisible();
+  await expect(title).toHaveValue('typed');
   await pick('theme', 'Terang');
   await expect(html).toHaveAttribute('data-theme', 'light');
   await pick('theme', 'Ikuti sistem');
@@ -130,7 +141,7 @@ test('keyboard only: sign in, save, change the theme, publish', async ({ page, c
     throw new Error(`${selector} is out of reach of the Tab key`);
   };
 
-  await page.goto('/sign-in');
+  await page.goto('/admin');
   await expect(page.locator('#login')).toBeFocused();
   await fillSignIn(page, 'owner');
   await page.waitForURL('**/admin');
