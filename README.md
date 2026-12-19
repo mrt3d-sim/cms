@@ -36,7 +36,7 @@ change.
 
 - Admin interface at `/admin`: edit, review, publish, compare and restore
 - Publishing to `web`: one commit per changed release, and `cms push` to repeat one
-- `cms import`: a content file as release 1
+- `cms seed`: a content file as release 1, once; `cms import` does the same and fails when there is content
 - `GET /api/v1/releases/latest`, `/api/v1/releases/{id}`, `/api/v1/preview`
 - Sign-in through `auth`, with a right for each action
 - Users, roles, the matrix of roles and permissions, invitations and the audit log of `auth`, at `/admin`
@@ -53,7 +53,7 @@ docker build -t cms .
 docker network create cms-demo
 docker run -d --name cms-demo-db --network cms-demo -e POSTGRES_HOST_AUTH_METHOD=trust \
   -e POSTGRES_USER=mrt3d -e POSTGRES_DB=mrt3d postgres:18.1-alpine
-docker run -d --name cms-demo-auth --network cms-demo -p 127.0.0.1:8083:8083 \
+docker run -d --name cms-demo-auth --network cms-demo -p 127.0.0.1:8083:8083 -e AUTH_DEV_MODE=true \
   -e AUTH_POSTGRES_DSN='postgres://mrt3d@cms-demo-db:5432/mrt3d?sslmode=disable' auth
 docker run -d --name cms-demo --network cms-demo -p 127.0.0.1:8082:8082 \
   -e CMS_POSTGRES_DSN='postgres://mrt3d@cms-demo-db:5432/mrt3d?sslmode=disable' \
@@ -61,7 +61,7 @@ docker run -d --name cms-demo --network cms-demo -p 127.0.0.1:8082:8082 \
   -e CMS_AUTH_GRPC_URL=http://cms-demo-auth:9083 \
   -e CMS_PREVIEW_KEY=local-demo cms
 curl localhost:8082/readyz        # {"checks":{"postgres":"ok"},"status":"ready"}
-docker exec -i cms-demo /cms import < seed/bundle.json
+docker exec -i cms-demo /cms seed < seed/bundle.json
 curl -i localhost:8082/api/v1/releases/latest
 curl -H 'Authorization: Bearer local-demo' localhost:8082/api/v1/preview
 docker exec -it cms-demo-auth /auth user create --login me --role owner     # asks for at least 15 characters
@@ -220,7 +220,7 @@ checks it with the public keys of `auth`, without a call for each request.
 | Database not there at start | Retries a refused connection for 30 s, then exits with code 1. Nothing listens on the port until the migrations are done |
 | Database goes away later | The process stays up: `/healthz` 200, `/readyz` 503. It recovers without a restart |
 | Database hangs | `/readyz` and the content endpoints answer 503 after 2 s |
-| `cms import` on a cms with a draft or a release | Refuses with exit code 1 and changes nothing |
+| `cms seed` on a cms with a draft or a release | Says so, changes nothing and exits with code 0; `cms import` exits with code 1 |
 | A statement changes or deletes a release | The database refuses it (trigger) |
 | `auth` is away | Open sessions go on for up to ten minutes, the life of a token. Publishing and restoring answer 503 after 2 s and change nothing. The pages for users, roles, invitations and the audit log say so and offer to try again |
 | RabbitMQ is away | One warning in the log; tried again every 5 s |

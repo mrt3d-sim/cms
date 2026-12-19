@@ -40,26 +40,28 @@ wasm-bindgen --target web --no-typescript --out-dir target/site/pkg --out-name c
   target/wasm32-unknown-unknown/browser/cms.wasm
 ```
 
-Fill it with the sample content, once (same DSN; it refuses when there is content). The content of today's landing page is
-`../web/src/content/bundle.json`; import that one if this cms will push to `web`:
+Fill it with the sample content (same DSN; with content in it already, it changes nothing). The content of today's landing page
+is `../web/src/content/bundle.json`; take that one if this cms will push to `web`:
 
 ```bash
-CMS_POSTGRES_DSN='postgres://mrt3d@127.0.0.1:55434/mrt3d?sslmode=disable' cargo run -- import < seed/bundle.json
+CMS_POSTGRES_DSN='postgres://mrt3d@127.0.0.1:55434/mrt3d?sslmode=disable' cargo run -- seed < seed/bundle.json
 curl localhost:8082/api/v1/releases/latest
 ```
 
-In the compose stack of `platform`: `docker compose exec -T cms /cms import < ../web/src/content/bundle.json`.
+In the compose stack of `platform`, `make up` does this with the file of `web`.
 
 To sign in, the service [auth](https://github.com/mrt3d-sim/auth) has to run on 8083 and 9083. From its image, with the same
 database:
 
 ```bash
-docker run -d --name cms-auth -p 127.0.0.1:8083:8083 -p 127.0.0.1:9083:9083 \
+docker run -d --name cms-auth -p 127.0.0.1:8083:8083 -p 127.0.0.1:9083:9083 -e AUTH_DEV_MODE=true \
   -e AUTH_POSTGRES_DSN='postgres://mrt3d@host.docker.internal:55434/mrt3d?sslmode=disable' auth
 docker exec -it cms-auth /auth user create --login me --role owner     # asks for at least 15 characters
 ```
 
 In the compose stack of `platform` it is there already: `docker compose exec auth /auth user create --login me --role owner`.
+
+`AUTH_DEV_MODE` lets `auth` make its own signing key, which is only for your own machine.
 
 The variables are read from the process environment only; nothing loads `.env` by itself. To use one:
 `cp .env.example .env`, fill it in (never commit it), then `set -a; . ./.env; set +a`.
@@ -120,7 +122,8 @@ Without a key everything works, but a release is only stored. To let the cms com
 1. On GitHub: Settings, Developer settings, Personal access tokens, Fine-grained tokens. Resource owner `mrt3d-sim`, only the
    repository `web`, permission Contents: Read and write, with an end date.
 2. Put it in the untracked `.env` as `CMS_GITHUB_KEY` (for the compose stack in the `.env` of `platform`) and start the cms again.
-3. `cargo run -- push` (image: `/cms push`) sends the latest release at once. Use it also after a push that failed.
+3. `cargo run -- push` (image: `/cms push`) sends the latest release at once. Use it also after a push that failed. A release from
+   before version 2 of the bundle is refused, because `web` cannot read it: publish once in the admin first.
 
 ## 5. Before each commit (members)
 

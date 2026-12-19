@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use cms::{auth::Publisher, config::Config, log::JsonLines, push::Pusher};
+use cms::{auth::Publisher, config::Config, log::JsonLines, push::Pusher, store};
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use tokio::{
     net::TcpListener,
@@ -15,7 +15,7 @@ use tokio::{
     time::sleep,
 };
 
-const USAGE: &str = "usage: cms | cms import | cms push; the bundle comes from stdin";
+const USAGE: &str = "usage: cms | cms seed | cms import | cms push; the bundle comes from stdin";
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[tokio::main]
@@ -31,6 +31,13 @@ async fn main() -> ExitCode {
     let arguments: Vec<_> = arguments.iter().map(String::as_str).collect();
     let result = match arguments[..] {
         [] => serve(config).await,
+        ["seed"] => match import(config).await {
+            Err(error) if is_not_empty(&*error) => {
+                tracing::info!("there is a release or a draft already, nothing changed");
+                Ok(())
+            }
+            result => result,
+        },
         ["import"] => import(config).await,
         ["push"] => push(config).await,
         _ => Err(USAGE.into()),
@@ -77,6 +84,11 @@ async fn serve(config: Result<Config, &'static str>) -> Result<(), Box<dyn Error
     Ok(())
 }
 
+/// The refusal that is the normal case of `cms seed`, which runs at every `make up`.
+fn is_not_empty(error: &(dyn Error + 'static)) -> bool {
+    matches!(error.downcast_ref(), Some(store::Error::NotEmpty))
+}
+
 /// Fills an empty cms with the bundle on stdin.
 #[allow(clippy::disallowed_methods)]
 async fn import(config: Result<Config, &'static str>) -> Result<(), Box<dyn Error>> {
@@ -84,7 +96,7 @@ async fn import(config: Result<Config, &'static str>) -> Result<(), Box<dyn Erro
     let mut bundle = Vec::new();
     io::stdin().read_to_end(&mut bundle)?;
     let pool = open_database(&config).await?;
-    let release = cms::store::import(&pool, &bundle, &Publisher::of_the_command_line()).await?;
+    let release = store::import(&pool, &bundle, &Publisher::of_the_command_line()).await?;
     tracing::info!(release, "imported");
     Ok(())
 }
