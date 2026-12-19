@@ -289,10 +289,23 @@ mod tests {
     fn the_old_seed_becomes_the_new_one() {
         assert!(is_earlier(OLD) && !is_earlier(include_bytes!("../seed/bundle.json")));
         let new = read_bundle(OLD, &[]).unwrap();
-        // The two texts that the new seed itself words in another way.
+        // What the new seed itself words in another way.
         let mut differs = changes(&new, &seed());
         differs.dedup();
-        assert_eq!(differs, ["how.body", "links.note"]);
+        assert_eq!(
+            differs,
+            [
+                "hero.runGuide",
+                "story.dashboard.body",
+                "story.dashboard.alt",
+                "story.incident.altPhone",
+                "how.body",
+                "links.note",
+                "cards.dashboard.description",
+                "sources.station.accessed",
+                "sources.business.accessed",
+            ]
+        );
         assert!(to_bundle(&new, today()).is_ok());
     }
 

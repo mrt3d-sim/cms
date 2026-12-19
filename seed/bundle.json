@@ -54,8 +54,8 @@
       "en": "Play video"
     },
     "hero.runGuide": {
-      "id": "Cara menjalankannya",
-      "en": "How to run them"
+      "id": "Cara menjalankan aplikasinya",
+      "en": "How to run the apps"
     },
     "hero.and": {
       "id": "dan",
@@ -126,12 +126,12 @@
       "en": "Dashboard"
     },
     "story.dashboard.body": {
-      "id": "Panel operasi 2D: grafik okupansi jalur, kepadatan peron, fasilitas, peringatan, dan kontrol simulasi. Datanya sama dengan tampilan 3D, dari aliran data yang sama.",
-      "en": "A 2D operations panel: the track-occupancy graph, platform crowding, facilities, alerts and the simulation controls. The same data as the 3D view, from the same data stream."
+      "id": "Panel operasi 2D: grafik okupansi jalur, kepadatan peron, fasilitas, peringatan, dan kontrol simulasi. Datanya sama dengan tampilan 3D, dari aliran data yang sama. Kontrol langsung hanya untuk yang sudah masuk; tanpa masuk, rekaman bisa diputar dan dikendalikan.",
+      "en": "A 2D operations panel: the track-occupancy graph, platform crowding, facilities, alerts and the simulation controls. The same data as the 3D view, from the same data stream. The live controls need sign-in; without it, a recording can be played and controlled."
     },
     "story.dashboard.alt": {
-      "id": "Dasbor langsung dalam waktu nyata: tabel peron dengan kepadatan, selang antar keberangkatan kedua jalur, dan kontrol simulasi: jeda, kecepatan, lompat ke waktu, jenis hari, dan membuat insiden.",
-      "en": "The live dashboard in real time: the platform table with crowding, the headway of both tracks and the simulation controls: pause, speed, jump to a time, day type and creating an incident."
+      "id": "Dasbor langsung dalam waktu nyata: tabel peron dengan kepadatan, selang antar keberangkatan kedua jalur, dan kontrol simulasi untuk operator yang sudah masuk: jeda, kecepatan, lompat ke waktu, jenis hari, dan membuat insiden.",
+      "en": "The live dashboard in real time: the platform table with crowding, the headway of both tracks and the simulation controls of a signed-in operator: pause, speed, jump to a time, day type and creating an incident."
     },
     "story.clock.daylight": {
       "id": "Pintu masuk A di tampilan 3D: langit dan lampu mengikuti jam simulasi.",
@@ -158,8 +158,8 @@
       "en": "The dashboard's Station screen on a phone, in real time: people waiting, departures, on-time share and facilities in service, then the track-occupancy graph."
     },
     "story.incident.altPhone": {
-      "id": "Layar Insiden di dasbor pada ponsel: peringatan \"Eskalator 2, peron tidak beroperasi\" dengan Lihat di 3D dan Hapus insiden, serta formulir untuk membuat insiden.",
-      "en": "The dashboard's Incidents screen on a phone: the alert \"Escalator 2, platform out of service\" with Show in 3D and Clear incident, and the form to create an incident."
+      "id": "Layar Insiden di dasbor pada ponsel, untuk operator yang sudah masuk: peringatan \"Eskalator 2, peron tidak beroperasi\" dengan Lihat di 3D dan Hapus insiden, serta formulir untuk membuat insiden.",
+      "en": "The dashboard's Incidents screen on a phone, for a signed-in operator: the alert \"Escalator 2, platform out of service\" with Show in 3D and Clear incident, and the form to create an incident."
     },
     "story.shot.view": {
       "id": "Cuplikan tampilan 3D",
@@ -214,8 +214,8 @@
       "en": "Architecture"
     },
     "architecture.intro": {
-      "id": "Simulator menerbitkan kejadian ke broker, API meneruskannya ke klien lewat WebSocket, dan perintah mengalir kembali ke simulator. Terpisah dari itu, layanan konten menerbitkan teks dan fakta stasiun di halaman ini sebagai komit. Satu layanan masuk memberi tahu setiap aplikasi siapa yang boleh mengendalikan simulasi atau mengubah konten.",
-      "en": "The simulator publishes events to a broker, the API relays them to clients over WebSocket, and commands flow back to the simulator. Separately, a content service publishes the texts and station facts of this page as a commit. One sign-in service tells every app who may control the simulation or edit content."
+      "id": "Simulator menerbitkan kejadian ke broker, API meneruskannya ke klien lewat WebSocket, dan perintah mengalir kembali ke simulator. Terpisah dari itu, layanan konten menerbitkan teks dan fakta stasiun di halaman ini sebagai komit. Satu layanan masuk menentukan siapa yang boleh mengendalikan simulasi atau mengubah konten.",
+      "en": "The simulator publishes events to a broker, the API relays them to clients over WebSocket, and commands flow back to the simulator. Separately, a content service publishes the texts and station facts of this page as a commit. One sign-in service decides who may control the simulation or edit content."
     },
     "facts.title": {
       "id": "Fakta stasiun Bundaran HI",
@@ -329,8 +329,8 @@
         "en": "Dashboard"
       },
       "description": {
-        "id": "Panel operasi 2D: grafik okupansi jalur, kepadatan peron, fasilitas, peringatan, dan kontrol simulasi.",
-        "en": "2D operations panel: the track-occupancy graph, platform crowding, facilities, alerts and simulation controls."
+        "id": "Panel operasi 2D: grafik okupansi jalur, kepadatan peron, fasilitas, peringatan, dan (setelah masuk) kontrol simulasi.",
+        "en": "2D operations panel: the track-occupancy graph, platform crowding, facilities, alerts and, after sign-in, the simulation controls."
       },
       "target": {
         "app": "dashboard"
@@ -359,8 +359,8 @@
         "en": "CMS"
       },
       "description": {
-        "id": "Kelola teks dan fakta halaman ini, pengguna, dan perannya. Perlu masuk.",
-        "en": "Manage the texts and facts of this page, its users and their roles. Needs sign-in."
+        "id": "Masuk untuk mengelola teks dan fakta halaman ini, pengguna, dan peran.",
+        "en": "Sign in to manage the texts and facts of this page, the users and their roles."
       },
       "target": {
         "app": "cms"
@@ -538,7 +538,7 @@
             "en": "Station page"
           },
           "url": "https://www.jakartamrt.co.id/layanan-pelanggan/stasiun/bundaran-hi-bank-jakarta",
-          "accessed": "2026-12-17"
+          "accessed": "2026-11-19"
         },
         {
           "key": "business",
@@ -547,7 +547,7 @@
             "en": "Business site"
           },
           "url": "https://bisnis.jakartamrt.co.id/location/details/12",
-          "accessed": "2026-12-17"
+          "accessed": "2026-12-07"
         }
       ],
       "groups": [

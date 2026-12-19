@@ -493,7 +493,9 @@ async fn content_of_version_1_can_be_published_without_an_edit() {
         let release = store::latest_release(&pool).await.unwrap().unwrap();
         let old: Value = serde_json::from_slice(&old).unwrap();
         let mut expected: Value = serde_json::from_slice(SEED).unwrap();
-        // Texts of version 1 stay as they were, also where the new seed words them in another way.
+        // What version 1 has stays as it was, also where the new seed words it in another way.
+        expected["facts"] = old["facts"].clone();
+        expected["app_links"][1]["description"] = old["texts"]["links.dashboard.desc"].clone();
         for (key, text) in expected["texts"].as_object_mut().unwrap() {
             if let Some(old) = old["texts"].get(key) {
                 *text = old.clone();
