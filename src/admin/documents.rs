@@ -12,17 +12,17 @@ use leptos::prelude::*;
 use tokio::try_join;
 
 use super::{
-    Page, SignedIn,
+    Page,
     changes::{Changes, compare},
     editor::{self, Draft, Notice},
     failed,
     form::{self, Submitted},
     page,
-    page::chip,
+    page::{chip, no_access},
 };
 use crate::{
     App, answer, attempt,
-    auth::User,
+    auth::{NoUser, SignedIn, User},
     content::{Body, DOCUMENTS, from_bundle},
     diff::diff,
     i18n::{moment, t, tr},
@@ -93,6 +93,11 @@ pub async fn from_release(bundle: &store::Bundle) -> Result<Vec<(&'static str, B
 }
 
 pub async fn list(State(app): State<App>, SignedIn(user): SignedIn) -> Response {
+    let documents = DOCUMENTS.into_iter().filter(|d| user.can_view(d));
+    let documents: Vec<_> = documents.collect();
+    if documents.is_empty() {
+        return no_access(&user).await;
+    }
     let site = match Site::load(&app).await {
         Ok(site) => site,
         Err(failure) => return failure,
@@ -106,10 +111,14 @@ pub async fn list(State(app): State<App>, SignedIn(user): SignedIn) -> Response 
         section: "/admin",
         user: Some(&user),
     };
-    page(of, move || list_view(&site, &saves)).await
+    page(of, move || list_view(&documents, &site, &saves)).await
 }
 
-fn list_view(site: &Site, saves: &HashMap<String, Revision>) -> AnyView {
+fn list_view(
+    documents: &[&'static str],
+    site: &Site,
+    saves: &HashMap<String, Revision>,
+) -> AnyView {
     let release = site.latest.as_ref().map(|(release, _)| release.id);
     let row = |document: &'static str| {
         let count = site
@@ -156,7 +165,7 @@ fn list_view(site: &Site, saves: &HashMap<String, Revision>) -> AnyView {
             </div>
             <a class="btn btn-primary" href="/admin/publish">{tr("documents.review")}</a>
         </div>
-        <ul class="rows documents">{DOCUMENTS.map(row).collect_view()}</ul>
+        <ul class="rows documents">{documents.iter().copied().map(row).collect_view()}</ul>
     }
     .into_any()
 }
@@ -195,6 +204,9 @@ pub async fn show(
     let Some(document) = known(&document) else {
         return failed("not_found").await;
     };
+    if !user.can_view(document) {
+        return no_access(&user).await;
+    }
     let Some((draft, last)) = load(&app, document).await else {
         return failed("unavailable").await;
     };
@@ -248,17 +260,21 @@ pub async fn save(
         last,
     };
 
-    let user = match answer(User::from_session(&app.pool, &headers)).await {
-        Some(Some(user)) => user,
-        // Nothing from the database goes into these two pages, only what the form held.
-        Some(None) => {
+    // Nothing from the database goes into these three pages, only what the form held.
+    let user = match app.auth.user(&headers).await {
+        Ok(user) => user,
+        Err(NoUser::SignedOut) => {
             let status = StatusCode::UNAUTHORIZED;
             return editor::show(status, None, draft(body, None), Notice::SessionEnded).await;
         }
-        None => {
+        Err(NoUser::Unavailable) => {
             let status = StatusCode::SERVICE_UNAVAILABLE;
-            return editor::show(status, None, draft(body, None), Notice::Unavailable).await;
+            return editor::show(status, None, draft(body, None), Notice::AuthUnavailable).await;
         }
+    };
+    let Some(editor) = user.editor(document) else {
+        let status = StatusCode::FORBIDDEN;
+        return editor::show(status, Some(&user), draft(body, None), Notice::NotAllowed).await;
     };
     if let Some((change, place)) = change {
         let notice = Notice::Changed { change, place };
@@ -266,7 +282,7 @@ pub async fn save(
     }
 
     let json = serde_json::to_string(&body).expect("a document has only string keys");
-    match attempt(store::save_draft(&app.pool, document, rev, &json, &user)).await {
+    match attempt(store::save_draft(&app.pool, rev, &json, &editor)).await {
         Some(Ok(rev)) => saved(document, rev),
         Some(Err(Error::Conflict { .. })) => match load(&app, document).await {
             Some((theirs, last)) => {

@@ -1,4 +1,4 @@
 # `allow-invalid`: the build for the browser does not have the function.
 disallowed-methods = [
-  { path = "cms::auth::Owner::of_the_command_line", reason = "only for main.rs and the tests; a page gets its owner from `User::into_owner`", allow-invalid = true },
+  { path = "cms::auth::Publisher::of_the_command_line", reason = "only for main.rs and the tests; a page gets one from `Auth::publisher`", allow-invalid = true },
 ]

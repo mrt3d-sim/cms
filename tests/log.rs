@@ -3,7 +3,6 @@
 mod common;
 
 use axum::{body::Body, http::Request};
-use cms::auth::{Role, create_user};
 use common::Log;
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -65,70 +64,4 @@ async fn lines_have_the_shared_fields_and_the_request_id() {
         assert_eq!(lines[0]["request_id"], id);
         assert!(lines[0]["err"].is_string());
     }
-}
-
-#[tokio::test]
-async fn sign_in_lines_name_accounts_but_no_secrets() {
-    let Some(db) = common::TestDb::create("log").await else {
-        return;
-    };
-    let pool = db.pool().await;
-    cms::migrate(&pool).await.unwrap();
-    let passphrase = "correct hunter2 battery";
-    create_user(&pool, "dida", Role::Owner, passphrase.into())
-        .await
-        .unwrap();
-    let app = cms::router(pool, common::config(None));
-    let (log, _guard) = Log::start();
-
-    let mut events = Vec::new();
-    for (login, passphrase) in [
-        ("dida", passphrase),
-        ("dida", "wrong"),
-        // The passphrase in the login field.
-        ("hunter2", "x"),
-        ("dida", "wrong"),
-        ("dida", "wrong"),
-        ("dida", "wrong"),
-        ("dida", "wrong"),
-        ("dida", "wrong"),
-    ] {
-        let body = format!("login={login}&passphrase={}", passphrase.replace(' ', "+"));
-        let request = Request::post("/sign-in")
-            .header("Origin", "http://localhost:8082")
-            .header("Content-Type", "application/x-www-form-urlencoded")
-            .body(Body::from(body))
-            .unwrap();
-        let response = app.clone().oneshot(request).await.unwrap();
-        // `take` looks for the passphrase.
-        let lines = log.take();
-        assert_eq!(lines.len(), 1, "{lines:?}");
-        let line = &lines[0];
-        assert_eq!(
-            line["request_id"],
-            *response.headers()["x-request-id"].to_str().unwrap()
-        );
-        for cookie in response.headers().get_all("set-cookie") {
-            let secret = cookie.to_str().unwrap().split(['=', ';']).nth(1).unwrap();
-            assert!(!line.to_string().contains(secret));
-        }
-        events.push((
-            line["msg"].clone(),
-            line["login"].as_str().map(str::to_owned),
-        ));
-    }
-    let expected = [
-        ("signed in", Some("dida")),
-        ("sign-in failed", Some("dida")),
-        ("sign-in failed", None),
-        ("sign-in failed", Some("dida")),
-        ("sign-in failed", Some("dida")),
-        ("sign-in failed", Some("dida")),
-        ("sign-in failed", Some("dida")),
-        ("sign-in limit reached", Some("dida")),
-    ];
-    for (event, (msg, login)) in events.iter().zip(expected) {
-        assert_eq!((event.0.as_str(), event.1.as_deref()), (Some(msg), login));
-    }
-    db.drop().await;
 }

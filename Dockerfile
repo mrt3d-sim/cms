@@ -3,14 +3,14 @@ RUN rustup target add wasm32-unknown-unknown && apk add --no-cache binaryen
 # The same version as the crate in Cargo.toml: the two must match exactly.
 RUN cargo install wasm-bindgen-cli --version 0.2.130 --locked
 WORKDIR /src
-COPY Cargo.toml Cargo.lock ./
+COPY Cargo.toml Cargo.lock build.rs ./
+COPY proto ./proto
 # Dependencies only, so a source change does not compile them again.
-RUN mkdir src && echo 'fn main() {}' > src/main.rs && touch src/lib.rs \
+RUN mkdir -p src migrations && echo 'fn main() {}' > src/main.rs && touch src/lib.rs \
   && cargo build --release --locked \
   && cargo rustc --locked --lib --crate-type cdylib --profile browser --target wasm32-unknown-unknown \
     --no-default-features --features hydrate \
   && rm -r src
-COPY build.rs ./
 COPY migrations ./migrations
 COPY i18n ./i18n
 COPY src ./src

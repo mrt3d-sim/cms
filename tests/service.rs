@@ -15,7 +15,7 @@ use axum::{
     body::{Body, to_bytes},
     http::{HeaderMap, Request, header::AUTHORIZATION},
 };
-use cms::{auth::Owner, content::TEXTS, store};
+use cms::{auth::Publisher, content::TEXTS, store};
 use common::{PREVIEW_KEY, SEED, TestDb, cms, config, required};
 use serde_json::{Value, json};
 use sqlx::{ConnectOptions, PgPool};
@@ -192,7 +192,7 @@ async fn responses_match_the_contract() {
     }
     assert_eq!(get(&up, LATEST).await.json()["reason"], "no_release");
 
-    store::import(&up, SEED, &Owner::of_the_command_line())
+    store::import(&up, SEED, &Publisher::of_the_command_line())
         .await
         .unwrap();
     for (pool, id, status) in [
@@ -295,7 +295,7 @@ async fn other_origins_may_only_read_health_and_releases() {
         }
         assert_eq!(allowed("POST", path, DOCS).await, None, "{path}");
     }
-    for path in ["/api/v1/preview", "/sign-in", "/sign-out", "/", "/nope"] {
+    for path in ["/api/v1/preview", "/sign-in", "/admin", "/", "/nope"] {
         assert_eq!(allowed("GET", path, DOCS).await, None, "{path}");
         assert_eq!(allowed("POST", path, DOCS).await, None, "{path}");
     }
@@ -377,7 +377,7 @@ async fn process_migrates_serves_and_stops_on_sigterm() {
         .fetch_one(&db.pool().await)
         .await
         .unwrap();
-    assert_eq!(tables, 4);
+    assert_eq!(tables, 5);
 
     let kill = format!("kill -TERM {}", process.id());
     assert!(

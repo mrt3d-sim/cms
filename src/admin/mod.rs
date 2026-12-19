@@ -10,17 +10,11 @@ mod form;
 mod page;
 mod releases;
 
-use axum::{
-    Router,
-    extract::{DefaultBodyLimit, FromRequestParts},
-    http::request::Parts,
-    response::{IntoResponse, Redirect, Response},
-    routing::get,
-};
+use axum::{Router, extract::DefaultBodyLimit, routing::get};
 
-use crate::{App, answer, auth::User};
+use crate::App;
 
-pub use page::{Page, assets, failed, failed_with, notice, page};
+pub use page::{Page, assets, failed, failed_with, notice, page, signed_out, with_config};
 
 /// Form encoding can make a text three to twelve times longer, and a draft may be over every maximum.
 const DOCUMENT_LIMIT: usize = 1024 * 1024;
@@ -43,19 +37,4 @@ pub fn routes() -> Router<App> {
             get(releases::confirm_restore).post(releases::restore),
         )
         .route("/admin/{*path}", get(async || failed("not_found").await))
-}
-
-/// The user of the session; without one, the answer is the sign-in page.
-pub struct SignedIn(pub User);
-
-impl FromRequestParts<App> for SignedIn {
-    type Rejection = Response;
-
-    async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, Response> {
-        match answer(User::from_session(&app.pool, &parts.headers)).await {
-            Some(Some(user)) => Ok(Self(user)),
-            Some(None) => Err(Redirect::to("/sign-in").into_response()),
-            None => Err(failed("unavailable").await),
-        }
-    }
 }

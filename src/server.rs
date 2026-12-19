@@ -8,7 +8,7 @@ use axum::{
     http::StatusCode,
     middleware,
     response::Redirect,
-    routing::{get, post},
+    routing::get,
 };
 use serde_json::{Value, json};
 use sqlx::{PgPool, migrate::MigrateError};
@@ -31,7 +31,7 @@ pub async fn migrate(pool: &PgPool) -> Result<(), MigrateError> {
 pub struct App {
     pub pool: PgPool,
     pub config: Arc<Config>,
-    pub limiter: Arc<auth::Limiter>,
+    pub auth: Arc<auth::Auth>,
     /// `None` without a key: releases are only stored.
     pub pusher: Option<Arc<Pusher>>,
 }
@@ -43,8 +43,8 @@ pub fn router(pool: PgPool, config: Config) -> Router {
     let app = App {
         pool,
         pusher: Pusher::new(&config),
+        auth: auth::Auth::new(&config),
         config: Arc::new(config),
-        limiter: Arc::new(auth::Limiter::new()),
     };
     // The only routes that pages of other origins may read. A route elsewhere gets no CORS header.
     let public = Router::new()
@@ -56,11 +56,10 @@ pub fn router(pool: PgPool, config: Config) -> Router {
             app.clone(),
             delivery::allow_other_origins,
         ));
-    // Everything that needs a session, and the sign-in itself. Never stored by a browser.
+    // Everything that needs a signed-in person. Never stored by a browser.
     let private = Router::new()
         .route("/api/v1/preview", get(delivery::preview))
-        .route("/sign-in", get(auth::sign_in_page).post(auth::sign_in))
-        .route("/sign-out", post(auth::sign_out))
+        .route("/sign-in", get(auth::sign_in))
         .merge(admin::routes())
         .route_layer(DefaultBodyLimit::max(8 * 1024))
         .route_layer(middleware::from_fn(auth::no_store));
@@ -73,6 +72,10 @@ pub fn router(pool: PgPool, config: Config) -> Router {
         .layer(middleware::from_fn_with_state(
             app.clone(),
             auth::own_origin,
+        ))
+        .layer(middleware::from_fn_with_state(
+            app.clone(),
+            admin::with_config,
         ))
         .with_state(app)
         .layer(middleware::from_fn(log::request_id))

@@ -1,12 +1,17 @@
 //! The parts of the pages that run in the browser. Everything else is plain HTML from the server, and every page works
 //! without these: they only count, warn and switch the theme and the language.
 
+use std::time::Duration;
+
 use leptos::{
     ev,
     html::{Button, Div},
     prelude::*,
     wasm_bindgen::{JsCast, JsValue, closure::Closure},
-    web_sys::{self, BeforeUnloadEvent, Element, Event, HtmlElement, KeyboardEvent, js_sys},
+    web_sys::{
+        self, BeforeUnloadEvent, Element, Event, HtmlElement, KeyboardEvent, RequestCredentials,
+        RequestInit, js_sys,
+    },
 };
 use serde::{Deserialize, Serialize};
 
@@ -75,6 +80,42 @@ pub fn Unsaved(unsaved: bool, children: Children) -> impl IntoView {
             <span hidden=move || !unsaved.get()>{children()}</span>
         </span>
     }
+}
+
+/// Keeps somebody signed in while a page is open: an access token lasts ten minutes, and this gets a new one after five.
+/// `refresh` is the address for that at `auth`, `age` the seconds since the token of this page was made.
+#[island]
+pub fn Session(refresh: String, age: f64) -> impl IntoView {
+    Effect::new(move |_| {
+        // By the clock: a timer stands still while the computer sleeps.
+        let seconds = || js_sys::Date::now() / 1000.0;
+        let last = StoredValue::new(seconds() - age);
+        let renew = {
+            let refresh = refresh.clone();
+            move |after: f64| {
+                if seconds() - last.get_value() < after {
+                    return;
+                }
+                last.set_value(seconds());
+                let options = RequestInit::new();
+                options.set_method("POST");
+                options.set_credentials(RequestCredentials::Include);
+                let answer = window().fetch_with_str_and_init(&refresh, &options);
+                // A failure changes nothing here: the next form says that the session has ended.
+                let ignore = Closure::once(|_: JsValue| ());
+                let _ = answer.catch(&ignore);
+                ignore.forget();
+            }
+        };
+        renew(300.0);
+        let on_wake = renew.clone();
+        window_event_listener(ev::visibilitychange, move |_| {
+            if !document().hidden() {
+                on_wake(60.0);
+            }
+        });
+        let _ = set_interval_with_handle(move || renew(300.0), Duration::from_secs(15));
+    });
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

@@ -1,4 +1,4 @@
-//! Drafts, revisions and releases. Who writes must be signed in; a release needs an `Owner`.
+//! Drafts, revisions and releases. Every write asks for a value that only a person with the right can have.
 
 use std::{collections::HashMap, fmt};
 
@@ -7,7 +7,7 @@ use sqlx::{PgConnection, PgExecutor, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 
 use crate::{
-    auth::{Owner, User},
+    auth::{Editor, Publisher, Restorer},
     content::{Body, DOCUMENTS, from_bundle, to_bundle},
     validate::{Problem, today},
 };
@@ -48,7 +48,7 @@ pub enum Error {
     Conflict {
         current: i32,
     },
-    /// Something was saved or published since the owner looked.
+    /// Something was saved or published since the person looked.
     Moved,
     Invalid(Vec<Problem>),
     /// Not a bundle of this version of the contract.
@@ -117,11 +117,11 @@ pub async fn load_drafts(db: impl PgExecutor<'_>) -> Result<Vec<Draft>, sqlx::Er
 /// Saves a draft, which may be incomplete, and returns its new revision.
 pub async fn save_draft(
     pool: &PgPool,
-    document: &str,
     expected_rev: i32,
     json: &str,
-    user: &User,
+    editor: &Editor,
 ) -> Result<i32, Error> {
+    let document = editor.document();
     let body = Body::parse(document, json).map_err(|problem| Error::Invalid(vec![problem]))?;
     let mut tx = begin_write(pool).await?;
     let current: Option<i32> = sqlx::query_scalar("SELECT rev FROM cms.drafts WHERE document = $1")
@@ -132,7 +132,7 @@ pub async fn save_draft(
     if current != expected_rev {
         return Err(Error::Conflict { current });
     }
-    let rev = write_draft(&mut tx, document, &body, user.login()).await?;
+    let rev = write_draft(&mut tx, document, &body, editor.login()).await?;
     tx.commit().await?;
     Ok(rev)
 }
@@ -166,7 +166,7 @@ pub async fn last_saves(pool: &PgPool) -> Result<HashMap<String, Revision>, sqlx
     Ok(rows.into_iter().map(save).collect())
 }
 
-/// What an owner had on the screen when deciding to publish.
+/// What a person had on the screen when deciding to publish.
 #[derive(Debug)]
 pub struct Seen {
     /// The latest release, or 0.
@@ -188,7 +188,11 @@ impl Seen {
 }
 
 /// Validates all drafts and makes them the next release. With `seen`, only if nothing changed since.
-pub async fn publish(pool: &PgPool, seen: Option<&Seen>, owner: &Owner) -> Result<i32, Error> {
+pub async fn publish(
+    pool: &PgPool,
+    seen: Option<&Seen>,
+    publisher: &Publisher,
+) -> Result<i32, Error> {
     let mut tx = begin_write(pool).await?;
     let bundle = draft_bundle(&mut *tx).await?;
     if let Some(seen) = seen {
@@ -197,7 +201,7 @@ pub async fn publish(pool: &PgPool, seen: Option<&Seen>, owner: &Owner) -> Resul
             return Err(Error::Moved);
         }
     }
-    let id = insert_release(&mut tx, &bundle, owner.user().login()).await?;
+    let id = insert_release(&mut tx, &bundle, publisher.login()).await?;
     tx.commit().await?;
     Ok(id)
 }
@@ -215,7 +219,7 @@ pub async fn restore(
     pool: &PgPool,
     id: i32,
     latest: Option<i32>,
-    owner: &Owner,
+    restorer: &Restorer,
 ) -> Result<i32, Error> {
     let mut tx = begin_write(pool).await?;
     if let Some(latest) = latest {
@@ -226,15 +230,15 @@ pub async fn restore(
     // The rules can be stricter today than they were then.
     to_bundle(&documents, today()).map_err(Error::Invalid)?;
     for (document, body) in &documents {
-        write_draft(&mut tx, document, body, owner.user().login()).await?;
+        write_draft(&mut tx, document, body, restorer.login()).await?;
     }
-    let id = insert_release(&mut tx, &old.bundle, owner.user().login()).await?;
+    let id = insert_release(&mut tx, &old.bundle, restorer.login()).await?;
     tx.commit().await?;
     Ok(id)
 }
 
 /// Fills an empty cms with a bundle and publishes it as release 1.
-pub async fn import(pool: &PgPool, json: &[u8], owner: &Owner) -> Result<i32, Error> {
+pub async fn import(pool: &PgPool, json: &[u8], publisher: &Publisher) -> Result<i32, Error> {
     let documents = from_bundle(json).map_err(Error::Bundle)?;
     let bundle = to_bundle(&documents, today()).map_err(Error::Invalid)?;
     let mut tx = begin_write(pool).await?;
@@ -247,9 +251,9 @@ pub async fn import(pool: &PgPool, json: &[u8], owner: &Owner) -> Result<i32, Er
         return Err(Error::NotEmpty);
     }
     for (document, body) in &documents {
-        write_draft(&mut tx, document, body, owner.user().login()).await?;
+        write_draft(&mut tx, document, body, publisher.login()).await?;
     }
-    let id = insert_release(&mut tx, &bundle, owner.user().login()).await?;
+    let id = insert_release(&mut tx, &bundle, publisher.login()).await?;
     tx.commit().await?;
     Ok(id)
 }

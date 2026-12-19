@@ -17,7 +17,7 @@ use serde_json::json;
 
 use crate::{
     App, answer, attempt,
-    auth::{User, same},
+    auth::{NoUser, same},
     store::{self, Bundle, Error},
 };
 
@@ -47,9 +47,16 @@ pub async fn by_id(State(app): State<App>, id: Result<Path<i32>, PathRejection>)
 pub async fn preview(State(app): State<App>, headers: HeaderMap) -> Response {
     let allowed = match &app.config.preview_key {
         Some(key) if bearer(&headers).is_some_and(|sent| same(sent, key)) => true,
-        _ => match answer(User::from_session(&app.pool, &headers)).await {
-            Some(user) => user.is_some(),
-            None => return unavailable(),
+        _ => match app.auth.user(&headers).await {
+            Ok(user) => user.can("content.view"),
+            Err(NoUser::SignedOut) => false,
+            Err(NoUser::Unavailable) => {
+                return error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "unavailable",
+                    "auth does not answer, so nobody can be recognized",
+                );
+            }
         },
     };
     if !allowed {

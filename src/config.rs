@@ -1,10 +1,12 @@
 use std::net::SocketAddr;
 
 use axum::http::Uri;
+use form_urlencoded::byte_serialize;
+use lapin::uri::{AMQPScheme, AMQPUri};
 use sqlx::postgres::PgConnectOptions;
 
 /// Not `Debug` on purpose: the connection options hold the DSN, which must never reach a log.
-/// The same is true of the preview key and the GitHub key.
+/// The same is true of the preview key, the GitHub key and the address of RabbitMQ.
 pub struct Config {
     pub postgres: PgConnectOptions,
     pub addr: SocketAddr,
@@ -13,6 +15,12 @@ pub struct Config {
     pub cors_origins: Vec<String>,
     /// The origin of this service as a browser sees it.
     pub public_origin: String,
+    /// The origin of `auth` as a browser sees it; also the issuer in its tokens.
+    pub auth_url: String,
+    pub auth_jwks_url: String,
+    pub auth_grpc_url: String,
+    /// Account events. Without it the life of a token is the limit.
+    pub amqp_url: Option<AMQPUri>,
     /// Holds the folder `pkg` with the styles, the fonts and the WASM.
     pub site_dir: String,
     /// May write to the `web` repo. Without it releases are only stored.
@@ -45,6 +53,33 @@ impl Config {
         if !is_origin(&public_origin) {
             return Err("CMS_PUBLIC_ORIGIN must be an origin like http://localhost:8082");
         }
+        let auth_url = or("CMS_AUTH_URL", "http://localhost:8083");
+        if !is_origin(&auth_url) {
+            return Err("CMS_AUTH_URL must be an origin like http://localhost:8083");
+        }
+        let jwks = format!("{auth_url}/.well-known/jwks.json");
+        let auth_jwks_url = or("CMS_AUTH_JWKS_URL", &jwks);
+        let is_http = |uri: Uri| matches!(uri.scheme_str(), Some("http" | "https"));
+        if !auth_jwks_url.parse().is_ok_and(is_http) {
+            return Err(
+                "CMS_AUTH_JWKS_URL must be an address like http://localhost:8083/.well-known/jwks.json",
+            );
+        }
+        let auth_grpc_url = or("CMS_AUTH_GRPC_URL", "http://localhost:9083");
+        if !is_origin(&auth_grpc_url) || !auth_grpc_url.starts_with("http://") {
+            return Err("CMS_AUTH_GRPC_URL must be an address like http://localhost:9083");
+        }
+        let amqp_url = match value("CMS_AMQP_URL").map(|url| url.parse::<AMQPUri>()) {
+            None => None,
+            Some(Ok(mut url)) if url.scheme == AMQPScheme::AMQP => {
+                // As the Go services read it: a slash at the end is the default virtual host, not one without a name.
+                if url.vhost.is_empty() {
+                    url.vhost = "/".into();
+                }
+                Some(url)
+            }
+            Some(_) => return Err("CMS_AMQP_URL must be an address like amqp://localhost:5672/"),
+        };
         let github_key = value("CMS_GITHUB_KEY");
         if !github_key
             .iter()
@@ -66,10 +101,23 @@ impl Config {
             preview_key: value("CMS_PREVIEW_KEY"),
             cors_origins,
             public_origin,
+            auth_url,
+            auth_jwks_url,
+            auth_grpc_url,
+            amqp_url,
             site_dir: or("CMS_SITE_DIR", "target/site"),
             github_key,
             github_api_url,
         })
+    }
+}
+
+impl Config {
+    /// A page of `auth` that sends the browser back to `back`, a path of this service.
+    pub fn at_auth(&self, page: &str, back: &str) -> String {
+        let back = format!("{}{back}", self.public_origin);
+        let back: String = byte_serialize(back.as_bytes()).collect();
+        format!("{}{page}?return_to={back}", self.auth_url)
     }
 }
 
@@ -125,6 +173,10 @@ mod tests {
             ("CMS_PREVIEW_KEY", ""),
             ("CMS_CORS_ALLOWED_ORIGINS", ""),
             ("CMS_PUBLIC_ORIGIN", ""),
+            ("CMS_AUTH_URL", ""),
+            ("CMS_AUTH_JWKS_URL", ""),
+            ("CMS_AUTH_GRPC_URL", ""),
+            ("CMS_AMQP_URL", ""),
             ("CMS_SITE_DIR", ""),
             ("CMS_GITHUB_KEY", ""),
             ("CMS_GITHUB_API_URL", ""),
@@ -135,6 +187,13 @@ mod tests {
             assert_eq!(config.preview_key, None);
             assert_eq!(config.cors_origins, ["http://localhost:4322"]);
             assert_eq!(config.public_origin, "http://localhost:8082");
+            assert_eq!(config.auth_url, "http://localhost:8083");
+            assert_eq!(
+                config.auth_jwks_url,
+                "http://localhost:8083/.well-known/jwks.json"
+            );
+            assert_eq!(config.auth_grpc_url, "http://localhost:9083");
+            assert!(config.amqp_url.is_none());
             assert_eq!(config.site_dir, "target/site");
             assert_eq!(config.github_key, None);
             assert_eq!(config.github_api_url, "https://api.github.com");
@@ -142,6 +201,23 @@ mod tests {
         assert_eq!(
             Config::new(|_| None).err(),
             Some("CMS_POSTGRES_DSN is not set")
+        );
+    }
+
+    #[test]
+    fn addresses_at_auth_and_of_the_broker() {
+        let read = |url| config(&[("CMS_AMQP_URL", url)]).ok().unwrap();
+        for (url, vhost) in [
+            ("amqp://mq:5672", "/"),
+            ("amqp://mq:5672/", "/"),
+            ("amqp://mq:5672/%2f", "/"),
+            ("amqp://mq:5672/demo", "demo"),
+        ] {
+            assert_eq!(read(url).amqp_url.unwrap().vhost, vhost, "{url}");
+        }
+        assert_eq!(
+            read("").at_auth("/sign-in", "/admin?a=1&b=é"),
+            "http://localhost:8083/sign-in?return_to=http%3A%2F%2Flocalhost%3A8082%2Fadmin%3Fa%3D1%26b%3D%C3%A9"
         );
     }
 
@@ -159,6 +235,7 @@ mod tests {
         const { assert!(Is::<String>::DEBUG) };
         const { assert!(!Is::<Config>::DEBUG) };
         const { assert!(!Is::<crate::push::Pusher>::DEBUG) };
+        const { assert!(!Is::<crate::auth::User>::DEBUG) };
     }
 
     #[test]
@@ -197,6 +274,19 @@ mod tests {
                 &["8082", ":8082", "localhost:8082", "0.0.0.0:99999"],
             ),
             ("CMS_PUBLIC_ORIGIN", &["*", "http://localhost:8082/admin"]),
+            (
+                "CMS_AUTH_URL",
+                &["localhost:8083", "http://localhost:8083/"],
+            ),
+            ("CMS_AUTH_JWKS_URL", &["/jwks.json", "file:///jwks.json"]),
+            (
+                "CMS_AUTH_GRPC_URL",
+                &["localhost:9083", "https://auth.example.org"],
+            ),
+            (
+                "CMS_AMQP_URL",
+                &["localhost:5672", "http://localhost:5672/", "amqps://mq/"],
+            ),
             ("CMS_GITHUB_KEY", &["a b", "a\n", "é"]),
             (
                 "CMS_GITHUB_API_URL",

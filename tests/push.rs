@@ -20,11 +20,13 @@ use axum::{
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
 use cms::{
-    auth::Owner,
-    config::Config,
+    auth::Publisher,
     store::{self, Seen},
 };
-use common::{Log, SEED, TestDb, session, user};
+use common::{
+    Log, SEED, TestDb,
+    auth::{FakeAuth, session},
+};
 use serde_json::{Value, json};
 use sqlx::{ConnectOptions, PgPool};
 use tokio::{
@@ -137,6 +139,7 @@ struct Site {
     db: TestDb,
     pool: PgPool,
     app: Router,
+    auth: FakeAuth,
     owner: HeaderMap,
     log: Log,
     _guard: tracing::subscriber::DefaultGuard,
@@ -147,19 +150,16 @@ async fn site(test: &str, api_url: &str, key: &str) -> Option<Site> {
     let db = TestDb::create(test).await?;
     let pool = db.pool().await;
     cms::migrate(&pool).await.unwrap();
-    store::import(&pool, SEED, &Owner::of_the_command_line())
+    store::import(&pool, SEED, &Publisher::of_the_command_line())
         .await
         .unwrap();
-    let config = Config::new(|name| match name {
-        "CMS_POSTGRES_DSN" => Some("postgres://cms@unused/cms".into()),
-        "CMS_GITHUB_KEY" => Some(key.into()),
-        "CMS_GITHUB_API_URL" => Some(api_url.into()),
-        _ => None,
-    });
+    let auth = FakeAuth::start().await;
+    let config = auth.config(&[("CMS_GITHUB_KEY", key), ("CMS_GITHUB_API_URL", api_url)]);
     let (log, _guard) = Log::start();
     Some(Site {
-        owner: session(&pool, "dida", "owner").await,
-        app: cms::router(pool.clone(), config.ok().unwrap()),
+        owner: session("dida", "owner"),
+        app: cms::router(pool.clone(), config),
+        auth,
         pool,
         db,
         log,
@@ -173,8 +173,8 @@ impl Site {
         let draft = drafts.into_iter().find(|d| d.document == "facts").unwrap();
         let mut body = serde_json::to_value(&draft.body).unwrap();
         body["facts.title"]["id"] = title.into();
-        let who = user(&self.pool, &format!("edi{}", draft.rev), "editor").await;
-        store::save_draft(&self.pool, "facts", draft.rev, &body.to_string(), &who)
+        let editor = self.auth.editor("edi", "facts").await;
+        store::save_draft(&self.pool, draft.rev, &body.to_string(), &editor)
             .await
             .unwrap();
     }
@@ -481,7 +481,7 @@ async fn the_command_pushes_the_latest_release() {
     assert!(!ok && log.contains("there is no release"), "{log}");
 
     let pool = db.pool().await;
-    store::import(&pool, SEED, &Owner::of_the_command_line())
+    store::import(&pool, SEED, &Publisher::of_the_command_line())
         .await
         .unwrap();
     github.fail(&[401]);

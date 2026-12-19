@@ -5,14 +5,21 @@
 
 mod common;
 
+use std::time::{Duration, Instant};
+
 use axum::{
     Router,
     body::{Body, to_bytes},
     http::{HeaderMap, Request, header},
 };
-use cms::{auth::Owner, content::TEXTS, store};
-use common::{SEED, TestDb, config, session};
+use cms::{auth::Publisher, content::TEXTS, store};
+use common::{
+    SEED, TestDb,
+    auth::{FakeAuth, ISSUER, claims, cookie, session, signed},
+};
+use form_urlencoded::byte_serialize;
 use sqlx::PgPool;
+use tonic::Code;
 use tower::ServiceExt;
 
 const ORIGIN: &str = "http://localhost:8082";
@@ -103,6 +110,7 @@ fn hero(rev: i32, title: &str) -> Vec<(String, String)> {
 struct Site {
     db: TestDb,
     pool: PgPool,
+    auth: FakeAuth,
     app: Router,
     owner: HeaderMap,
     editor: HeaderMap,
@@ -113,13 +121,15 @@ async fn site(test: &str) -> Option<Site> {
     let db = TestDb::create(test).await?;
     let pool = db.pool().await;
     cms::migrate(&pool).await.unwrap();
-    store::import(&pool, SEED, &Owner::of_the_command_line())
+    store::import(&pool, SEED, &Publisher::of_the_command_line())
         .await
         .unwrap();
+    let auth = FakeAuth::start().await;
     Some(Site {
-        owner: session(&pool, "dida", "owner").await,
-        editor: session(&pool, "edi", "editor").await,
-        app: cms::router(pool.clone(), config(None)),
+        owner: session("dida", "owner"),
+        editor: session("edi", "editor"),
+        app: cms::router(pool.clone(), auth.config(&[])),
+        auth,
         pool,
         db,
     })
@@ -162,7 +172,11 @@ async fn every_page_needs_a_session_and_has_the_safe_headers() {
     ] {
         let refused = get(&site.app, path, &nobody).await;
         assert_eq!(refused.status, 303, "{path}");
-        assert_eq!(refused.header(header::LOCATION), "/sign-in", "{path}");
+        let back = format!(
+            "{path}{}resumed=1",
+            if path.contains('?') { '&' } else { '?' }
+        );
+        assert_eq!(refused.header(header::LOCATION), resume(&back), "{path}");
         assert!(refused.body.is_empty(), "{path}");
 
         let mut who = site.editor.clone();
@@ -171,7 +185,7 @@ async fn every_page_needs_a_session_and_has_the_safe_headers() {
         assert_eq!(page.status, status, "{path}");
         check_page(&page, path);
     }
-    for (path, status) in [("/sign-in", 200), ("/admin/nope", 404)] {
+    for (path, status) in [("/admin?resumed=1", 401), ("/admin/nope", 404)] {
         let page = get(&site.app, path, &nobody).await;
         assert_eq!(page.status, status, "{path}");
         check_page(&page, path);
@@ -179,10 +193,16 @@ async fn every_page_needs_a_session_and_has_the_safe_headers() {
     site.db.drop().await;
 }
 
+/// The page of `auth` that refreshes the session and sends the browser back to `back`.
+fn resume(back: &str) -> String {
+    let back: String = byte_serialize(format!("{ORIGIN}{back}").as_bytes()).collect();
+    format!("{ISSUER}/v1/session/resume?return_to={back}")
+}
+
 fn check_page(page: &Answer, path: &str) {
     assert_eq!(page.header(header::CACHE_CONTROL), "no-store", "{path}");
     assert_eq!(page.header(header::X_CONTENT_TYPE_OPTIONS), "nosniff");
-    assert_eq!(page.header(header::REFERRER_POLICY), "same-origin");
+    assert_eq!(page.header(header::REFERRER_POLICY), "strict-origin");
     assert_eq!(
         page.header(header::ACCESS_CONTROL_ALLOW_ORIGIN),
         "",
@@ -190,6 +210,8 @@ fn check_page(page: &Answer, path: &str) {
     );
     let policy = page.header(header::CONTENT_SECURITY_POLICY);
     assert!(policy.contains("frame-ancestors 'none'") && !policy.contains("unsafe-inline"));
+    assert!(policy.contains(&format!("form-action 'self' {ISSUER};")));
+    assert!(policy.contains(&format!("connect-src 'self' {ISSUER};")));
     let (_, nonce) = policy.split_once("'nonce-").unwrap();
     let nonce = format!(r#"nonce="{}""#, nonce.split('\'').next().unwrap());
     for script in page.body.split("<script").skip(1) {
@@ -234,6 +256,16 @@ async fn a_text_is_saved_or_comes_back() {
     assert!(conflict.has("by edi"));
     assert!(over.has(r#"value="Typed""#) && over.has("Your session ended"));
     assert!(!over.has("by edi") && !over.has("alert("));
+    assert!(over.has(&resume("/admin")) && over.has(r#"target="_blank""#));
+    // The same for an account without the right.
+    let viewer = session("vi", "viewer");
+    let refused = post(app, HERO, &viewer, &hero(2, "Typed")).await;
+    assert_eq!(refused.status, 403);
+    assert!(refused.has(r#"value="Typed""#) && refused.has("may not change this document"));
+    let operator = session("op", "operator");
+    let refused = post(app, HERO, &operator, &hero(2, "Typed")).await;
+    assert_eq!(refused.status, 403);
+    assert!(refused.has(r#"value="Typed""#) && !refused.has("alert("));
     assert_eq!(site.hero_rev().await, 2);
 
     // A form that did not arrive whole changes nothing.
@@ -291,7 +323,7 @@ async fn lists_change_in_the_form_and_are_saved_later() {
 }
 
 #[tokio::test]
-async fn only_an_owner_publishes_and_restores_what_was_on_the_page() {
+async fn only_who_may_publishes_and_restores_what_was_on_the_page() {
     let Some(site) = site("admin_release").await else {
         return;
     };
@@ -300,7 +332,7 @@ async fn only_an_owner_publishes_and_restores_what_was_on_the_page() {
     assert_eq!(saved.status, 303);
 
     let for_editor = get(app, publish, &site.editor).await;
-    assert!(for_editor.has("Only an owner can publish.") && !for_editor.has("sha256"));
+    assert!(for_editor.has("Your account may not publish.") && !for_editor.has("sha256"));
     let review = get(app, publish, &site.owner).await;
     assert!(review.has("New title") && review.has("station, simulated"));
     let sha256 = review.hidden("sha256").to_owned();
@@ -313,7 +345,8 @@ async fn only_an_owner_publishes_and_restores_what_was_on_the_page() {
         403
     );
     let nobody = post(app, publish, &HeaderMap::new(), &form).await;
-    assert_eq!(nobody.header(header::LOCATION), "/sign-in");
+    assert_eq!(nobody.status, 401);
+    assert_eq!(nobody.hidden("sha256"), sha256);
     // Without the tick.
     assert_eq!(
         post(app, publish, &site.owner, &form[..2]).await.status,
@@ -356,12 +389,120 @@ async fn only_an_owner_publishes_and_restores_what_was_on_the_page() {
 }
 
 #[tokio::test]
-async fn the_text_comes_back_without_a_database() {
-    let pool = PgPool::connect_lazy("postgres://cms@127.0.0.1:1/cms").unwrap();
-    let app = cms::router(pool, config(None));
-    let who = HeaderMap::from_iter([(header::COOKIE, "cms_session=x".parse().unwrap())]);
+async fn publishing_asks_auth_at_that_moment() {
+    let Some(site) = site("admin_ask").await else {
+        return;
+    };
+    let (app, auth) = (&site.app, &site.auth);
+    let saved = post(app, HERO, &site.editor, &hero(1, "New title")).await;
+    assert_eq!(saved.status, 303);
+    let review = get(app, "/admin/publish", &site.owner).await;
+    let sha256 = review.hidden("sha256").to_owned();
+    let publish = fields(&[("latest", "1"), ("sha256", &sha256), ("confirmed", "on")]);
+    let restore = fields(&[("latest", "1")]);
+    let forms = [
+        ("/admin/publish", &publish),
+        ("/admin/releases/1/restore", &restore),
+    ];
+
+    for (error, status, text) in [
+        (
+            (Code::Unauthenticated, "session_ended"),
+            401,
+            "Your session ended",
+        ),
+        (
+            (Code::Internal, "what"),
+            503,
+            "The sign-in service does not answer",
+        ),
+    ] {
+        auth.state().error = Some(error);
+        for (path, form) in forms {
+            let refused = post(app, path, &site.owner, form).await;
+            assert_eq!(refused.status, status, "{path}");
+            assert!(refused.has(text), "{path}");
+            assert_eq!(refused.hidden("latest"), "1", "{path}");
+        }
+    }
+    auth.state().error = None;
+    auth.state().delay = Duration::from_secs(5);
+    let start = Instant::now();
+    let refused = post(app, "/admin/publish", &site.owner, &publish).await;
+    assert_eq!(refused.status, 503);
+    assert!(start.elapsed() < Duration::from_secs(4));
+    auth.state().delay = Duration::ZERO;
+
+    // The right was taken away, and the token does not know it yet.
+    auth.state().rights_gone = true;
+    for (path, form) in forms {
+        let refused = post(app, path, &site.owner, form).await;
+        assert_eq!(refused.status, 403, "{path}");
+        assert!(refused.has("Your account may not do this"));
+    }
+    assert_eq!(site.releases().await, 1);
+    site.db.drop().await;
+}
+
+#[tokio::test]
+async fn an_account_sees_only_what_it_may() {
+    let Some(site) = site("admin_rights").await else {
+        return;
+    };
+    let app = &site.app;
+    let sign_out = format!(r#"action="{ISSUER}/v1/session/sign-out""#);
+    let station = "/admin/documents/station.BHI";
+    let pages = ["/admin", HERO, station, "/admin/publish", "/admin/releases"];
+    let more = ["/admin/releases/1", "/admin/releases/1/restore"];
+
+    let operator = session("op", "operator");
+    for path in pages.into_iter().chain(more) {
+        let page = get(app, path, &operator).await;
+        assert_eq!(page.status, 403, "{path}");
+        assert!(page.has("Your account may not open this page"), "{path}");
+        assert!(page.has(&sign_out) && page.has("<b>op</b>"), "{path}");
+        assert!(!page.has("station, simulated"), "{path}");
+    }
+    // Reads everything, and has no button to change it.
+    let viewer = session("vi", "viewer");
+    for path in pages.into_iter().chain(more) {
+        assert_eq!(get(app, path, &viewer).await.status, 200, "{path}");
+    }
+    let page = get(app, HERO, &viewer).await;
+    assert!(page.has("may only read this document") && !page.has("Save draft"));
+    let page = get(app, HERO, &site.editor).await;
+    assert!(!page.has("may only read this document") && page.has("Save draft"));
+    let page = get(app, more[1], &viewer).await;
+    assert!(page.has("Your account may not restore a release.") && !page.has("name=\"latest\""));
+
+    // One module of the two.
+    let facts = claims("fa", &["station_facts.view"]);
+    let facts = cookie(&signed("test", &facts));
+    let list = get(app, "/admin", &facts).await;
+    assert!(list.has("/admin/documents/station.BHI") && !list.has(HERO));
+    assert!(!list.has(r#"href="/admin/releases""#));
+    assert_eq!(get(app, HERO, &facts).await.status, 403);
+    assert_eq!(get(app, station, &facts).await.status, 200);
+    site.db.drop().await;
+}
+
+#[tokio::test]
+async fn the_text_comes_back_when_postgres_or_auth_is_away() {
+    let pool = || PgPool::connect_lazy("postgres://cms@127.0.0.1:1/cms").unwrap();
+    let auth = FakeAuth::start().await;
+    let app = cms::router(pool(), auth.config(&[]));
+    let who = session("edi", "editor");
     let page = post(&app, HERO, &who, &hero(1, "Typed")).await;
     assert_eq!(page.status, 503);
     assert!(page.has(r#"value="Typed""#) && page.has("The database does not answer"));
     assert_eq!(get(&app, "/admin", &who).await.status, 503);
+
+    let away = [("CMS_AUTH_JWKS_URL", "http://127.0.0.1:1/keys")];
+    let app = cms::router(pool(), auth.config(&away));
+    let page = post(&app, HERO, &who, &hero(1, "Typed")).await;
+    assert_eq!(page.status, 503);
+    assert!(page.has(r#"value="Typed""#) && page.has("The sign-in service does not answer"));
+    let page = get(&app, "/admin", &who).await;
+    assert_eq!(page.status, 503);
+    assert!(page.has("The sign-in service does not answer"));
 }

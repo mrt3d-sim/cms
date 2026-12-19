@@ -1,194 +1,176 @@
-//! Accounts and sessions (CMS-07).
+//! Who is asking, and what they may do (CMS-07, ADR 0014).
 //!
-//! `User` comes only from a live session and `Owner` only from a `User` with that role. The functions in `store` take
-//! them as arguments, so a caller cannot forget the check.
+//! People sign in at `auth`, which gives their browser an access token. `User` comes only from a token that counts. The
+//! functions in `store` ask for an `Editor`, a `Publisher` or a `Restorer`, and those come only from a `User` with the
+//! right, so a caller cannot forget the check.
 
-mod hash;
+mod client;
+mod events;
 mod http;
-mod limit;
-mod page;
+mod keys;
 
-use std::hint::black_box;
+use std::{hint::black_box, sync::Arc};
 
 use axum::http::{HeaderMap, header::COOKIE};
-use sha2::{Digest, Sha256};
-use sqlx::PgPool;
 
-pub(crate) use http::{no_store, own_origin, sign_in, sign_out};
-pub(crate) use limit::Limiter;
-pub(crate) use page::sign_in_page;
+use crate::config::Config;
+use client::Client;
+use keys::Tokens;
 
-/// The name is in the contract.
-const SESSION: &str = "cms_session";
-const MIN_PASSPHRASE: usize = 15;
-const MAX_PASSPHRASE: usize = 256;
+pub use client::Reason;
+pub(crate) use http::{SignedIn, no_store, own_origin, sign_in};
+pub use keys::NoUser;
 
-/// 12 hours without a request, or 7 days in any case. A macro, because a query is put together from literals.
-/// `s` is `cms.sessions`.
-macro_rules! alive {
-    () => {
-        "(s.last_seen_at > now() - interval '12 hours' AND s.created_at > now() - interval '7 days')"
-    };
-}
-use alive;
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Role {
-    Owner,
-    Editor,
+/// Messages, client and server of the gRPC interface of `auth`; the server is for the tests.
+#[allow(clippy::all, clippy::pedantic)]
+pub mod proto {
+    tonic::include_proto!("mrt3d.auth.v1");
 }
 
-impl Role {
-    pub fn parse(text: &str) -> Option<Self> {
-        match text {
-            "owner" => Some(Self::Owner),
-            "editor" => Some(Self::Editor),
-            _ => None,
+/// The access token. The name is in the contract.
+const ACCESS: &str = "mrt3d_access";
+
+pub struct Auth {
+    tokens: Tokens,
+    client: Client,
+}
+
+impl Auth {
+    /// Listens for account events when there is a broker. Needs the Tokio runtime.
+    pub fn new(config: &Config) -> Arc<Self> {
+        let auth = Arc::new(Self {
+            tokens: Tokens::new(config),
+            client: Client::new(config),
+        });
+        if let Some(broker) = config.amqp_url.clone() {
+            tokio::spawn(events::listen(broker, auth.clone()));
         }
+        auth
     }
 
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Owner => "owner",
-            Self::Editor => "editor",
+    /// The person whose access token came with the request.
+    pub async fn user(&self, headers: &HeaderMap) -> Result<User, NoUser> {
+        let token = cookie(headers, ACCESS).ok_or(NoUser::SignedOut)?;
+        self.tokens.check(token).await
+    }
+
+    /// Asks `auth`, because a release goes to the public site and a token can be ten minutes old.
+    pub async fn publisher(&self, user: &User) -> Result<Publisher, Reason> {
+        self.check_now(user, "releases.publish").await?;
+        Ok(Publisher(user.login.clone()))
+    }
+
+    /// As `publisher`.
+    pub async fn restorer(&self, user: &User) -> Result<Restorer, Reason> {
+        self.check_now(user, "releases.restore").await?;
+        Ok(Restorer(user.login.clone()))
+    }
+
+    async fn check_now(&self, user: &User, permission: &str) -> Result<(), Reason> {
+        let question = proto::CheckPermissionRequest {
+            permission: permission.into(),
+        };
+        let ask = async |channel, request| {
+            let mut access = proto::access_service_client::AccessServiceClient::new(channel);
+            access.check_permission(request).await
+        };
+        let answer = self.client.call(user, question, ask).await?;
+        self.tokens.raise_floor(&user.id, answer.security_version);
+        if answer.allowed {
+            Ok(())
+        } else {
+            Err(Reason::PermissionDenied)
         }
     }
 }
 
-/// Somebody who is signed in.
-#[derive(Debug)]
+/// Somebody who is signed in. Not `Debug`: it holds the access token.
+#[derive(Clone)]
 pub struct User {
+    id: String,
     login: String,
-    role: Role,
+    /// As `<module>.<action>`.
+    permissions: Vec<String>,
+    /// Unix time.
+    issued_at: i64,
+    token: String,
 }
 
 impl User {
-    /// The user of the session cookie, which this extends.
-    pub async fn from_session(
-        pool: &PgPool,
-        headers: &HeaderMap,
-    ) -> Result<Option<Self>, sqlx::Error> {
-        let Some(token) = cookie(headers, SESSION) else {
-            return Ok(None);
-        };
-        let row: Option<(String, String)> = sqlx::query_as(concat!(
-            "UPDATE cms.sessions s SET last_seen_at = now() FROM cms.users u
-             WHERE token_hash = $1 AND u.id = s.user_id AND ",
-            alive!(),
-            " RETURNING u.login, u.role"
-        ))
-        .bind(sha256(token))
-        .fetch_optional(pool)
-        .await?;
-        Ok(row.and_then(|(login, role)| {
-            let role = Role::parse(&role)?;
-            Some(Self { login, role })
-        }))
-    }
-
     pub fn login(&self) -> &str {
         &self.login
     }
 
-    pub fn role(&self) -> Role {
-        self.role
+    /// As of the token, so up to ten minutes ago. Enough to show a page, not to publish.
+    pub fn can(&self, permission: &str) -> bool {
+        self.permissions.iter().any(|p| p == permission)
     }
 
-    /// What publishing and restoring need; `None` for an editor.
-    pub fn into_owner(self) -> Option<Owner> {
-        (self.role == Role::Owner).then_some(Owner(self))
+    /// May read the drafts of this document.
+    pub fn can_view(&self, document: &str) -> bool {
+        self.can(&format!("{}.view", module(document)))
     }
-}
 
-#[derive(Debug)]
-pub struct Owner(User);
-
-impl Owner {
-    /// Only for the command line: who can run the binary with its DSN owns the database anyway.
-    pub fn of_the_command_line() -> Self {
-        Self(User {
-            login: "command line".into(),
-            role: Role::Owner,
+    /// Also needs the right to read it: a refused save shows the text of somebody else.
+    pub fn editor(&self, document: &str) -> Option<Editor> {
+        let may = self.can_view(document) && self.can(&format!("{}.update", module(document)));
+        may.then(|| Editor {
+            login: self.login.clone(),
+            document: document.into(),
         })
     }
 
-    pub fn user(&self) -> &User {
+    pub(crate) fn issued_at(&self) -> i64 {
+        self.issued_at
+    }
+}
+
+/// The module of the permissions for a document.
+fn module(document: &str) -> &'static str {
+    if document.starts_with("station.") {
+        "station_facts"
+    } else {
+        "content"
+    }
+}
+
+/// May save drafts of one document.
+pub struct Editor {
+    login: String,
+    document: String,
+}
+
+impl Editor {
+    pub fn login(&self) -> &str {
+        &self.login
+    }
+
+    pub fn document(&self) -> &str {
+        &self.document
+    }
+}
+
+/// May publish: `auth` said so a moment ago.
+pub struct Publisher(String);
+
+impl Publisher {
+    /// Only for the command line: who can run the binary with its DSN owns the database anyway.
+    pub fn of_the_command_line() -> Self {
+        Self("command line".into())
+    }
+
+    pub fn login(&self) -> &str {
         &self.0
     }
 }
 
-/// Adds an account. The messages are for the command line.
-pub async fn create_user(
-    pool: &PgPool,
-    login: &str,
-    role: Role,
-    passphrase: String,
-) -> Result<(), String> {
-    let login = normal_login(login)
-        .ok_or("a login is 1 to 64 letters (a-z), digits, dots, hyphens or underscores")?;
-    let hash = new_hash(passphrase).await?;
-    let created = sqlx::query(
-        "INSERT INTO cms.users (login, role, hash) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
-    )
-    .bind(&login)
-    .bind(role.as_str())
-    .bind(hash)
-    .execute(pool)
-    .await
-    .map_err(|e| e.to_string())?;
-    match created.rows_affected() {
-        0 => Err(format!("login {login} exists already")),
-        _ => Ok(()),
-    }
-}
+/// May restore a release: `auth` said so a moment ago.
+pub struct Restorer(String);
 
-/// Replaces a lost passphrase and signs the user out everywhere.
-pub async fn reset_passphrase(
-    pool: &PgPool,
-    login: &str,
-    passphrase: String,
-) -> Result<(), String> {
-    let hash = new_hash(passphrase).await?;
-    let reset = async {
-        let mut tx = pool.begin().await?;
-        let id: Option<i32> =
-            sqlx::query_scalar("UPDATE cms.users SET hash = $2 WHERE login = $1 RETURNING id")
-                .bind(normal_login(login))
-                .bind(hash)
-                .fetch_optional(&mut *tx)
-                .await?;
-        sqlx::query("DELETE FROM cms.sessions WHERE user_id = $1")
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
-        tx.commit().await?;
-        Ok::<_, sqlx::Error>(id)
-    };
-    match reset.await.map_err(|e| e.to_string())? {
-        Some(_) => Ok(()),
-        None => Err("there is no such login".into()),
+impl Restorer {
+    pub fn login(&self) -> &str {
+        &self.0
     }
-}
-
-async fn new_hash(passphrase: String) -> Result<String, String> {
-    if !(MIN_PASSPHRASE..=MAX_PASSPHRASE).contains(&passphrase.chars().count())
-        || passphrase.contains(char::is_control)
-    {
-        return Err(format!(
-            "a passphrase is one line of {MIN_PASSPHRASE} to {MAX_PASSPHRASE} characters"
-        ));
-    }
-    hash::create(passphrase).await
-}
-
-/// As stored; `None` when no account can have this login.
-fn normal_login(text: &str) -> Option<String> {
-    let login = text.trim().to_ascii_lowercase();
-    let valid = (1..=64).contains(&login.len())
-        && login
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b));
-    valid.then_some(login)
 }
 
 fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
@@ -198,23 +180,8 @@ fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
         .filter_map(|value| value.to_str().ok())
         .flat_map(|value| value.split(';'))
         .filter_map(|pair| pair.trim().split_once('='))
-        .find(|(key, _)| *key == name)
+        .find(|(key, value)| *key == name && !value.is_empty())
         .map(|(_, value)| value)
-}
-
-/// 256 random bits as text.
-fn random_text() -> Result<String, getrandom::Error> {
-    let mut bytes = [0; 32];
-    getrandom::fill(&mut bytes)?;
-    Ok(hex(&bytes))
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-fn sha256(text: &str) -> Vec<u8> {
-    Sha256::digest(text).to_vec()
 }
 
 /// Takes the same time wherever the first difference is, so that a key cannot be guessed byte by byte.
@@ -236,20 +203,31 @@ mod tests {
     }
 
     #[test]
-    fn logins() {
-        assert_eq!(normal_login(" Dida.P ").as_deref(), Some("dida.p"));
-        for text in ["", " ", "a b", "a\0", "é", &"x".repeat(65)] {
-            assert_eq!(normal_login(text), None, "{text:?}");
-        }
+    fn cookies() {
+        let mut headers = HeaderMap::new();
+        assert_eq!(cookie(&headers, ACCESS), None);
+        headers.append(COOKIE, "xmrt3d_access=1; mrt3d_access=".parse().unwrap());
+        assert_eq!(cookie(&headers, ACCESS), None);
+        headers.append(COOKIE, "a=b; mrt3d_access=2;c".parse().unwrap());
+        assert_eq!(cookie(&headers, ACCESS), Some("2"));
     }
 
     #[test]
-    fn cookies() {
-        let mut headers = HeaderMap::new();
-        assert_eq!(cookie(&headers, SESSION), None);
-        headers.append(COOKIE, "xcms_session=1; a=b".parse().unwrap());
-        assert_eq!(cookie(&headers, SESSION), None);
-        headers.append(COOKIE, "a=b; cms_session=2;c".parse().unwrap());
-        assert_eq!(cookie(&headers, SESSION), Some("2"));
+    fn a_document_needs_the_rights_of_its_module() {
+        let user = |permissions: &[&str]| User {
+            id: "1".into(),
+            login: "a".into(),
+            permissions: permissions.iter().map(|p| (*p).to_owned()).collect(),
+            issued_at: 0,
+            token: String::new(),
+        };
+        let content = user(&["content.view", "content.update"]);
+        assert!(content.editor("hero").is_some());
+        assert!(content.editor("station.BHI").is_none() && !content.can_view("station.BHI"));
+        let facts = user(&["station_facts.view", "station_facts.update"]);
+        assert!(facts.editor("station.BHI").is_some() && facts.editor("hero").is_none());
+        for too_little in [&["content.view"][..], &["content.update"], &[]] {
+            assert!(user(too_little).editor("hero").is_none());
+        }
     }
 }

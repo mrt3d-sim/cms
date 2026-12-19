@@ -208,6 +208,10 @@ main:focus {
   display: flex;
   flex: none;
   align-items: center;
+  gap: var(--space-2);
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
 }
 
 .brand img {
@@ -904,22 +908,6 @@ label {
   .releases .row > :last-child {
     text-align: right;
   }
-}
-
-/* ---------- sign-in ---------- */
-.sign-in {
-  display: grid;
-  gap: var(--space-1);
-  margin: 0;
-}
-
-.sign-in .input {
-  min-height: var(--target-min);
-  margin-bottom: var(--space-3);
-}
-
-.sign-in .btn {
-  min-height: var(--target-min);
 }
 
 /* ---------- editor ---------- */

@@ -42,6 +42,11 @@ pub async fn request_id(request: Request, next: Next) -> Response {
     response
 }
 
+/// Of the request that this task answers.
+pub fn current_request_id() -> Option<String> {
+    REQUEST_ID.try_with(String::clone).ok()
+}
+
 fn is_request_id(value: &str) -> bool {
     (1..=64).contains(&value.len())
         && value
@@ -68,6 +73,10 @@ where
         mut writer: Writer<'_>,
         event: &Event<'_>,
     ) -> fmt::Result {
+        // An error line for each try to connect; `auth::events` says it once.
+        if event.metadata().target().starts_with("lapin") {
+            return Ok(());
+        }
         let mut line = Line(Map::new());
         event.record(&mut line);
         let Line(mut fields) = line;

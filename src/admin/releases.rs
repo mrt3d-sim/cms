@@ -8,7 +8,7 @@ use axum::{
         Path, Query, State,
         rejection::{FormRejection, PathRejection},
     },
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Redirect, Response},
 };
 use leptos::prelude::*;
@@ -16,15 +16,15 @@ use serde::Deserialize;
 use time::Date;
 
 use super::{
-    Page, SignedIn,
+    Page,
     changes::{Changes, changes_view, compare, problem_links},
     documents::{Site, from_release},
     failed, notice, page,
-    page::chip,
+    page::{chip, forbidden, no_access, send_again},
 };
 use crate::{
     App, answer, attempt,
-    auth::{Role, User},
+    auth::{NoUser, Reason, SignedIn, User},
     content::{Body, Localized, to_bundle},
     i18n::{moment, t, tr},
     icons::Icon,
@@ -44,7 +44,44 @@ fn name(id: i32) -> Localized {
     t("releases.name").with("n", id)
 }
 
+/// The user of a form, or the page that answers instead: with the fields, to send them again when that can help.
+async fn sender(
+    app: &App,
+    headers: &HeaderMap,
+    action: &str,
+    fields: &[(&'static str, String)],
+) -> Result<User, Response> {
+    match app.auth.user(headers).await {
+        Ok(user) => Ok(user),
+        Err(NoUser::SignedOut) => {
+            Err(send_again("session", None, action.into(), fields.into()).await)
+        }
+        Err(NoUser::Unavailable) => {
+            Err(send_again("auth", None, action.into(), fields.into()).await)
+        }
+    }
+}
+
+/// `auth` did not say yes.
+async fn refused(
+    reason: Reason,
+    user: &User,
+    action: &str,
+    fields: Vec<(&'static str, String)>,
+) -> Response {
+    match reason {
+        Reason::PermissionDenied => forbidden(user).await,
+        Reason::Unauthenticated | Reason::SessionEnded => {
+            send_again("session", None, action.into(), fields).await
+        }
+        _ => send_again("auth", Some(user), action.into(), fields).await,
+    }
+}
+
 pub async fn review(State(app): State<App>, SignedIn(user): SignedIn) -> Response {
+    if !user.can("releases.view") {
+        return no_access(&user).await;
+    }
     review_page(&app, &user, StatusCode::OK).await
 }
 
@@ -60,21 +97,21 @@ async fn review_page(app: &App, user: &User, status: StatusCode) -> Response {
         section: "/admin",
         user: Some(user),
     };
-    let role = user.role();
-    page(of, move || review_view(site, role, status, today())).await
+    let may_publish = user.can("releases.publish");
+    page(of, move || review_view(site, may_publish, status, today())).await
 }
 
-fn review_view(site: Site, role: Role, status: StatusCode, today: Date) -> AnyView {
+fn review_view(site: Site, may_publish: bool, status: StatusCode, today: Date) -> AnyView {
     let latest = site.latest.as_ref().map_or(0, |(release, _)| release.id);
     let next = latest + 1;
     let moved = (status == StatusCode::CONFLICT).then(|| notice("warn", t("publish.moved"), ()));
-    let action = match (to_bundle(&site.drafts, today), role) {
+    let action = match (to_bundle(&site.drafts, today), may_publish) {
         _ if site.changes.is_empty() => {
             notice("info", t("publish.same").with("n", latest), ()).into_any()
         }
         (Err(problems), _) => blocked(&problems).into_any(),
-        (Ok(_), Role::Editor) => notice("info", t("publish.editor"), ()).into_any(),
-        (Ok(bundle), Role::Owner) => {
+        (Ok(_), false) => notice("info", t("publish.not_allowed"), ()).into_any(),
+        (Ok(bundle), true) => {
             let seen = Seen::new(latest, &bundle);
             view! {
                 <form class="panel confirm" method="post" action="/admin/publish">
@@ -141,27 +178,38 @@ pub struct PublishForm {
 
 pub async fn publish(
     State(app): State<App>,
-    SignedIn(user): SignedIn,
+    headers: HeaderMap,
     form: Result<Form<PublishForm>, FormRejection>,
 ) -> Response {
-    let Some(owner) = user.into_owner() else {
-        return failed("forbidden").await;
-    };
     let Ok(Form(form)) = form else {
         return failed("bad_form").await;
+    };
+    let action = "/admin/publish";
+    let fields = vec![
+        ("latest", form.latest.to_string()),
+        ("sha256", form.sha256.clone()),
+        ("confirmed", "yes".into()),
+    ];
+    let user = match sender(&app, &headers, action, &fields).await {
+        Ok(user) => user,
+        Err(answer) => return answer,
+    };
+    let publisher = match app.auth.publisher(&user).await {
+        Ok(publisher) => publisher,
+        Err(reason) => return refused(reason, &user, action, fields).await,
     };
     let seen = Seen {
         latest: form.latest,
         sha256: form.sha256,
     };
-    match attempt(store::publish(&app.pool, Some(&seen), &owner)).await {
+    match attempt(store::publish(&app.pool, Some(&seen), &publisher)).await {
         Some(Ok(id)) => {
-            tracing::info!(release = id, login = owner.user().login(), "published");
+            tracing::info!(release = id, login = publisher.login(), "published");
             push::start(&app, id);
             Redirect::to(&format!("/admin/releases?published={id}")).into_response()
         }
         // `Invalid` too: the drafts were valid when the button was there.
-        Some(Err(_)) => review_page(&app, owner.user(), StatusCode::CONFLICT).await,
+        Some(Err(_)) => review_page(&app, &user, StatusCode::CONFLICT).await,
         None => failed("unavailable").await,
     }
 }
@@ -171,6 +219,9 @@ pub async fn list(
     SignedIn(user): SignedIn,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
+    if !user.can("releases.view") {
+        return no_access(&user).await;
+    }
     let Some(releases) = answer(store::list_releases(&app.pool)).await else {
         return failed("unavailable").await;
     };
@@ -287,6 +338,9 @@ pub async fn show(
     id: Result<Path<i32>, PathRejection>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
+    if !user.can("releases.view") {
+        return no_access(&user).await;
+    }
     let one = match OneRelease::load(&app, id).await {
         Ok(one) => one,
         Err(failure) => return failure,
@@ -314,19 +368,25 @@ pub async fn show(
         section: "/admin/releases",
         user: Some(&user),
     };
-    let role = user.role();
-    page(of, move || show_view(one, changes, with_drafts, role)).await
+    let may_restore = user.can("releases.restore");
+    page(of, move || {
+        show_view(one, changes, with_drafts, may_restore)
+    })
+    .await
 }
 
-fn show_view(one: OneRelease, changes: Option<Changes>, with_drafts: bool, role: Role) -> AnyView {
+fn show_view(
+    one: OneRelease,
+    changes: Option<Changes>,
+    with_drafts: bool,
+    may_restore: bool,
+) -> AnyView {
     let id = one.release.id;
     let path = release_path(id);
-    let restore = match role {
-        Role::Owner => {
-            view! { <a class="btn" href=format!("{path}/restore")>{tr("restore.open")}</a> }
-                .into_any()
-        }
-        Role::Editor => view! { <p class="muted">{tr("restore.editor")}</p> }.into_any(),
+    let restore = if may_restore {
+        view! { <a class="btn" href=format!("{path}/restore")>{tr("restore.open")}</a> }.into_any()
+    } else {
+        view! { <p class="muted">{tr("restore.not_allowed")}</p> }.into_any()
     };
     let (old, new) = match with_drafts {
         true => (name(id), t("publish.draft")),
@@ -371,6 +431,9 @@ pub async fn confirm_restore(
     SignedIn(user): SignedIn,
     id: Result<Path<i32>, PathRejection>,
 ) -> Response {
+    if !user.can("releases.view") {
+        return no_access(&user).await;
+    }
     restore_page(&app, &user, id, StatusCode::OK, None).await
 }
 
@@ -396,14 +459,14 @@ async fn restore_page(
         section: "/admin/releases",
         user: Some(user),
     };
-    let role = user.role();
-    page(of, move || restore_view(one, &drafts, role, refused)).await
+    let may_restore = user.can("releases.restore");
+    page(of, move || restore_view(one, &drafts, may_restore, refused)).await
 }
 
 fn restore_view(
     one: OneRelease,
     drafts: &Documents,
-    role: Role,
+    may_restore: bool,
     refused: Option<Error>,
 ) -> AnyView {
     let (id, next) = (one.release.id, one.latest + 1);
@@ -420,9 +483,9 @@ fn restore_view(
         false => t("restore.warning"),
     };
     let warning = warning.with("n", id).with("next", next);
-    let action = match role {
-        Role::Editor => notice("info", t("restore.editor"), ()).into_any(),
-        Role::Owner => {
+    let action = match may_restore {
+        false => notice("info", t("restore.not_allowed"), ()).into_any(),
+        true => {
             let form = view! {
                 <form class="confirm" method="post" action=format!("{}/restore", release_path(id))>
                     <input type="hidden" name="latest" value=one.latest />
@@ -452,33 +515,40 @@ pub struct RestoreForm {
 
 pub async fn restore(
     State(app): State<App>,
-    SignedIn(user): SignedIn,
+    headers: HeaderMap,
     id: Result<Path<i32>, PathRejection>,
     form: Result<Form<RestoreForm>, FormRejection>,
 ) -> Response {
-    let Some(owner) = user.into_owner() else {
-        return failed("forbidden").await;
-    };
     let (Ok(Path(number)), Ok(Form(form))) = (&id, form) else {
         return failed("bad_form").await;
+    };
+    let action = format!("{}/restore", release_path(*number));
+    let fields = vec![("latest", form.latest.to_string())];
+    let user = match sender(&app, &headers, &action, &fields).await {
+        Ok(user) => user,
+        Err(answer) => return answer,
+    };
+    let restorer = match app.auth.restorer(&user).await {
+        Ok(restorer) => restorer,
+        Err(reason) => return refused(reason, &user, &action, fields).await,
     };
     match attempt(store::restore(
         &app.pool,
         *number,
         Some(form.latest),
-        &owner,
+        &restorer,
     ))
     .await
     {
         Some(Ok(new)) => {
-            let login = owner.user().login();
+            let login = restorer.login();
             tracing::info!(release = new, restored = number, login, "restored");
             push::start(&app, new);
             Redirect::to(&format!("/admin/releases?restored={new}")).into_response()
         }
         Some(Err(refused)) => {
             let status = StatusCode::CONFLICT;
-            restore_page(&app, owner.user(), id, status, Some(refused)).await
+            restore_page(&app, &user, id, status, Some(refused)).await
         }
         None => failed("unavailable").await,
     }

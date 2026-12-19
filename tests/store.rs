@@ -7,11 +7,11 @@ mod common;
 use std::sync::Arc;
 
 use cms::{
-    auth::Owner,
+    auth::Publisher,
     content::{Body, DOCUMENTS, Texts},
     store::{self, Error},
 };
-use common::{SEED, TestDb, owner, user};
+use common::{SEED, TestDb, auth::FakeAuth};
 use sqlx::PgPool;
 
 /// Everything outside schema `cms`.
@@ -53,19 +53,31 @@ async fn migrations_continue_from_m1_and_leave_other_schemas_alone() {
     m1.dangerous_set_table_name("cms._sqlx_migrations");
     m1.run_to(1, &pool).await.unwrap();
 
+    // `auth user import-cms` reads the accounts from before `auth`.
+    m1.run_to(4, &pool).await.unwrap();
+    let account = "INSERT INTO cms.users (login, role, hash) VALUES ('dida', 'owner', 'x')";
+    sqlx::query(account).execute(&pool).await.unwrap();
+
     for _ in 0..2 {
         cms::migrate(&pool).await.unwrap();
         let applied: i64 = sqlx::query_scalar("SELECT count(*) FROM cms._sqlx_migrations")
             .fetch_one(&pool)
             .await
             .unwrap();
-        assert_eq!(applied, 4);
+        assert_eq!(applied, 5);
     }
-    store::import(&pool, SEED, &Owner::of_the_command_line())
+    store::import(&pool, SEED, &Publisher::of_the_command_line())
         .await
         .unwrap();
 
     assert_eq!(foreign_objects(&pool).await, before);
+    let left: (Option<String>, i64) = sqlx::query_as(
+        "SELECT to_regclass('cms.sessions')::text, (SELECT count(*) FROM cms.users)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(left, (None, 1));
     let rows: (i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM stations), (SELECT count(*) FROM drafts), (SELECT count(*) FROM releases)",
     )
@@ -82,7 +94,7 @@ async fn imported(test: &str) -> Option<(TestDb, PgPool)> {
     let pool = db.pool().await;
     cms::migrate(&pool).await.unwrap();
     assert_eq!(
-        store::import(&pool, SEED, &Owner::of_the_command_line())
+        store::import(&pool, SEED, &Publisher::of_the_command_line())
             .await
             .unwrap(),
         1
@@ -118,12 +130,12 @@ async fn a_save_needs_the_current_revision_and_is_kept() {
     assert_eq!(names, DOCUMENTS);
     assert!(drafts.iter().all(|draft| draft.rev == 0));
 
+    let auth = FakeAuth::start().await;
     let (a, b) = (
-        &user(&pool, "a", "editor").await,
-        &user(&pool, "b", "owner").await,
+        &auth.editor("a", "hero").await,
+        &auth.editor("b", "hero").await,
     );
-    let save =
-        async |rev, json: &str, user| store::save_draft(&pool, "hero", rev, json, user).await;
+    let save = async |rev, json: &str, editor| store::save_draft(&pool, rev, json, editor).await;
     // Incomplete on purpose, and with a character that jsonb would refuse.
     let first = r#"{"hero.title":{"id":"Judul\u0000"}}"#;
     let second = r#"{"hero.title":{"id":"Judul baru"}}"#;
@@ -157,13 +169,13 @@ async fn a_save_needs_the_current_revision_and_is_kept() {
 
     // Incomplete drafts are not published, and a failed publish leaves nothing.
     assert!(matches!(
-        store::publish(&pool, None, &owner(&pool, "c").await).await,
+        store::publish(&pool, None, &auth.publisher("c").await).await,
         Err(Error::Invalid(_))
     ));
     assert!(store::list_releases(&pool).await.unwrap().is_empty());
     // A draft is enough to refuse an import.
     assert!(matches!(
-        store::import(&pool, SEED, &Owner::of_the_command_line()).await,
+        store::import(&pool, SEED, &Publisher::of_the_command_line()).await,
         Err(Error::NotEmpty)
     ));
     db.drop().await;
@@ -175,15 +187,11 @@ async fn the_import_is_release_1_and_publishing_it_again_changes_nothing() {
         return;
     };
     assert!(matches!(
-        store::import(&pool, SEED, &Owner::of_the_command_line()).await,
+        store::import(&pool, SEED, &Publisher::of_the_command_line()).await,
         Err(Error::NotEmpty)
     ));
-    assert_eq!(
-        store::publish(&pool, None, &owner(&pool, "dida").await)
-            .await
-            .unwrap(),
-        2
-    );
+    let publisher = FakeAuth::start().await.publisher("dida").await;
+    assert_eq!(store::publish(&pool, None, &publisher).await.unwrap(), 2);
 
     let releases = store::list_releases(&pool).await.unwrap();
     assert_eq!((releases[0].id, releases[1].id), (2, 1));
@@ -201,11 +209,11 @@ async fn a_restore_is_a_new_release_and_resets_the_drafts() {
         return;
     };
     let before = store::load_drafts(&pool).await.unwrap();
-    let (a, b) = (owner(&pool, "a").await, owner(&pool, "b").await);
+    let auth = FakeAuth::start().await;
+    let (a, b) = (auth.publisher("a").await, auth.restorer("b").await);
     let (rev, json) = facts_with_title(&pool, "Judul lain").await;
-    store::save_draft(&pool, "facts", rev, &json, a.user())
-        .await
-        .unwrap();
+    let editor = auth.editor("a", "facts").await;
+    store::save_draft(&pool, rev, &json, &editor).await.unwrap();
     assert_eq!(store::publish(&pool, None, &a).await.unwrap(), 2);
 
     assert!(matches!(
@@ -260,12 +268,12 @@ async fn parallel_saves_publishes_and_restores_do_not_mix() {
         return;
     };
 
-    let who = [
-        owner(&pool, "p").await,
-        owner(&pool, "r").await,
-        owner(&pool, "s").await,
-    ];
-    let who = Arc::new(who);
+    let auth = FakeAuth::start().await;
+    let who = Arc::new((
+        auth.publisher("p").await,
+        auth.restorer("r").await,
+        auth.editor("s", "facts").await,
+    ));
 
     // All saves start from the same revision: one wins.
     let (rev, _) = facts_with_title(&pool, "").await;
@@ -274,7 +282,7 @@ async fn parallel_saves_publishes_and_restores_do_not_mix() {
         let (_, json) = facts_with_title(&pool, &format!("Judul {i}")).await;
         let (pool, who) = (pool.clone(), who.clone());
         saves.push(tokio::spawn(async move {
-            store::save_draft(&pool, "facts", rev, &json, who[2].user()).await
+            store::save_draft(&pool, rev, &json, &who.2).await
         }));
     }
     let mut won = 0;
@@ -295,14 +303,14 @@ async fn parallel_saves_publishes_and_restores_do_not_mix() {
         let (publisher, restorer, editor) = (pool.clone(), pool.clone(), pool.clone());
         let (p, r, s) = (who.clone(), who.clone(), who.clone());
         tasks.push(tokio::spawn(async move {
-            store::publish(&publisher, None, &p[0]).await.map(Some)
+            store::publish(&publisher, None, &p.0).await.map(Some)
         }));
         tasks.push(tokio::spawn(async move {
-            store::restore(&restorer, 1, None, &r[1]).await.map(Some)
+            store::restore(&restorer, 1, None, &r.1).await.map(Some)
         }));
         tasks.push(tokio::spawn(async move {
             let (rev, json) = facts_with_title(&editor, &format!("Judul {i}")).await;
-            match store::save_draft(&editor, "facts", rev, &json, s[2].user()).await {
+            match store::save_draft(&editor, rev, &json, &s.2).await {
                 Ok(_) | Err(Error::Conflict { .. }) => Ok(None),
                 Err(error) => Err(error),
             }

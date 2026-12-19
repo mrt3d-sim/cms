@@ -1,10 +1,8 @@
-//! Accounts, sessions and sign-in (CMS-07) over the real router and PostgreSQL.
-
-#![allow(clippy::disallowed_methods)] // The tests import as the command line does.
+//! Who counts as signed in (CMS-07): access tokens, the way to `auth` and back, and its account events.
 
 mod common;
 
-use std::{io::Write, process::Stdio, time::Duration};
+use std::{env, path::Path, time::Duration};
 
 use axum::{
     Router,
@@ -12,391 +10,355 @@ use axum::{
     http::{HeaderMap, Method, Request, header},
     response::Response,
 };
-use cms::{
-    auth::{Owner, Role, User, create_user, reset_passphrase},
-    store,
+use cms::auth::{Auth, NoUser, Reason};
+use common::{
+    Log, PREVIEW_KEY, SEED, TestDb,
+    auth::{FakeAuth, ISSUER, claims, cookie, session, signed},
+    required,
 };
-use common::{PREVIEW_KEY, SEED, TestDb, cms, config, owner, session, user};
-use sqlx::{ConnectOptions, PgPool};
-use tokio::time::{advance, pause, resume};
+use lapin::{
+    Connection, ConnectionProperties, ExchangeKind,
+    options::{BasicPublishOptions, ExchangeDeclareOptions},
+    types::FieldTable,
+};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use tokio::time::{sleep, timeout};
+use tonic::Code;
 use tower::ServiceExt;
 
-const PASSPHRASE: &str = "correct horse battery";
 const ORIGIN: &str = "http://localhost:8082";
 
-/// A router with the accounts `dida` (owner) and `edi` (editor).
-async fn accounts(test: &str) -> Option<(TestDb, PgPool, Router)> {
-    let db = TestDb::create(test).await?;
-    let pool = db.pool().await;
-    cms::migrate(&pool).await.unwrap();
-    for (login, role) in [("Dida", Role::Owner), ("edi", Role::Editor)] {
-        create_user(&pool, login, role, PASSPHRASE.into())
-            .await
-            .unwrap();
-    }
-    let app = cms::router(pool.clone(), config(Some(PREVIEW_KEY)));
-    Some((db, pool, app))
+/// Every request of these tests is answered before the database is asked.
+fn no_database() -> PgPool {
+    PgPool::connect_lazy("postgres://cms@127.0.0.1:1/cms").unwrap()
 }
 
-async fn send(
-    app: &Router,
-    method: Method,
-    path: &str,
-    headers: &HeaderMap,
-    body: &str,
-) -> Response {
-    let mut request = Request::builder()
-        .method(method)
-        .uri(path)
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .body(Body::from(body.to_owned()))
-        .unwrap();
+async fn send(app: &Router, method: Method, path: &str, headers: &HeaderMap) -> Response {
+    let request = Request::builder().method(method).uri(path);
+    let mut request = request.body(Body::empty()).unwrap();
     request.headers_mut().extend(headers.clone());
     app.clone().oneshot(request).await.unwrap()
 }
 
-/// `cookies` as a browser sends them back.
-fn from_page(cookies: &str) -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    headers.insert(header::ORIGIN, ORIGIN.parse().unwrap());
-    headers.insert(header::COOKIE, cookies.parse().unwrap());
-    headers
-}
-
-async fn sign_in(app: &Router, login: &str, passphrase: &str, cookies: &str) -> Response {
-    let body = format!("login={login}&passphrase={}", passphrase.replace(' ', "+"));
-    send(app, Method::POST, "/sign-in", &from_page(cookies), &body).await
-}
-
 fn location(response: &Response) -> &str {
-    assert_eq!(response.status(), 303);
     response.headers()[header::LOCATION].to_str().unwrap()
 }
 
-fn set_cookies(response: &Response) -> Vec<&str> {
-    let values = response.headers().get_all(header::SET_COOKIE).iter();
-    values.map(|value| value.to_str().unwrap()).collect()
-}
+/// Tokens that the contract says every service accepts or refuses.
+#[tokio::test]
+async fn the_tokens_of_the_contract() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../platform/contracts/auth/fixtures");
+    if !folder.exists() && !required("CMS_REQUIRE_PLATFORM") {
+        eprintln!("skipped: {} not found", folder.display());
+        return;
+    }
+    let read = |name| -> Value {
+        serde_json::from_slice(&std::fs::read(folder.join(name)).unwrap()).unwrap()
+    };
+    let fixtures = read("tokens.json");
+    assert_eq!(fixtures["issuer"], ISSUER);
+    let fake = FakeAuth::start().await;
+    fake.state().keys = read("jwks.json");
+    let auth = Auth::new(&fake.config(&[]));
 
-/// The session and the device cookie of a successful sign-in, as `name=value`.
-fn cookies(response: &Response) -> [String; 2] {
-    assert_eq!(location(response), "/admin");
-    let set = set_cookies(response);
-    assert_eq!(set.len(), 2);
-    [0, 1].map(|i| set[i].split(';').next().unwrap().to_owned())
-}
-
-async fn preview(app: &Router, cookies: &str) -> u16 {
-    let mut headers = from_page(cookies);
-    headers.remove(header::ORIGIN);
-    let response = send(app, Method::GET, "/api/v1/preview", &headers, "").await;
-    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
-    response.status().as_u16()
+    let tokens = fixtures["tokens"].as_object().unwrap();
+    assert!(tokens.len() >= 8);
+    for (name, token) in tokens {
+        let user = auth.user(&cookie(token["jwt"].as_str().unwrap())).await;
+        match token["accept"].as_bool().unwrap() {
+            true => assert!(user.is_ok(), "{name}"),
+            false => assert_eq!(user.err(), Some(NoUser::SignedOut), "{name}"),
+        }
+    }
+    let user = async |name: &str| {
+        let jwt = tokens[name]["jwt"].as_str().unwrap();
+        auth.user(&cookie(jwt)).await.unwrap()
+    };
+    let (good, other) = (user("good").await, user("no_permission").await);
+    assert_eq!(good.login(), "operator.one");
+    assert!(good.can("sim.control") && !good.can("content.view"));
+    assert!(other.can_view("hero") && other.editor("hero").is_none());
+    assert_eq!(fake.state().fetches, 1);
 }
 
 #[tokio::test]
-async fn signs_in_with_safe_cookies_and_out_again() {
-    let Some((db, pool, app)) = accounts("auth_flow").await else {
-        return;
-    };
-    store::import(&pool, SEED, &Owner::of_the_command_line())
-        .await
-        .unwrap();
+async fn made_up_key_ids_do_not_make_calls() {
+    let fake = FakeAuth::start().await;
+    let auth = Auth::new(&fake.config(&[]));
+    for kid in ["a", "b", "c"] {
+        let user = auth.user(&cookie(&signed(kid, &claims("a", &[])))).await;
+        assert_eq!(user.err(), Some(NoUser::SignedOut));
+    }
+    for broken in ["x", "x.y.z", "..", "e30.e30.e30"] {
+        let user = auth.user(&cookie(broken)).await;
+        assert_eq!(user.err(), Some(NoUser::SignedOut), "{broken}");
+    }
+    assert!(auth.user(&session("a", "viewer")).await.is_ok());
+    assert_eq!(fake.state().fetches, 1);
+}
 
-    let response = sign_in(&app, "DIDA", PASSPHRASE, "").await;
-    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
-    let attributes = "; Path=/; HttpOnly; Secure; SameSite=Strict";
-    let set = set_cookies(&response);
-    assert!(set[0].starts_with("cms_session=") && set[0].ends_with(attributes));
-    assert!(set[1].ends_with(&format!("{attributes}; Max-Age=31536000")));
-    let [first, device] = cookies(&response);
-    let token = first.strip_prefix("cms_session=").unwrap();
-    assert_eq!(token.len(), 64);
-    let stored: String = sqlx::query_scalar(
-        "SELECT s::text || u::text FROM cms.sessions s, cms.users u WHERE u.id = s.user_id",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert!(!stored.contains(token) && !stored.contains(PASSPHRASE));
-
-    assert_eq!(preview(&app, &first).await, 200);
-    assert_eq!(preview(&app, &format!("a=b; {first}; {device}")).await, 200);
-
-    // A new session at every sign-in; the old one of this browser ends.
-    let [second, _] = cookies(&sign_in(&app, "dida", PASSPHRASE, &first).await);
-    assert_ne!(first, second);
-    assert_eq!(preview(&app, &first).await, 401);
-    assert_eq!(preview(&app, &second).await, 200);
-
-    let response = send(&app, Method::POST, "/sign-out", &from_page(&second), "").await;
-    assert_eq!(location(&response), "/sign-in");
+#[tokio::test]
+async fn without_keys_nobody_is_signed_out() {
+    let fake = FakeAuth::start().await;
+    fake.state().down = true;
+    let auth = Auth::new(&fake.config(&[]));
+    // Together, as the requests of one page.
+    let who = session("a", "viewer");
+    let (a, b) = tokio::join!(auth.user(&who), auth.user(&who));
+    assert_eq!(a.err(), Some(NoUser::Unavailable));
+    assert_eq!(b.err(), Some(NoUser::Unavailable));
+    assert_eq!(fake.state().fetches, 1);
     assert_eq!(
-        set_cookies(&response),
-        [format!("cms_session={attributes}; Max-Age=0")]
+        auth.user(&HeaderMap::new()).await.err(),
+        Some(NoUser::SignedOut)
     );
-    assert_eq!(preview(&app, &second).await, 401);
-    // Again, without a session: nothing to do.
-    let response = send(&app, Method::POST, "/sign-out", &from_page(&second), "").await;
-    assert_eq!(location(&response), "/sign-in");
-    db.drop().await;
 }
 
 #[tokio::test]
-async fn only_a_live_session_counts() {
-    let Some((db, pool, app)) = accounts("auth_sessions").await else {
-        return;
-    };
-    store::import(&pool, SEED, &Owner::of_the_command_line())
-        .await
-        .unwrap();
-    let [live, device] = cookies(&sign_in(&app, "edi", PASSPHRASE, "").await);
+async fn a_browser_without_a_token_goes_to_auth_once() {
+    let fake = FakeAuth::start().await;
+    let app = cms::router(no_database(), fake.config(&[]));
+    let nobody = HeaderMap::new();
 
-    let mut tampered = live.clone();
-    let last = if tampered.pop() == Some('0') {
-        '1'
-    } else {
-        '0'
-    };
-    tampered.push(last);
-    for cookies in [
-        "",
-        "cms_session",
-        "cms_session=",
-        "cms_session=x",
-        &tampered,
-        &device,
-    ] {
-        assert_eq!(preview(&app, cookies).await, 401, "{cookies}");
+    let old = send(&app, Method::GET, "/sign-in", &nobody).await;
+    assert_eq!(old.status(), 303);
+    let admin = "http%3A%2F%2Flocalhost%3A8082%2Fadmin";
+    let sign_in = format!("{ISSUER}/sign-in?return_to={admin}");
+    assert_eq!(location(&old), sign_in);
+    for path in ["/sign-in", "/sign-out"] {
+        let headers = HeaderMap::from_iter([(header::ORIGIN, ORIGIN.parse().unwrap())]);
+        let posted = send(&app, Method::POST, path, &headers).await;
+        assert!([404, 405].contains(&posted.status().as_u16()), "{path}");
     }
 
-    let age = async |column: &str, interval: &str| {
-        let sql = format!("UPDATE cms.sessions SET {column} = now() - interval '{interval}'");
-        sqlx::query(sqlx::AssertSqlSafe(sql))
-            .execute(&pool)
-            .await
-            .unwrap();
-        preview(&app, &live).await
-    };
-    // Every request extends the idle time, but not the lifetime.
-    assert_eq!(age("last_seen_at", "11 hours 59 minutes").await, 200);
-    let idle: bool = sqlx::query_scalar(
-        "SELECT bool_or(last_seen_at < now() - interval '1 hour') FROM cms.sessions",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert!(!idle);
-    assert_eq!(age("last_seen_at", "12 hours").await, 401);
-    assert_eq!(age("last_seen_at", "0 hours").await, 200);
-    assert_eq!(age("created_at", "6 days 23 hours").await, 200);
-    assert_eq!(age("created_at", "7 days").await, 401);
-
-    // The next sign-in, also of somebody else, removes the expired row.
-    cookies(&sign_in(&app, "dida", PASSPHRASE, "").await);
-    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM cms.sessions")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(rows, 1);
-    db.drop().await;
-}
-
-#[tokio::test]
-async fn unknown_login_and_wrong_passphrase_get_the_same_answer() {
-    let Some((db, _, app)) = accounts("auth_wrong").await else {
-        return;
-    };
-    let mut answers = Vec::new();
-    for (login, passphrase) in [
-        ("dida", "wrong horse battery"),
-        ("nobody", PASSPHRASE),
-        ("not+a+login", PASSPHRASE),
-        ("", ""),
-    ] {
-        let mut response = sign_in(&app, login, passphrase, "").await;
-        assert_eq!(location(&response), "/sign-in?problem=credentials");
-        response.headers_mut().remove("x-request-id").unwrap();
-        answers.push(response.headers().clone());
+    let mut over = claims("a", &["releases.view"]);
+    over["exp"] = json!(1);
+    for who in [nobody, cookie(&signed("test", &over))] {
+        let first = send(&app, Method::GET, "/admin/releases?published=2", &who).await;
+        assert_eq!(first.status(), 303);
+        assert_eq!(
+            location(&first),
+            format!(
+                "{ISSUER}/v1/session/resume?return_to={admin}%2Freleases%3Fpublished%3D2%26resumed%3D1"
+            )
+        );
+        // Back, and still nothing: no second round.
+        let path = "/admin/releases?published=2&resumed=1";
+        assert_eq!(send(&app, Method::GET, path, &who).await.status(), 401);
     }
-    assert!(answers.iter().all(|headers| *headers == answers[0]));
-    db.drop().await;
+    // Back with a token: the mark goes, so a later visit to this address may go to `auth` again.
+    let who = session("a", "viewer");
+    for (path, clean) in [
+        (
+            "/admin/releases?published=2&resumed=1",
+            "/admin/releases?published=2",
+        ),
+        ("/admin?resumed=1", "/admin"),
+    ] {
+        let back = send(&app, Method::GET, path, &who).await;
+        assert_eq!((back.status().as_u16(), location(&back)), (303, clean));
+    }
 }
 
 #[tokio::test]
 async fn a_post_needs_the_origin_of_the_service() {
-    let Some((db, pool, app)) = accounts("auth_origin").await else {
-        return;
-    };
-    let headers = session(&pool, "eva", "editor").await;
+    let fake = FakeAuth::start().await;
+    let app = cms::router(no_database(), fake.config(&[]));
     for origin in [
         None,
         Some("null"),
-        Some("http://localhost:4322"),
+        Some("http://localhost:8083"),
         Some("http://localhost:8082.example.org"),
-        Some("https://localhost:8082"),
+        Some(ORIGIN),
     ] {
-        let mut headers = headers.clone();
+        let mut headers = session("dida", "owner");
         if let Some(origin) = origin {
             headers.insert(header::ORIGIN, origin.parse().unwrap());
         }
-        // Also where there is no route yet.
-        for path in ["/sign-in", "/sign-out", "/healthz", "/api/admin/publish"] {
-            for method in [Method::POST, Method::PUT, Method::DELETE, Method::OPTIONS] {
-                let response = send(&app, method, path, &headers, "").await;
-                assert_eq!(response.status(), 403, "{path} {origin:?}");
-                assert!(response.headers().contains_key("x-request-id"));
-            }
+        for path in ["/admin/publish", "/admin/documents/hero", "/nope"] {
+            let status = send(&app, Method::POST, path, &headers).await.status();
+            assert_eq!(status != 403, origin == Some(ORIGIN), "{origin:?} {path}");
         }
     }
-    // The session is still there.
-    assert!(User::from_session(&pool, &headers).await.unwrap().is_some());
-    let mut headers = headers.clone();
-    headers.insert(header::ORIGIN, ORIGIN.parse().unwrap());
-    let response = send(&app, Method::POST, "/api/admin/publish", &headers, "").await;
-    assert_eq!(response.status(), 404);
-    db.drop().await;
 }
 
 #[tokio::test]
-async fn the_limit_stops_a_burst_and_lets_go_again() {
-    let Some((db, _, app)) = accounts("auth_limit").await else {
+async fn the_preview_needs_a_right_or_the_key() {
+    let Some(db) = TestDb::create("auth_preview").await else {
         return;
     };
-    let [_, device] = cookies(&sign_in(&app, "dida", PASSPHRASE, "").await);
-
-    for login in ["dida", "nobody"] {
-        let mut burst = tokio::task::JoinSet::new();
-        for _ in 0..12 {
-            let app = app.clone();
-            burst.spawn(async move {
-                let response = sign_in(&app, login, "wrong horse battery", "").await;
-                location(&response).to_owned()
-            });
-        }
-        let answers = burst.join_all().await;
-        let count = |problem| answers.iter().filter(|a| a.ends_with(problem)).count();
-        assert_eq!((count("=credentials"), count("=limit")), (5, 7), "{login}");
+    let pool = db.pool().await;
+    cms::migrate(&pool).await.unwrap();
+    #[allow(clippy::disallowed_methods)] // As the command line does.
+    let importer = cms::auth::Publisher::of_the_command_line();
+    cms::store::import(&pool, SEED, &importer).await.unwrap();
+    let fake = FakeAuth::start().await;
+    let app = cms::router(pool, fake.config(&[("CMS_PREVIEW_KEY", PREVIEW_KEY)]));
+    let key = format!("Bearer {PREVIEW_KEY}");
+    let key = HeaderMap::from_iter([(header::AUTHORIZATION, key.parse().unwrap())]);
+    for (who, status) in [
+        (session("a", "viewer"), 200),
+        (key, 200),
+        (session("a", "operator"), 401),
+        (HeaderMap::new(), 401),
+    ] {
+        let answer = send(&app, Method::GET, "/api/v1/preview", &who).await;
+        assert_eq!(answer.status(), status);
+        assert_eq!(answer.headers()[header::CACHE_CONTROL], "no-store");
     }
-
-    // Even the right passphrase has to wait, except in a browser that signed in before.
-    let response = sign_in(&app, "dida", PASSPHRASE, "").await;
-    assert_eq!(location(&response), "/sign-in?problem=limit");
-    let response = sign_in(&app, "dida", PASSPHRASE, "cms_device=0").await;
-    assert_eq!(location(&response), "/sign-in?problem=limit");
-    cookies(&sign_in(&app, "dida", PASSPHRASE, &device).await);
-
-    pause();
-    advance(Duration::from_secs(60)).await;
-    resume();
-    cookies(&sign_in(&app, "dida", PASSPHRASE, "").await);
     db.drop().await;
 }
 
 #[tokio::test]
-async fn only_an_owner_can_become_an_owner_value() {
-    let Some((db, pool, _)) = accounts("auth_roles").await else {
-        return;
-    };
-    // `publish` and `restore` take `&Owner`, and this is the only way from a session to one.
-    let editor = user(&pool, "eva", "editor").await;
-    assert_eq!((editor.login(), editor.role()), ("eva", Role::Editor));
-    assert!(editor.into_owner().is_none());
+async fn auth_is_asked_with_the_token_of_the_person() {
+    let fake = FakeAuth::start().await;
+    let auth = Auth::new(&fake.config(&[]));
+    let who = session("dida", "owner");
+    let user = auth.user(&who).await.unwrap();
+    assert_eq!(auth.publisher(&user).await.ok().unwrap().login(), "dida");
+    assert_eq!(auth.restorer(&user).await.ok().unwrap().login(), "dida");
+    {
+        let state = fake.state();
+        let asked: Vec<_> = state.questions.iter().map(|(_, p)| p.as_str()).collect();
+        assert_eq!(asked, ["releases.publish", "releases.restore"]);
+        let sent = state.questions[0].0.get("authorization").unwrap();
+        let jwt = who[header::COOKIE]
+            .to_str()
+            .unwrap()
+            .split_once('=')
+            .unwrap()
+            .1;
+        assert_eq!(sent.to_str().unwrap(), format!("Bearer {jwt}"));
+    }
+    let editor = auth.user(&session("edi", "editor")).await.unwrap();
+    let refused = auth.publisher(&editor).await.err();
+    assert_eq!(refused, Some(Reason::PermissionDenied));
 
-    let headers = session(&pool, "olga", "owner").await;
-    sqlx::query("UPDATE cms.users SET role = 'editor' WHERE login = 'olga'")
-        .execute(&pool)
-        .await
-        .unwrap();
-    let demoted = User::from_session(&pool, &headers).await.unwrap().unwrap();
-    assert!(demoted.into_owner().is_none());
-    assert_eq!(owner(&pool, "otto").await.user().login(), "otto");
-    db.drop().await;
-}
-
-#[tokio::test]
-async fn accounts_are_unique_and_a_reset_ends_the_sessions() {
-    let Some((db, pool, app)) = accounts("auth_accounts").await else {
-        return;
-    };
-    let create = async |login: &str, passphrase: &str| {
-        create_user(&pool, login, Role::Editor, passphrase.into()).await
-    };
-    assert!(
-        create("DIDA", PASSPHRASE)
-            .await
-            .unwrap_err()
-            .contains("exists")
+    fake.state().error = Some((Code::Unauthenticated, "session_ended"));
+    assert_eq!(
+        auth.publisher(&user).await.err(),
+        Some(Reason::SessionEnded)
     );
-    for (login, passphrase) in [
-        ("a b", PASSPHRASE),
-        ("new", "fourteen chars"),
-        ("new", "two lines of\na passphrase"),
-        ("new", &"x".repeat(257)),
-    ] {
-        assert!(create(login, passphrase).await.is_err(), "{login}");
-    }
+    fake.state().error = None;
+    // Nobody listens.
+    let away = Auth::new(&fake.config(&[("CMS_AUTH_GRPC_URL", "http://127.0.0.1:1")]));
+    assert_eq!(away.publisher(&user).await.err(), Some(Reason::Unavailable));
 
-    let [live, _] = cookies(&sign_in(&app, "dida", PASSPHRASE, "").await);
-    let [other, _] = cookies(&sign_in(&app, "edi", PASSPHRASE, "").await);
-    let new = "another horse battery";
-    assert!(reset_passphrase(&pool, "nobody", new.into()).await.is_err());
-    reset_passphrase(&pool, "Dida", new.into()).await.unwrap();
-    // 401 without a session; 409 because there is nothing to preview.
-    assert_eq!(preview(&app, &live).await, 401);
-    assert_eq!(preview(&app, &other).await, 409);
-    let response = sign_in(&app, "dida", PASSPHRASE, "").await;
-    assert_eq!(location(&response), "/sign-in?problem=credentials");
-    cookies(&sign_in(&app, "dida", new, "").await);
-    db.drop().await;
+    // The answer says that the account changed after this token: from now on it does not count.
+    fake.state().security_version = 2;
+    assert!(auth.publisher(&user).await.is_ok());
+    assert_eq!(auth.user(&who).await.err(), Some(NoUser::SignedOut));
+    let mut newer = claims("dida", &[]);
+    newer["ver"] = json!(2);
+    assert!(auth.user(&cookie(&signed("test", &newer))).await.is_ok());
+    assert!(auth.user(&session("edi", "editor")).await.is_ok());
 }
 
 #[tokio::test]
-async fn the_command_line_reads_the_passphrase_from_stdin() {
-    let Some((db, pool, app)) = accounts("auth_cli").await else {
+async fn the_request_id_goes_to_auth_and_no_token_to_the_log() {
+    let fake = FakeAuth::start().await;
+    let app = cms::router(no_database(), fake.config(&[]));
+    let (log, _guard) = Log::start();
+    // `Log::take` fails when a line has the text "hunter2", here the login and so a part of the token.
+    let mut headers = session("hunter2", "owner");
+    let jwt = headers[header::COOKIE].to_str().unwrap().to_owned();
+    headers.insert(header::ORIGIN, ORIGIN.parse().unwrap());
+    headers.insert("x-request-id", "web-42".parse().unwrap());
+    let form = "application/x-www-form-urlencoded";
+    headers.insert(header::CONTENT_TYPE, form.parse().unwrap());
+    fake.state().error = Some((Code::Internal, "broken"));
+    let mut request = Request::post("/admin/publish")
+        .body(Body::from("latest=1&sha256=a&confirmed=on"))
+        .unwrap();
+    request.headers_mut().extend(headers);
+    let answer = app.oneshot(request).await.unwrap();
+    assert_eq!(answer.status(), 503);
+    let asked = &fake.state().questions[0].0;
+    assert_eq!(asked.get("x-request-id").unwrap(), "web-42");
+    let lines = log.take();
+    let errors: Vec<_> = lines.iter().filter(|l| l["level"] == "ERROR").collect();
+    assert_eq!(errors.len(), 1, "{lines:?}");
+    assert_eq!(errors[0]["request_id"], "web-42");
+    for part in jwt.split(['=', '.']).skip(1) {
+        assert!(!json!(lines).to_string().contains(part));
+    }
+}
+
+#[tokio::test]
+async fn an_account_event_ends_older_tokens() {
+    let Ok(url) = env::var("CMS_TEST_AMQP_URL") else {
+        assert!(!required("CMS_REQUIRE_INFRA"), "CMS_TEST_AMQP_URL unset");
+        eprintln!("skipped: CMS_TEST_AMQP_URL is not set");
         return;
     };
-    let dsn = db.options.to_url_lossy().to_string();
-    let run = |arguments: &str, stdin: &str| {
-        let mut process = cms(&dsn)
-            .args(arguments.split(' '))
-            .stdin(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        // Fails when the program ends without reading, as it does for wrong arguments.
-        let _ = process.stdin.take().unwrap().write_all(stdin.as_bytes());
-        let output = process.wait_with_output().unwrap();
-        let printed = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
-        assert!(!printed.contains("horse"), "{printed}");
-        (output.status.success(), printed)
+    let fake = FakeAuth::start().await;
+    let config = fake.config(&[("CMS_AMQP_URL", &url)]);
+    let broker = config.amqp_url.clone().unwrap();
+    let auth = Auth::new(&config);
+    let (who, other) = (session("event-a", "viewer"), session("event-b", "viewer"));
+    assert!(auth.user(&who).await.is_ok());
+
+    let properties = ConnectionProperties::default();
+    let connection = Connection::connect_uri(broker, properties).await.unwrap();
+    let channel = connection.create_channel().await.unwrap();
+    let durable = ExchangeDeclareOptions {
+        durable: true,
+        ..Default::default()
     };
-
-    let create = "user create --login Nina --role editor";
-    let (ok, log) = run(create, "new horse battery\n");
-    assert!(ok, "{log}");
-    cookies(&sign_in(&app, "nina", "new horse battery", "").await);
-    let (ok, log) = run(create, "other horse battery\n");
-    assert!(!ok && log.contains("exists"), "{log}");
-    let (ok, log) = run("user create --login short --role editor", "horse\n");
-    assert!(!ok && log.contains("15 to 256"), "{log}");
-    for wrong in [
-        "user create --login x --role admin",
-        "user create --login x",
-        "user passphrase",
-        "user",
-    ] {
-        let (ok, log) = run(wrong, "new horse battery\n");
-        assert!(!ok && log.contains("usage"), "{wrong}: {log}");
-    }
-
-    let (ok, log) = run("user passphrase --login nina", "third horse battery\r\n");
-    assert!(ok, "{log}");
-    cookies(&sign_in(&app, "nina", "third horse battery", "").await);
-    let role: String = sqlx::query_scalar("SELECT role FROM cms.users WHERE login = 'nina'")
-        .fetch_one(&pool)
+    let (exchange, none) = ("mrt3d.auth", FieldTable::default());
+    channel
+        .exchange_declare(exchange.into(), ExchangeKind::Topic, durable, none)
         .await
         .unwrap();
-    assert_eq!(role, "editor");
-    db.drop().await;
+    let event = json!({
+        "event_id": "019bd3a2-0c11-7b5e-8a40-3e9d6f2c7a19",
+        "type": "user.roles_changed",
+        "occurred_at": "2026-12-19T09:00:00Z",
+        "user_id": "event-a",
+        "security_version": 2,
+        "request_id": "5f0c1c5e9a7d4b61",
+    });
+    let event = event.to_string();
+    // Sent until it has an effect, because the service may not listen yet. One that cannot be read is no problem.
+    let sent = async {
+        while auth.user(&who).await.is_ok() {
+            for body in ["nothing", &event] {
+                let options = BasicPublishOptions::default();
+                let properties = Default::default();
+                channel
+                    .basic_publish(
+                        exchange.into(),
+                        "user.roles_changed".into(),
+                        options,
+                        body.as_bytes(),
+                        properties,
+                    )
+                    .await
+                    .unwrap();
+            }
+            sleep(Duration::from_millis(50)).await;
+        }
+    };
+    timeout(Duration::from_secs(20), sent).await.unwrap();
+    assert_eq!(auth.user(&who).await.err(), Some(NoUser::SignedOut));
+    assert!(auth.user(&other).await.is_ok());
+}
+
+#[tokio::test]
+async fn a_broker_that_is_away_is_one_warning() {
+    let (log, _guard) = Log::start();
+    let fake = FakeAuth::start().await;
+    let url = "amqp://cms:hunter2@127.0.0.1:1/";
+    let auth = Auth::new(&fake.config(&[("CMS_AMQP_URL", url)]));
+    // More than one try.
+    sleep(Duration::from_secs(6)).await;
+    assert!(auth.user(&session("a", "viewer")).await.is_ok());
+    let lines = log.take();
+    let warnings: Vec<_> = lines.iter().filter(|l| l["level"] == "WARN").collect();
+    assert_eq!(warnings.len(), 1, "{lines:?}");
+    assert!(
+        lines.iter().all(|line| line["level"] != "ERROR"),
+        "{lines:?}"
+    );
 }

@@ -16,14 +16,22 @@ default = ["ssr"]
 # The server. Without it and with `hydrate`, the library is the code for the browser.
 ssr = [
     "dep:any_spawner",
-    "dep:argon2",
     "dep:axum",
     "dep:base64",
-    "dep:getrandom",
+    "dep:form_urlencoded",
+    "dep:jsonwebtoken",
+    "dep:lapin",
     "dep:leptos_axum",
+    "dep:prost",
+    "dep:prost-types",
+    "dep:protox",
     "dep:sha2",
     "dep:sqlx",
     "dep:tokio",
+    "dep:tokio-stream",
+    "dep:tonic",
+    "dep:tonic-prost",
+    "dep:tonic-prost-build",
     "dep:tracing",
     "dep:tracing-subscriber",
     "dep:ureq",
@@ -33,38 +41,47 @@ hydrate = ["leptos/hydrate"]
 
 [dependencies]
 any_spawner = { version = "=0.3.0", features = ["tokio"], optional = true }
-argon2 = { version = "=0.6.0", optional = true }
 axum = { version = "=0.8.9", default-features = false, features = ["form", "http1", "json", "query", "tokio"], optional = true }
 base64 = { version = "=0.23.1", optional = true }
-getrandom = { version = "=0.4.4", optional = true }
+form_urlencoded = { version = "=1.2.3", optional = true }
+# The versions of these, and of the gRPC crates below, are those of the repo `auth`.
+jsonwebtoken = { version = "=12.0.0", default-features = false, features = ["rust_crypto"], optional = true }
+lapin = { version = "=4.13.0", default-features = false, features = ["tokio"], optional = true }
 leptos = { version = "=0.8.23", default-features = false, features = ["islands"] }
 leptos_axum = { version = "=0.8.10", optional = true }
+prost = { version = "=0.14.6", optional = true }
+prost-types = { version = "=0.14.6", optional = true }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 sha2 = { version = "=0.11.3", optional = true }
 sqlx = { version = "=0.9.1", default-features = false, features = ["macros", "migrate", "postgres", "runtime-tokio", "time"], optional = true }
 time = { version = "=0.3.55", default-features = false, features = ["formatting", "parsing", "std"] }
 tokio = { version = "=1.54.2", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"], optional = true }
+tokio-stream = { version = "=0.1.19", default-features = false, optional = true }
+tonic = { version = "=0.14.11", default-features = false, features = ["channel", "codegen"], optional = true }
+tonic-prost = { version = "=0.14.11", optional = true }
 tracing = { version = "=0.1.45", optional = true }
 tracing-subscriber = { version = "=0.3.24", default-features = false, features = ["fmt"], optional = true }
 ureq = { version = "=3.6.0", default-features = false, features = ["rustls"], optional = true }
 # The version of the wasm-bindgen program in Dockerfile and SETUP.md; change them together.
 wasm-bindgen = "=0.2.130"
-web-sys = { version = "=0.3.107", features = ["BeforeUnloadEvent", "DomStringMap", "MediaQueryList", "NodeList", "Storage"] }
+web-sys = { version = "=0.3.107", features = ["BeforeUnloadEvent", "DomStringMap", "MediaQueryList", "NodeList", "RequestCredentials", "RequestInit", "Storage"] }
+
+[build-dependencies]
+protox = { version = "=0.10.0", optional = true }
+tonic-prost-build = { version = "=0.14.11", optional = true }
 
 [dev-dependencies]
 jsonschema = { version = "=0.66.1", default-features = false }
+p256 = "=0.14.0"
 serde-saphyr = "=3.1.0"
 tokio = { version = "=1.54.2", features = ["test-util"] }
+tonic = { version = "=0.14.11", default-features = false, features = ["router", "server"] }
 tower = { version = "=0.5.3", features = ["util"] }
 
 # File and line in a backtrace, without the types: those of Leptos are too much for the linker.
 [profile.dev]
 debug = "line-tables-only"
-
-# One hash would take seconds in a debug build.
-[profile.dev.package.argon2]
-opt-level = 3
 
 [profile.release]
 strip = true

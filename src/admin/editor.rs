@@ -8,7 +8,7 @@ use super::{
     changes::{self, advice_list, problem_links},
     documents::saved_by,
     page,
-    page::{chip, notice},
+    page::{chip, notice, session_link},
 };
 use crate::{
     auth::User,
@@ -43,6 +43,9 @@ pub enum Notice {
     /// Somebody else saved; these are the differences between their text and this one.
     Conflict(Vec<Change>),
     SessionEnded,
+    /// The account has no right to save this document.
+    NotAllowed,
+    AuthUnavailable,
     Unavailable,
 }
 
@@ -58,10 +61,12 @@ pub async fn show(
         section: "/admin",
         user,
     };
-    page(of, move || view(draft, notice)).await
+    // Without a user the form has to be sent again, after signing in.
+    let may_save = user.is_none_or(|user| user.editor(draft.document).is_some());
+    page(of, move || view(draft, notice, may_save)).await
 }
 
-fn view(draft: Draft, notice: Notice) -> AnyView {
+fn view(draft: Draft, notice: Notice, may_save: bool) -> AnyView {
     let Draft {
         document,
         rev,
@@ -134,9 +139,10 @@ fn view(draft: Draft, notice: Notice) -> AnyView {
                     {state}
                     <Unsaved unsaved=!is_saved>{chip("warn", Icon::Edit, t("editor.unsaved"))}</Unsaved>
                 </p>
-                <button class="btn btn-primary">{save}</button>
+                {may_save.then(|| view! { <button class="btn btn-primary">{save}</button> })}
             </div>
             <p class="muted where">{tr(&format!("where.{document}"))}</p>
+            {(!may_save).then(|| view! { <p class="muted">{tr("editor.read_only")}</p> })}
             {notice_view(notice, document, rev, last.as_ref())}
             {summary}
             {fields}
@@ -152,9 +158,17 @@ fn notice_view(of: Notice, document: &str, rev: i32, last: Option<&Revision>) ->
         Notice::SessionEnded => {
             let body = view! {
                 <p>{tr("editor.session.body")}</p>
-                <p><a class="btn" href="/sign-in" target="_blank">{tr("editor.session.link")}</a></p>
+                {session_link()}
             };
             notice("crit", t("editor.session.title"), body).into_any()
+        }
+        Notice::NotAllowed => {
+            let body = view! { <p>{tr("editor.not_allowed.body")}</p> };
+            notice("crit", t("editor.not_allowed.title"), body).into_any()
+        }
+        Notice::AuthUnavailable => {
+            let body = view! { <p>{tr("editor.unavailable.body")}</p> };
+            notice("crit", t("editor.auth.title"), body).into_any()
         }
         Notice::Unavailable => {
             let body = view! { <p>{tr("editor.unavailable.body")}</p> };
