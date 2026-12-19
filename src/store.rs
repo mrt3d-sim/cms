@@ -2,6 +2,7 @@
 
 use std::{collections::HashMap, fmt};
 
+use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, PgExecutor, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 
@@ -47,6 +48,8 @@ pub enum Error {
     Conflict {
         current: i32,
     },
+    /// Something was saved or published since the owner looked.
+    Moved,
     Invalid(Vec<Problem>),
     /// Not a bundle of this version of the contract.
     Bundle(String),
@@ -68,6 +71,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             Self::Conflict { current } => write!(f, "the draft is at revision {current}"),
+            Self::Moved => f.write_str("the drafts or the releases changed meanwhile"),
             Self::Invalid(problems) => {
                 let problems: Vec<_> = problems.iter().map(Problem::to_string).collect();
                 f.write_str(&problems.join("; "))
@@ -143,10 +147,56 @@ pub async fn list_revisions(pool: &PgPool, document: &str) -> Result<Vec<Revisio
     .await
 }
 
-/// Validates all drafts and makes them the next release.
-pub async fn publish(pool: &PgPool, owner: &Owner) -> Result<i32, Error> {
+/// The newest save of every document that has one.
+pub async fn last_saves(pool: &PgPool) -> Result<HashMap<String, Revision>, sqlx::Error> {
+    let rows: Vec<(String, i32, OffsetDateTime, String)> = sqlx::query_as(
+        "SELECT DISTINCT ON (document) document, rev, saved_at, author FROM cms.revisions
+         ORDER BY document, rev DESC",
+    )
+    .fetch_all(pool)
+    .await?;
+    let save = |(document, rev, saved_at, author)| {
+        let revision = Revision {
+            rev,
+            saved_at,
+            author,
+        };
+        (document, revision)
+    };
+    Ok(rows.into_iter().map(save).collect())
+}
+
+/// What an owner had on the screen when deciding to publish.
+#[derive(Debug)]
+pub struct Seen {
+    /// The latest release, or 0.
+    pub latest: i32,
+    /// Of the bundle that the drafts gave.
+    pub sha256: String,
+}
+
+impl Seen {
+    pub fn new(latest: i32, bundle: &[u8]) -> Self {
+        Self {
+            latest,
+            sha256: Sha256::digest(bundle)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect(),
+        }
+    }
+}
+
+/// Validates all drafts and makes them the next release. With `seen`, only if nothing changed since.
+pub async fn publish(pool: &PgPool, seen: Option<&Seen>, owner: &Owner) -> Result<i32, Error> {
     let mut tx = begin_write(pool).await?;
     let bundle = draft_bundle(&mut *tx).await?;
+    if let Some(seen) = seen {
+        check_latest(&mut tx, seen.latest).await?;
+        if Seen::new(seen.latest, &bundle).sha256 != seen.sha256 {
+            return Err(Error::Moved);
+        }
+    }
     let id = insert_release(&mut tx, &bundle, owner.user().login()).await?;
     tx.commit().await?;
     Ok(id)
@@ -159,9 +209,18 @@ pub async fn draft_bundle(db: impl PgExecutor<'_>) -> Result<Vec<u8>, Error> {
     to_bundle(&documents, today()).map_err(Error::Invalid)
 }
 
-/// Publishes the bytes of an old release again and resets every draft to them.
-pub async fn restore(pool: &PgPool, id: i32, owner: &Owner) -> Result<i32, Error> {
+/// Publishes the bytes of an old release again and resets every draft to them. With `latest`, only while that is the
+/// latest release, so that sending the form twice does not restore twice.
+pub async fn restore(
+    pool: &PgPool,
+    id: i32,
+    latest: Option<i32>,
+    owner: &Owner,
+) -> Result<i32, Error> {
     let mut tx = begin_write(pool).await?;
+    if let Some(latest) = latest {
+        check_latest(&mut tx, latest).await?;
+    }
     let old = release(&mut *tx, id).await?.ok_or(Error::NoRelease(id))?;
     let documents = from_bundle(&old.bundle).map_err(Error::Bundle)?;
     // The rules can be stricter today than they were then.
@@ -223,6 +282,18 @@ async fn begin_write(pool: &PgPool) -> Result<Transaction<'static, Postgres>, sq
         .execute(&mut *tx)
         .await?;
     Ok(tx)
+}
+
+/// Needs the lock of `begin_write`.
+async fn check_latest(db: &mut PgConnection, seen: i32) -> Result<(), Error> {
+    let latest: i32 = sqlx::query_scalar("SELECT coalesce(max(id), 0) FROM cms.releases")
+        .fetch_one(db)
+        .await?;
+    if latest == seen {
+        Ok(())
+    } else {
+        Err(Error::Moved)
+    }
 }
 
 /// Needs the lock of `begin_write`. One statement, so there is no save without its revision.

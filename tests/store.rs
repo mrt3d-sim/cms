@@ -1,5 +1,7 @@
 //! Drafts, revisions and releases on a real PostgreSQL.
 
+#![allow(clippy::disallowed_methods)] // The tests import as the command line does.
+
 mod common;
 
 use std::sync::Arc;
@@ -155,7 +157,7 @@ async fn a_save_needs_the_current_revision_and_is_kept() {
 
     // Incomplete drafts are not published, and a failed publish leaves nothing.
     assert!(matches!(
-        store::publish(&pool, &owner(&pool, "c").await).await,
+        store::publish(&pool, None, &owner(&pool, "c").await).await,
         Err(Error::Invalid(_))
     ));
     assert!(store::list_releases(&pool).await.unwrap().is_empty());
@@ -177,7 +179,7 @@ async fn the_import_is_release_1_and_publishing_it_again_changes_nothing() {
         Err(Error::NotEmpty)
     ));
     assert_eq!(
-        store::publish(&pool, &owner(&pool, "dida").await)
+        store::publish(&pool, None, &owner(&pool, "dida").await)
             .await
             .unwrap(),
         2
@@ -204,13 +206,13 @@ async fn a_restore_is_a_new_release_and_resets_the_drafts() {
     store::save_draft(&pool, "facts", rev, &json, a.user())
         .await
         .unwrap();
-    assert_eq!(store::publish(&pool, &a).await.unwrap(), 2);
+    assert_eq!(store::publish(&pool, None, &a).await.unwrap(), 2);
 
     assert!(matches!(
-        store::restore(&pool, 9, &b).await,
+        store::restore(&pool, 9, None, &b).await,
         Err(Error::NoRelease(9))
     ));
-    assert_eq!(store::restore(&pool, 1, &b).await.unwrap(), 3);
+    assert_eq!(store::restore(&pool, 1, None, &b).await.unwrap(), 3);
 
     let releases = store::list_releases(&pool).await.unwrap();
     assert_eq!(releases[0].sha256, releases[2].sha256);
@@ -293,10 +295,10 @@ async fn parallel_saves_publishes_and_restores_do_not_mix() {
         let (publisher, restorer, editor) = (pool.clone(), pool.clone(), pool.clone());
         let (p, r, s) = (who.clone(), who.clone(), who.clone());
         tasks.push(tokio::spawn(async move {
-            store::publish(&publisher, &p[0]).await.map(Some)
+            store::publish(&publisher, None, &p[0]).await.map(Some)
         }));
         tasks.push(tokio::spawn(async move {
-            store::restore(&restorer, 1, &r[1]).await.map(Some)
+            store::restore(&restorer, 1, None, &r[1]).await.map(Some)
         }));
         tasks.push(tokio::spawn(async move {
             let (rev, json) = facts_with_title(&editor, &format!("Judul {i}")).await;

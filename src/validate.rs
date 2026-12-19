@@ -7,11 +7,11 @@ use time::{Date, OffsetDateTime, UtcOffset, format_description::well_known::Iso8
 use crate::content::{Body, Localized, StationFacts, TEXTS};
 
 /// Longest texts of a station's facts, in characters.
-const SOURCE_LABEL: usize = 30;
-const GROUP_TITLE: usize = 40;
-const FACT_LABEL: usize = 50;
-const FACT_VALUE: usize = 80;
-const FACT_NOTE: usize = 180;
+pub const SOURCE_LABEL: usize = 30;
+pub const GROUP_TITLE: usize = 40;
+pub const FACT_LABEL: usize = 50;
+pub const FACT_VALUE: usize = 80;
+pub const FACT_NOTE: usize = 180;
 
 /// NFR-23: only the disclaimer may speak about being official, and it is not content.
 const CLAIMS: [&str; 5] = [
@@ -51,7 +51,7 @@ pub enum Rule {
     Empty,
     TooLong { max: usize },
     NotPlainText,
-    OfficialClaim,
+    OfficialClaim(&'static str),
     Denied(&'static str),
     NoEntries,
     KeyFormat,
@@ -79,7 +79,7 @@ impl fmt::Display for Problem {
             Rule::NotPlainText => {
                 f.write_str("has an HTML tag, a control or an invisible character")
             }
-            Rule::OfficialClaim => f.write_str("speaks about being official"),
+            Rule::OfficialClaim(_) => f.write_str("speaks about being official"),
             Rule::Denied(words) => write!(f, "has {words:?}, which is not about this station"),
             Rule::NoEntries => f.write_str("has no entries"),
             Rule::KeyFormat => f.write_str("must be lower-case letters, digits and hyphens"),
@@ -93,10 +93,19 @@ impl fmt::Display for Problem {
     }
 }
 
-/// The date in Jakarta, which has no daylight saving time.
+/// A moment in Jakarta, which has no daylight saving time.
+pub fn jakarta(moment: OffsetDateTime) -> OffsetDateTime {
+    moment.to_offset(UtcOffset::from_hms(7, 0, 0).expect("a valid offset"))
+}
+
+/// The date in Jakarta.
 pub fn today() -> Date {
-    let jakarta = UtcOffset::from_hms(7, 0, 0).expect("a valid offset");
-    OffsetDateTime::now_utc().to_offset(jakarta).date()
+    jakarta(OffsetDateTime::now_utc()).date()
+}
+
+/// The length that counts against a maximum: characters, not bytes or UTF-16 units.
+pub fn length(text: &str) -> usize {
+    text.chars().count()
 }
 
 /// Every problem that keeps the document from being published.
@@ -140,7 +149,7 @@ impl Found<'_> {
                 self.add(key, language, Rule::Empty);
                 continue;
             }
-            if text.chars().count() > max {
+            if length(text) > max {
                 self.add(key, language, Rule::TooLong { max });
             }
             if !is_plain(text) {
@@ -148,8 +157,8 @@ impl Found<'_> {
             }
             let words = words(text);
             let has = |phrase: &&str| words.contains(&format!(" {phrase} "));
-            if CLAIMS.iter().any(&has) {
-                self.add(key, language, Rule::OfficialClaim);
+            if let Some(word) = CLAIMS.into_iter().find(has) {
+                self.add(key, language, Rule::OfficialClaim(word));
             }
             if let Some(phrase) = DENIED.into_iter().find(has) {
                 self.add(key, language, Rule::Denied(phrase));
@@ -352,13 +361,13 @@ mod tests {
 
     #[test]
     fn no_word_about_being_official() {
-        for text in [
-            "The OFFICIAL page",
-            "unofficial",
-            "Tidak resmi.",
-            "non-official",
+        for (text, word) in [
+            ("The OFFICIAL page", "official"),
+            ("unofficial", "unofficial"),
+            ("Tidak resmi.", "resmi"),
+            ("non-official", "official"),
         ] {
-            assert_eq!(rules(text), [Rule::OfficialClaim], "{text}");
+            assert_eq!(rules(text), [Rule::OfficialClaim(word)], "{text}");
         }
         for text in ["Diresmikan 2019", "the office", "peresmian"] {
             assert_eq!(rules(text), [], "{text}");
