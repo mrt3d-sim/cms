@@ -133,6 +133,9 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm sync:upstream --check
       - run: pnpm exec playwright install --with-deps chromium
+      # Each test starts containers. The IPv6 address of their new interfaces makes Chrome drop the page it is loading
+      # (ERR_NETWORK_CHANGED), so new interfaces get none.
+      - run: sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1
       - run: pnpm e2e
         env:
           CMS_REQUIRE_WEB: "1"

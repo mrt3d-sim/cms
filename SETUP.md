@@ -108,6 +108,9 @@ pnpm typecheck && pnpm e2e
 pnpm sync:upstream --check     # tokens.css, the gRPC contract and the mark are those of platform and assets
 ```
 
+On Linux a test can stop with `ERR_NETWORK_CHANGED`: new container interfaces disturb Chrome. CI avoids it with
+`sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1`.
+
 Clean up: `docker rm -f -v cms-testdb cms-testmq cms-auth && docker volume rm cms-cargo cms-target`.
 
 ## 4. Push releases to `web` (owner only)
