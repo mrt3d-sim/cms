@@ -1,0 +1,171 @@
+import AxeBuilder from '@axe-core/playwright';
+import type { Page } from '@playwright/test';
+import { DISCLAIMER_EN, DISCLAIMER_ID, PAGES, expect, fillSignIn, hydrated, openTools, test } from '../cms.ts';
+
+/** Every address of the interface, and the pages that only a problem shows. */
+async function everyPage(page: Page, look: (name: string) => Promise<void>): Promise<void> {
+  for (const path of ['/sign-in', '/sign-in?problem=credentials']) {
+    await page.goto(path);
+    await look(path);
+  }
+  await fillSignIn(page, 'owner');
+  await page.waitForURL('**/admin');
+  for (const path of PAGES) {
+    await page.goto(path);
+    await look(path);
+  }
+  await page.goto('/admin/documents/hero');
+  await page.locator('[id="hero.title.id"]').fill('');
+  await page.locator('.bar .btn-primary').click();
+  await look('problems');
+  await page.goto('/admin/publish');
+  await look('blocked');
+  await page.goto('/admin/documents/station.BHI');
+  await page.locator('button[value="add sources"]').click();
+  await look('station with problems');
+}
+
+for (const lang of ['id', 'en'] as const) {
+  test(`the disclaimer is one line in sight on every page, and nothing is too wide (${lang})`, async ({ page }) => {
+    test.slow();
+    await page.addInitScript((l) => localStorage.setItem('lang', l), lang);
+    await everyPage(page, async (name) => {
+      const bar = page.getByTestId('disclaimer');
+      await expect(bar, name).toHaveText(lang === 'id' ? DISCLAIMER_ID : DISCLAIMER_EN, { useInnerText: true });
+      const found = await bar.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const text = element.querySelector('p')?.getBoundingClientRect();
+        const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return {
+          bottom: Math.round(innerHeight - box.bottom),
+          height: Math.round(box.height),
+          onTop: element.contains(top),
+          fits: text !== undefined && text.height < 32 && text.right <= innerWidth,
+          tooWide: document.documentElement.scrollWidth - innerWidth,
+        };
+      });
+      expect(found, name).toEqual({ bottom: 0, height: 32, onTop: true, fits: true, tooWide: 0 });
+    });
+  });
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`axe finds nothing serious on any page (${theme})`, async ({ page }) => {
+    test.slow();
+    await page.addInitScript((t) => localStorage.setItem('theme', t), theme);
+    const check = async (name: string): Promise<void> => {
+      // A menu that fades in has too little contrast for a moment.
+      await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished)));
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      const serious = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+      const found = serious.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
+      expect(found, name).toEqual([]);
+    };
+    await everyPage(page, check);
+    await page.goto('/admin');
+    await hydrated(page);
+    await openTools(page);
+    await page.locator('.theme-button').click();
+    await check('open menu');
+  });
+}
+
+test('language and theme: menus, addresses from the other apps, and no flash', async ({ page }) => {
+  await page.goto('/sign-in?theme=dark&lang=en&problem=limit');
+  await expect(page).toHaveURL(/\/sign-in\?problem=limit$/);
+  await expect(page).toHaveTitle('Sign in · MRT3D Sim');
+  await expect(page.getByRole('alert')).toContainText('Too many attempts.');
+  const html = page.locator('html');
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await hydrated(page);
+
+  // What somebody has typed stays.
+  await page.getByLabel('Login').fill('typed');
+  const pick = async (menu: 'lang' | 'theme', item: string): Promise<void> => {
+    await openTools(page);
+    await page.locator(`.${menu}-button`).click();
+    await page.getByRole('menuitemradio', { name: item, exact: true }).click();
+    await expect(page.locator(`.${menu}-button`)).toHaveAttribute('aria-expanded', 'false');
+  };
+  await pick('lang', 'Bahasa Indonesia');
+  await expect(html).toHaveAttribute('lang', 'id');
+  await expect(page).toHaveTitle('Masuk · MRT3D Sim');
+  await expect(page.getByLabel('Nama pengguna')).toHaveValue('typed');
+  await pick('theme', 'Terang');
+  await expect(html).toHaveAttribute('data-theme', 'light');
+  await pick('theme', 'Ikuti sistem');
+  await expect(html).not.toHaveAttribute('data-theme');
+
+  // Before the first paint: the head script has run when the body starts.
+  await page.evaluate(() => localStorage.setItem('theme', 'dark'));
+  await page.addInitScript(() => {
+    new MutationObserver((_, observer) => {
+      if (!document.body) return;
+      document.documentElement.dataset['seen'] = document.documentElement.dataset['theme'] ?? 'none';
+      observer.disconnect();
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await page.reload();
+  await expect(html).toHaveAttribute('data-seen', 'dark');
+});
+
+test('keyboard only: sign in, save, change the theme, publish', async ({ page, cms }) => {
+  test.slow();
+  const press = async (...keys: string[]): Promise<void> => {
+    for (const key of keys) await page.keyboard.press(key);
+  };
+  /** Tab until the focus is there, so it can be reached and is always visible. */
+  const tabTo = async (selector: string): Promise<void> => {
+    for (let i = 0; i < 150; i++) {
+      await press('Tab');
+      if (await page.evaluate((s) => document.activeElement?.matches(s) ?? false, selector)) {
+        const ring = await page.evaluate(() => {
+          const element = document.activeElement;
+          return element ? getComputedStyle(element).outlineStyle : 'none';
+        });
+        expect(ring, selector).not.toBe('none');
+        return;
+      }
+    }
+    throw new Error(`${selector} is out of reach of the Tab key`);
+  };
+
+  await page.goto('/sign-in');
+  await expect(page.locator('#login')).toBeFocused();
+  await fillSignIn(page, 'owner');
+  await page.waitForURL('**/admin');
+  await hydrated(page);
+  await tabTo('.skip-link');
+  await press('Enter');
+  await tabTo('a[href="/admin/documents/hero"]');
+  await press('Enter');
+  await page.waitForURL('**/hero');
+  await hydrated(page);
+  await tabTo('[id="hero.title.id"]');
+  await press('ControlOrMeta+a');
+  await page.keyboard.type('Judul papan ketik');
+  await press('Enter');
+  await expect(page.getByText('Tersimpan sebagai revisi 2.')).toBeVisible();
+  await hydrated(page);
+
+  if (await page.locator('.header-toggle').isVisible()) {
+    await tabTo('.header-toggle');
+    await press('Enter');
+  }
+  await tabTo('.theme-button');
+  await press('Enter');
+  await expect(page.locator('[data-menu=theme] .menu-item[aria-checked=true]')).toBeFocused();
+  await press('ArrowUp', 'Enter');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.locator('.theme-button')).toBeFocused();
+  await press('Enter', 'Escape');
+  await expect(page.locator('.theme-button')).toHaveAttribute('aria-expanded', 'false');
+
+  await page.goto('/admin/publish');
+  await tabTo('input[name=confirmed]');
+  await press('Space');
+  await tabTo('.confirm .btn-primary');
+  await press('Enter');
+  await page.waitForURL('**/admin/releases?published=2');
+  expect(cms.sql('SELECT max(id) FROM cms.releases')).toBe('2');
+});
