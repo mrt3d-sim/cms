@@ -1,13 +1,13 @@
-import { expect, field, test } from '../cms.ts';
+import { HERO, expect, field, test } from '../cms.ts';
 
 test('publish, compare and restore', async ({ cms }) => {
   const page = await cms.signIn('owner');
-  const old = await page.goto('/admin/documents/hero').then(() => field(page, 'hero.title', 'en').inputValue());
+  const old = await page.goto(`${HERO}/edit`).then(() => field(page, 'hero.title', 'en').inputValue());
   await page.goto('/admin/publish');
   await expect(page.getByText('Semua draf sama dengan rilis 1.')).toBeVisible();
   await expect(page.getByRole('button', { name: /^Terbitkan/ })).toHaveCount(0);
 
-  await page.goto('/admin/documents/hero');
+  await page.goto(`${HERO}/edit`);
   await field(page, 'hero.title', 'en').fill('');
   await page.getByRole('button', { name: 'Simpan draf' }).click();
   await page.goto('/admin/publish');
@@ -28,7 +28,7 @@ test('publish, compare and restore', async ({ cms }) => {
   await page.getByRole('checkbox').check();
   await page.getByRole('button', { name: 'Terbitkan rilis 2' }).click();
   await expect(page.getByText('Rilis 2 sudah terbit.')).toBeVisible();
-  const row = page.locator('.row').first();
+  const row = page.locator('tbody tr').first();
   await expect(row).toContainText('WIB');
   await expect(row).toContainText('owner');
   await expect(row.locator('code')).toHaveText(/^[0-9a-f]{12}$/);
@@ -43,13 +43,13 @@ test('publish, compare and restore', async ({ cms }) => {
   await expect(page.getByText('semua draf akan diganti dengannya')).toBeVisible();
   await page.getByRole('button', { name: 'Ganti draf dan terbitkan rilis 3' }).click();
   await expect(page.getByText('Rilis 3 sudah terbit')).toBeVisible();
-  await page.goto('/admin/documents/hero');
+  await page.goto(`${HERO}/edit`);
   await expect(field(page, 'hero.title', 'en')).toHaveValue(old);
 });
 
 test('an editor saves, and sees why publishing is not there', async ({ cms }) => {
   const page = await cms.signIn('editor');
-  await page.goto('/admin/documents/hero');
+  await page.goto(`${HERO}/edit`);
   await field(page, 'hero.title', 'id').fill('Dari editor');
   await page.getByRole('button', { name: 'Simpan draf' }).click();
   await expect(page.getByText('Tersimpan sebagai revisi 2.')).toBeVisible();

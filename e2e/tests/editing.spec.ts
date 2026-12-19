@@ -1,10 +1,10 @@
-import { DISCLAIMER_EN, expect, field, fillSignIn, hydrated, openTools, test } from '../cms.ts';
+import { DISCLAIMER_EN, HERO, STATION, expect, field, fillSignIn, hydrated, openTools, test } from '../cms.ts';
 
-const HERO = '/admin/documents/hero';
+const EDIT = `${HERO}/edit`;
 
 test('counts as the server does, shows every problem at its field and saves an incomplete draft', async ({ cms }) => {
   const page = await cms.signIn('editor');
-  await page.goto(HERO);
+  await page.goto(EDIT);
   await hydrated(page);
   const id = field(page, 'hero.title', 'id');
   const en = field(page, 'hero.title', 'en');
@@ -33,18 +33,23 @@ test('counts as the server does, shows every problem at its field and saves an i
   const bar = await page.locator('.bar').boundingBox();
   expect(box && bar && box.y >= bar.y + bar.height).toBe(true);
 
-  await page.goto('/admin');
-  await expect(page.locator('.row').first()).toContainText('Masalah: 2');
-  await expect(page.locator('.row').first()).toContainText('Berubah sejak rilis 1');
+  await page.goto('/admin/content');
+  const row = page.getByRole('row', { name: /Hero/ });
+  await expect(row).toContainText('Masalah: 2');
+  await expect(row).toContainText('Berubah sejak rilis 1');
+  await row.getByRole('link', { name: 'Hero' }).click();
+  await page.getByText('Masalah yang menghalangi penerbitan: 2').click();
+  await page.getByRole('link', { name: 'Hero — judul (EN)' }).click();
+  await expect(en).toBeFocused();
 });
 
 test('asks before typed text is left behind', async ({ cms }) => {
   const page = await cms.signIn('editor');
-  await page.goto(HERO);
+  await page.goto(EDIT);
   await hydrated(page);
   await field(page, 'hero.title', 'id').fill('Belum selesai');
   const asked = page.waitForEvent('dialog');
-  const left = page.getByRole('link', { name: 'Semua dokumen' }).click({ noWaitAfter: true });
+  const left = page.getByRole('link', { name: 'Kembali ke dokumen' }).click({ noWaitAfter: true });
   const dialog = await asked;
   expect(dialog.type()).toBe('beforeunload');
   await dialog.dismiss();
@@ -55,8 +60,8 @@ test('asks before typed text is left behind', async ({ cms }) => {
 test('a conflict keeps both texts and lets the second one decide', async ({ cms }) => {
   const first = await cms.signIn('owner');
   const second = await first.context().newPage();
-  await first.goto(HERO);
-  await second.goto(HERO);
+  await first.goto(EDIT);
+  await second.goto(EDIT);
   await field(first, 'hero.title', 'id').fill('Judul pertama');
   await first.getByRole('button', { name: 'Simpan draf' }).click();
   await expect(first.getByText('Tersimpan sebagai revisi 2.')).toBeVisible();
@@ -76,7 +81,7 @@ test('a conflict keeps both texts and lets the second one decide', async ({ cms 
 
 test('a session that ends does not cost the text', async ({ cms }) => {
   const page = await cms.signIn('editor');
-  await page.goto(HERO);
+  await page.goto(EDIT);
   await field(page, 'hero.title', 'id').fill('Diketik lama');
   await page.context().clearCookies();
   await page.getByRole('button', { name: 'Simpan draf' }).click();
@@ -87,7 +92,7 @@ test('a session that ends does not cost the text', async ({ cms }) => {
   await page.getByRole('link', { name: 'Masuk di tab baru' }).click();
   const tab = await opened;
   await fillSignIn(tab, 'editor');
-  await tab.waitForURL(`${cms.origin}/admin`);
+  await tab.waitForURL(`${cms.origin}/admin/content`);
   await page.getByRole('button', { name: 'Simpan draf' }).click();
   await expect(page.getByText('Tersimpan sebagai revisi 2.')).toBeVisible();
   await expect(field(page, 'hero.title', 'id')).toHaveValue('Diketik lama');
@@ -95,7 +100,7 @@ test('a session that ends does not cost the text', async ({ cms }) => {
 
 test('station facts: add, fill, move, remove', async ({ cms }) => {
   const page = await cms.signIn('editor');
-  await page.goto('/admin/documents/station.BHI');
+  await page.goto(`${STATION}/edit`);
   const group = page.locator('.group').first();
   const facts = group.locator('.entry');
   const before = await facts.count();
@@ -130,12 +135,12 @@ test('station facts: add, fill, move, remove', async ({ cms }) => {
 test('everything works without JavaScript', async ({ cms }) => {
   const page = await cms.signIn('owner', { javaScriptEnabled: false });
   await expect(page.locator('.menu-root').first()).toBeHidden();
-  await page.goto(HERO);
+  await page.goto(EDIT);
   await field(page, 'hero.title', 'id').fill('Tanpa skrip');
   await page.getByRole('button', { name: 'Simpan draf' }).click();
   await expect(page.getByText('Tersimpan sebagai revisi 2.')).toBeVisible();
 
-  await page.goto('/admin/documents/station.BHI');
+  await page.goto(`${STATION}/edit`);
   const entries = page.locator('.entry');
   const before = await entries.count();
   await page.getByRole('button', { name: 'Tambah fakta' }).first().click();

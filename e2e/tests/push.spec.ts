@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { type Cms, expect, field, test as base } from '../cms.ts';
+import { type Cms, HERO, expect, field, test as base } from '../cms.ts';
 import { WEB_FILE, WEB_TEMPLATE } from '../docker.ts';
 import { type GitHub, KEY, startGitHub } from '../github.ts';
 
@@ -38,7 +38,7 @@ test('publishing the content of web commits nothing, an edit is one commit with 
   expect(second.id).toBe('2');
   expect(second.bytes.equals(readFileSync(WEB_FILE))).toBe(true);
 
-  await page.goto('/admin/documents/hero');
+  await page.goto(`${HERO}/edit`);
   await field(page, 'hero.title', 'en').fill('A new title');
   await page.getByRole('button', { name: 'Simpan draf' }).click();
   await page.goto('/admin/publish');
@@ -47,6 +47,16 @@ test('publishing the content of web commits nothing, an edit is one commit with 
   await expect(page.getByText('Rilis 3 sudah terbit.')).toBeVisible();
   await expect.poll(() => pushes(cms)).toBe('2|f\n3|t');
   expect(github.commits).toHaveLength(1);
+  await page.goto('/admin/releases');
+  await expect(page.getByRole('row', { name: /^Rilis 3/ })).toContainText('Sampai');
+  await expect(page.getByRole('row', { name: /^Rilis 1/ })).toContainText('Tidak sampai');
+  await page.goto('/admin/releases/3');
+  await expect(page.locator('.state').getByRole('link', { name: /^commit/ })).toHaveAttribute(
+    'href',
+    /^https:\/\/github\.com\/mrt3d-sim\/web\/commit\//,
+  );
+  await page.goto('/admin/releases/2');
+  await expect(page.locator('.state')).toContainText('tidak ada commit baru');
   const [commit] = github.commits;
   expect(commit).toMatchObject({ message: 'chore(content): release 3', branch: 'main' });
   const third = await latest(cms);

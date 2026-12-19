@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { DISCLAIMER_EN, DISCLAIMER_ID, PAGES, expect, field, fillSignIn, hydrated, openTools, test } from '../cms.ts';
+import { DISCLAIMER_EN, DISCLAIMER_ID, HERO, PAGES, STATION, expect, field, fillSignIn, hydrated, openTools, test } from '../cms.ts';
 
 /** Every address of the interface, and the pages that only a problem shows. */
 async function everyPage(page: Page, look: (name: string) => Promise<void>): Promise<void> {
@@ -8,27 +8,32 @@ async function everyPage(page: Page, look: (name: string) => Promise<void>): Pro
     await page.context().clearCookies();
     await page.goto('/admin');
     await fillSignIn(page, login);
-    await page.waitForURL('**/admin');
+    await page.waitForURL((url) => url.pathname.startsWith('/admin'));
   };
   await page.goto('/admin?resumed=1');
   await look('not signed in');
   await signIn('operator');
   await look('no access');
   await signIn('viewer');
-  await page.goto('/admin/documents/hero');
+  await page.goto(HERO);
   await look('only to read');
+  await page.goto(`${HERO}/edit`);
+  await look('a form only to read');
   await signIn('owner');
   for (const path of PAGES) {
     await page.goto(path);
     await look(path);
   }
-  await page.goto('/admin/documents/hero');
+  await page.goto(`${HERO}/edit`);
   await page.locator('[id="hero.title.id"]').fill('');
   await page.locator('.bar .btn-primary').click();
   await look('problems');
   await page.goto('/admin/publish');
   await look('blocked');
-  await page.goto('/admin/documents/station.BHI');
+  await page.goto(HERO);
+  await page.locator('summary').click();
+  await look('a document with problems');
+  await page.goto(`${STATION}/edit`);
   await page.locator('button[value="add sources"]').click();
   await look('station with problems');
 }
@@ -80,8 +85,8 @@ for (const theme of ['light', 'dark'] as const) {
 
 test('language and theme: menus, addresses from the other apps, and no flash', async ({ cms }) => {
   const page = await cms.signIn('editor');
-  await page.goto('/admin/documents/hero?theme=dark&lang=en&saved=1');
-  await expect(page).toHaveURL(/\/hero\?saved=1$/);
+  await page.goto(`${HERO}/edit?theme=dark&lang=en&saved=1`);
+  await expect(page).toHaveURL(/\/hero\/edit\?saved=1$/);
   await expect(page).toHaveTitle('Hero · MRT3D Sim');
   await expect(page.locator('.notice')).toContainText('Saved as revision 1.');
   await expect(page.getByRole('button', { name: 'Save draft' })).toBeVisible();
@@ -144,13 +149,19 @@ test('keyboard only: sign in, save, change the theme, publish', async ({ page, c
   await page.goto('/admin');
   await expect(page.locator('#login')).toBeFocused();
   await fillSignIn(page, 'owner');
-  await page.waitForURL('**/admin');
+  await page.waitForURL((url) => url.pathname.startsWith('/admin'));
   await hydrated(page);
   await tabTo('.skip-link');
   await press('Enter');
-  await tabTo('a[href="/admin/documents/hero"]');
+  // The list can be wider than a phone, so the keyboard has to reach what scrolls.
+  await tabTo('.table-scroll');
+  await tabTo(`tbody a[href="${HERO}"]`);
   await press('Enter');
-  await page.waitForURL('**/hero');
+  await page.waitForURL(`**${HERO}`);
+  await hydrated(page);
+  await tabTo(`main a[href="${HERO}/edit"]`);
+  await press('Enter');
+  await page.waitForURL('**/edit');
   await hydrated(page);
   await tabTo('[id="hero.title.id"]');
   await press('ControlOrMeta+a');

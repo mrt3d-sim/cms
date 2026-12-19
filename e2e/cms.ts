@@ -13,8 +13,8 @@ export interface Cms {
   origin: string;
   /** The origin of `auth`. */
   auth: string;
-  /** A page in its own browser context, signed in through the form of `auth`. */
-  signIn(login: Login, options?: BrowserContextOptions): Promise<Page>;
+  /** A page in its own browser context, signed in through the form of `auth`. `name`: when the account has another by now. */
+  signIn(login: Login, options?: BrowserContextOptions, name?: string): Promise<Page>;
   /** One statement on the database of this test. */
   sql(statement: string): string;
   /** Another command of `docker` on the container of the service. */
@@ -81,13 +81,13 @@ export const test = base.extend<{ cms: Cms } & Options>({
     await use({
       origin,
       auth,
-      async signIn(login, options) {
+      async signIn(login, options, name = login) {
         const context = await browser.newContext({ baseURL: origin, viewport, ...options });
         contexts.push(context);
         const page = await context.newPage();
         await page.goto('/admin');
-        await fillSignIn(page, login);
-        await page.waitForURL(`${origin}/admin`);
+        await fillSignIn(page, name);
+        await page.waitForURL((url) => url.origin === origin && url.pathname.startsWith('/admin'));
         return page;
       },
       sql: (statement) => psql(database, statement),
@@ -125,21 +125,31 @@ export async function hydrated(page: Page): Promise<void> {
   await expect(page.locator('.menu-item[aria-checked=true]')).toHaveCount(2);
 }
 
-/** Below 800 px the navigation, the menus and the account are in a panel behind the menu button. */
+/** Below 600 px the menus and the account are in a panel behind the menu button. */
 export async function openTools(page: Page): Promise<void> {
   const toggle = page.locator('.header-toggle');
   if ((await toggle.isVisible()) && !(await page.locator('.header-tools').isVisible())) await toggle.click();
 }
 
+export const HERO = '/admin/content/hero';
+export const STATION = '/admin/station-facts/BHI';
+
 /** Every address of the interface that a signed-in owner can open. */
 export const PAGES = [
-  '/admin',
-  '/admin/documents/hero',
-  '/admin/documents/station.BHI',
+  '/admin/content',
+  HERO,
+  `${HERO}/edit`,
+  '/admin/station-facts',
+  STATION,
+  `${STATION}/edit`,
   '/admin/publish',
   '/admin/releases',
   '/admin/releases/1',
   '/admin/releases/1?against=drafts',
   '/admin/releases/1/restore',
+  '/admin/revisions',
+  '/admin/revisions?author=nobody',
+  '/admin/revisions/hero/1',
+  '/admin/revisions/station.BHI/1',
   '/admin/nope',
 ] as const;

@@ -1,6 +1,6 @@
-import { DISCLAIMER_ID, expect, field, fillSignIn, hydrated, openTools, ready, test } from '../cms.ts';
+import { DISCLAIMER_ID, HERO, expect, field, fillSignIn, hydrated, openTools, ready, test } from '../cms.ts';
 
-const HERO = '/admin/documents/hero';
+const EDIT = `${HERO}/edit`;
 
 /** Gives an account another role, as the admin pages will through `auth`. */
 const setRole = (login: string, role: string): string => `
@@ -47,7 +47,7 @@ test('an access token that is over is replaced without a question', async ({ cms
 test('an open page keeps the session alive', async ({ cms }) => {
   const page = await cms.signIn('editor');
   await page.clock.install();
-  await page.goto(HERO);
+  await page.goto(EDIT);
   await hydrated(page);
   await field(page, 'hero.title', 'id').fill('Lama diketik');
   const answered = page.waitForResponse(`${cms.auth}/v1/session/refresh`);
@@ -60,19 +60,19 @@ test('an open page keeps the session alive', async ({ cms }) => {
 test('an account without rights sees why, and can sign out', async ({ cms }) => {
   const page = await cms.signIn('operator');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Akun Anda tidak boleh membuka halaman ini/);
-  await expect(page.locator('nav .header-control')).toHaveCount(0);
+  await expect(page.locator('.rail-item')).toHaveCount(0);
   await page.locator('main').getByRole('button', { name: 'Keluar' }).click();
   await expect(page).toHaveURL((url) => url.origin === cms.auth && url.pathname === '/signed-out');
 
   const viewer = await cms.signIn('viewer');
-  await viewer.goto(HERO);
+  await viewer.goto(EDIT);
   await expect(viewer.getByText('Akun Anda hanya boleh membaca dokumen ini.')).toBeVisible();
   await expect(viewer.getByRole('button', { name: 'Simpan draf' })).toHaveCount(0);
 });
 
 test('publishing is refused as soon as the right is gone, and when auth does not answer', async ({ cms }) => {
   const page = await cms.signIn('owner');
-  await page.goto(HERO);
+  await page.goto(EDIT);
   await field(page, 'hero.title', 'id').fill('Judul baru');
   await page.getByRole('button', { name: 'Simpan draf' }).click();
   const publish = async (): Promise<void> => {
@@ -110,9 +110,9 @@ test('the accounts from before auth are copied and can sign in', async ({ page, 
   cms.authCommand('user', 'import-cms');
   await page.goto('/admin');
   await fillSignIn(page, 'old');
-  await expect(page).toHaveURL(`${cms.origin}/admin`);
+  await page.waitForURL(`${cms.origin}/admin/content`);
   await openTools(page);
   await expect(page.locator('.account')).toContainText('old');
-  await page.goto(HERO);
+  await page.goto(EDIT);
   await expect(page.getByRole('button', { name: 'Simpan draf' })).toBeVisible();
 });
