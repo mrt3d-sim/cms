@@ -103,16 +103,3 @@ test('publishing is refused as soon as the right is gone, and when auth does not
   await publish();
   await expect(page.getByText('Rilis 2 sudah terbit.')).toBeVisible();
 });
-
-test('the accounts from before auth are copied and can sign in', async ({ page, cms }) => {
-  cms.sql(`
-    INSERT INTO cms.users (login, role, hash) SELECT 'old', 'editor', credential_hash FROM auth.users WHERE login = 'editor'`);
-  cms.authCommand('user', 'import-cms');
-  await page.goto('/admin');
-  await fillSignIn(page, 'old');
-  await page.waitForURL(`${cms.origin}/admin/content`);
-  await openTools(page);
-  await expect(page.locator('.account')).toContainText('old');
-  await page.goto(EDIT);
-  await expect(page.getByRole('button', { name: 'Simpan draf' })).toBeVisible();
-});

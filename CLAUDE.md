@@ -51,7 +51,6 @@ Platform docs (same private repo): `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/
 - People sign in at `auth` (ADR 0014); there are no accounts, sessions or sign-in pages here. `src/auth/` checks the token and calls `auth`; a page without a token goes to `auth` (GET only), a form comes back with its text. check-secrets.sh allows sign-in wording only in `src/auth/`.
 - Users, roles, the matrix, invitations and the audit log are data of `auth`: `src/auth/accounts.rs` has one method for each gRPC call, `src/admin/{users,roles,matrix,invitations,audit}.rs` the pages. Check the permission before the call, show the refusal of `auth` by its reason, and never work around it.
 - A set-up or invitation link appears only in the answer to the form that made it: never in a redirect, an address, a log or a second page.
-- `cms.users` stays until the owner has signed in through `auth` (decision 231); nothing here reads it.
 - CORS is per route: only the routes in `public` of `src/server.rs` (health, releases) may be read by other origins. Never the preview, sign-in or admin.
 - Every action of the admin is a form or a link that works without WASM; an island only adds comfort. A save that is refused answers with the form and the typed text. No Leptos server functions (see `src/admin/mod.rs`).
 - The library compiles twice: `ssr` (server) and `hydrate` (browser). Only `content`, `validate`, `icons` and `islands` reach the browser; nothing of the server may.
