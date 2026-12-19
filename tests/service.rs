@@ -355,3 +355,48 @@ async fn process_migrates_serves_and_stops_on_sigterm() {
     assert!(!log.concat().contains("hunter2"), "{log:?}");
     db.drop().await;
 }
+
+#[tokio::test]
+async fn process_imports_stdin_into_an_empty_cms_only() {
+    let Some(db) = TestDb::create("import").await else {
+        return;
+    };
+    let dsn = db.options.to_url_lossy().to_string();
+    let import = |bundle: &[u8]| {
+        let mut process = cms(&dsn)
+            .arg("import")
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        process.stdin.take().unwrap().write_all(bundle).unwrap();
+        let output = process.wait_with_output().unwrap();
+        let log = String::from_utf8(output.stdout).unwrap();
+        (output.status.success(), log)
+    };
+
+    let invalid = String::from_utf8(SEED.into())
+        .unwrap()
+        .replace("\"Pause video\"", "\"\"")
+        .replace("Putar video", "Video resmi");
+    let (ok, log) = import(invalid.as_bytes());
+    assert!(!ok);
+    assert!(log.contains("hero.pause: en is empty"), "{log}");
+    assert!(log.contains("hero.play: id speaks"), "{log}");
+
+    let (ok, log) = import(SEED);
+    assert!(ok, "{log}");
+    assert!(log.contains(r#""release":1"#), "{log}");
+
+    let (ok, log) = import(SEED);
+    assert!(!ok);
+    assert!(log.contains("already"), "{log}");
+    assert_eq!(
+        store::list_releases(&db.pool().await).await.unwrap().len(),
+        1
+    );
+    db.drop().await;
+
+    let output = cms(&dsn).arg("imprt").output().unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8(output.stdout).unwrap().contains("usage"));
+}

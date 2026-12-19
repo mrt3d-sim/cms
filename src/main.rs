@@ -1,4 +1,10 @@
-use std::{env, error::Error, process::ExitCode, time::Duration};
+use std::{
+    env,
+    error::Error,
+    io::{self, Read},
+    process::ExitCode,
+    time::Duration,
+};
 
 use cms::{config::Config, log::JsonLines};
 use sqlx::{PgPool, postgres::PgPoolOptions};
@@ -21,7 +27,13 @@ async fn main() -> ExitCode {
     );
     tracing_subscriber::fmt().event_format(JsonLines).init();
 
-    match serve(config).await {
+    let arguments: Vec<_> = env::args_os().skip(1).collect();
+    let result = match arguments.as_slice() {
+        [] => serve(config).await,
+        [command] if command == "import" => import(config).await,
+        _ => Err("usage: cms, or cms import < bundle.json".into()),
+    };
+    match result {
         Ok(()) => {
             tracing::info!("stopped");
             ExitCode::SUCCESS
@@ -59,6 +71,17 @@ async fn serve(config: Result<Config, &'static str>) -> Result<(), Box<dyn Error
             tracing::warn!("closed the connections that were still open");
         }
     }
+    Ok(())
+}
+
+/// Fills an empty cms with the bundle on stdin.
+async fn import(config: Result<Config, &'static str>) -> Result<(), Box<dyn Error>> {
+    let config = config?;
+    let mut bundle = Vec::new();
+    io::stdin().read_to_end(&mut bundle)?;
+    let pool = open_database(&config).await?;
+    let release = cms::store::import(&pool, &bundle, "import").await?;
+    tracing::info!(release, "imported");
     Ok(())
 }
 
