@@ -387,7 +387,7 @@
   "users.done.deleted": "Akun ini dihapus.",
   "users.hint.login": "Huruf kecil a–z, angka, titik, garis bawah, dan tanda hubung. Tidak dapat diubah nanti.",
   "users.hint.name": "Nama yang dilihat orang lain, paling banyak 80 karakter.",
-  "users.hint.email": "Boleh kosong. Tautan dikirim ke sini jika layanan masuk punya server email.",
+  "users.hint.email": "Boleh kosong. Layanan masuk dapat mengirim tautan ke alamat ini.",
   "users.created": "Akun {login} dibuat",
   "users.linked": "Tautan penyiapan untuk {login}",
   "users.open": "Buka akun",

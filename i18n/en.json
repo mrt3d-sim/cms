@@ -387,7 +387,7 @@
   "users.done.deleted": "This user is deleted.",
   "users.hint.login": "Lower-case letters a–z, digits, dots, underscores and hyphens. It cannot change later.",
   "users.hint.name": "The name that other people see, at most 80 characters.",
-  "users.hint.email": "It may be empty. Links go here when the sign-in service has a mail server.",
+  "users.hint.email": "It may be empty. The sign-in service can send links to this address.",
   "users.created": "User {login} is created",
   "users.linked": "Set-up link for {login}",
   "users.open": "Open the user",
