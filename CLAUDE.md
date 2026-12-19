@@ -14,11 +14,11 @@ Content service for the landing page texts and station facts (ADR 0011). Publish
 
 ## Commands
 
-Status: M6 (CMS-01 to CMS-11): content, validation, drafts, releases, delivery API, import, sign-in through `auth`, the admin interface, and pushing a release to `web`; also the pages for users, roles, invitations and the audit log of `auth`. No pictures: M5 is skipped (decision 206).
+Status: M6: content (bundle version 2), validation, drafts, releases, delivery API, seed, sign-in through `auth`, the admin interface, and pushing a release to `web`; also the pages for users, roles, invitations and the audit log of `auth`. No pictures: M5 is skipped (decision 206).
 
 - `cargo run` — run on port 8082; needs `CMS_POSTGRES_DSN`, and `auth` on 8083 and 9083 to sign in; `CMS_PREVIEW_KEY` opens the preview, `CMS_GITHUB_KEY` lets it push to `web`
-- `cargo run -- import < seed/bundle.json` — fill an empty database with release 1
-- `cargo run -- push` — commit the latest release to `web` now; needs `CMS_GITHUB_KEY`
+- `cargo run -- seed < seed/bundle.json` — fill an empty database with release 1; with content in it, change nothing. `import` is the same, but fails then
+- `cargo run -- push` — commit the latest release to `web` now; needs `CMS_GITHUB_KEY`. It always sends the latest release
 - `cargo fmt --check` and `cargo clippy --locked --all-targets -- -D warnings` — lint
 - the same clippy with `--lib --target wasm32-unknown-unknown --no-default-features --features hydrate` instead of `--all-targets` — lint of the code for the browser
 - `cargo test --locked` — tests; `CMS_TEST_POSTGRES_DSN`, `CMS_TEST_AMQP_URL`, `CMS_REQUIRE_INFRA`, `CMS_REQUIRE_PLATFORM` are in SETUP.md, with a way to run all of this in a container when Rust is not installed
@@ -41,7 +41,7 @@ Platform docs (same private repo): `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/
 
 ## Rules
 
-- No credentials in any file, prompt, commit or log. `.env` is untracked; `.env.example` has names only. Never log the DSN, the preview key, a cookie or an access token, and keep `Config` and `User` without `Debug`.
+- No credentials in any file, prompt, commit or log. `.env` is untracked; `.env.example` has names only. Never log the DSN, the preview key, `CMS_GITHUB_KEY`, a cookie or an access token, and keep `Config` and `User` without `Debug`.
 - The database is shared with the Go api. Everything here lives in schema `cms`: write `cms.<table>` in every migration and query, never an unqualified name.
 - Every write goes through `src/store.rs`, whose transactions take one lock first. A release never changes; a trigger enforces it. The sha256 is of the stored bytes, so never format a bundle again when serving it.
 - Never edit an applied migration; add a new file to `migrations/`.
@@ -59,7 +59,7 @@ Platform docs (same private repo): `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/
 - `public/tokens.css` is a copy of `platform/design/tokens.css`; never edit it here.
 - View functions return `AnyView`: the nested types of Leptos otherwise exhaust the linker.
 - Logs: `ts`, `level`, `service`, `msg`, `request_id` (ADR 0012); every 5xx logs its cause.
-- No internal MRT hosts or databases. Station facts only from public MRT Jakarta sites, each with its source.
+- No internal MRT hosts or databases. Station facts only from public MRT Jakarta sites, each with its source. Never copy the "Tentang Stasiun" text into the repo; `src/copied.sha256` has only hashes of it.
 - Disclaimer: the admin shows the disclaimer bar (NFR-10, text unchanged); README and other docs carry "Concept/demo — not an official MRT Jakarta product. All operational data is simulated." (decision 204).
 - Actions in CI are pinned by commit SHA with a version comment.
 - Conventional Commits (`feat(scope):`, `fix:`, `chore:`, `docs:`), subject under 72 characters, one logical change per commit, no `Co-Authored-By`.
@@ -67,7 +67,7 @@ Platform docs (same private repo): `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/
 
 ## Requirements
 
-Owned (PRD `CMS-*`); CMS-01 to CMS-11 are done:
+Owned (PRD `CMS-*`); all are done except CMS-13:
 
 - CMS-01 service on port 8082 with `/healthz` and `/readyz`; migrations at start in schema `cms` (M1)
 - CMS-02 delivery API and bundle follow the contract (M2)
