@@ -12,15 +12,18 @@ use super::{
 };
 use crate::{
     auth::User,
-    content::{Body, Fact, FactGroup, FactSource, Localized, StationFacts, TEXTS},
+    content::{
+        APPS, Body, Fact, FactGroup, FactSource, Footer, FooterGroup, Link, Localized,
+        StationFacts, TEXTS,
+    },
     diff::Change,
     i18n::{author, moment, same, t, tr},
     icons::{Icon, icon},
     islands::{Counter, Unsaved, both},
     store::Revision,
     validate::{
-        FACT_LABEL, FACT_NOTE, FACT_VALUE, GROUP_TITLE, Problem, SOURCE_LABEL, length, problems,
-        today,
+        CARD_DESCRIPTION, FACT_LABEL, FACT_NOTE, FACT_VALUE, FOOTER_LABEL, FOOTER_NOTE,
+        GROUP_TITLE, LINK_LABEL, Problem, SOURCE_LABEL, length, problems, today,
     },
 };
 
@@ -114,7 +117,11 @@ fn view(draft: Draft, notice: Notice, may_save: bool) -> AnyView {
             })
             .collect_view()
             .into_any(),
-        Body::Station(station) => form.station(station).into_any(),
+        Body::Links(cards) if document == "app_links" => form.card_list(cards),
+        Body::Links(links) => form.navbar(links),
+        Body::Order(chapters) => form.story(chapters),
+        Body::Footer(footer) => form.footer(footer),
+        Body::Station(station) => form.station(station),
     };
     let save = if conflict {
         tr("editor.save_over")
@@ -295,7 +302,7 @@ impl FormView {
                 <input
                     class="input"
                     type=if part == "accessed" { "date" } else { "text" }
-                    inputmode=(part == "url").then_some("url")
+                    inputmode=matches!(part, "url" | "href").then_some("url")
                     id=name.clone()
                     name=name
                     value=value.to_owned()
@@ -312,21 +319,28 @@ impl FormView {
     }
 
     fn source_choice(&self, name: String, value: &str, sources: &[FactSource]) -> AnyView {
+        let options = sources.iter().filter(|source| !source.key.is_empty());
+        let options = options.map(|source| {
+            let text = format!("{} · {} / {}", source.key, source.label.id, source.label.en);
+            (source.key.clone(), text)
+        });
+        self.choice(name, "source", value, options.collect())
+    }
+
+    /// One of the `options`, each with its value and its text.
+    fn choice(
+        &self,
+        name: String,
+        part: &str,
+        value: &str,
+        options: Vec<(String, String)>,
+    ) -> AnyView {
         let problems = self.at(&name, None);
         let invalid = (!problems.is_empty()).then_some("true");
         let advice_id = format!("{name}-advice");
         let described_by = invalid.map(|_| advice_id.clone());
-        let option = |source: &FactSource| {
-            let text = format!("{} · {} / {}", source.key, source.label.id, source.label.en);
-            view! { <option value=source.key.clone() selected=source.key == value>{text}</option> }
-        };
-        let options = sources
-            .iter()
-            .filter(|source| !source.key.is_empty())
-            .map(option)
-            .collect_view();
-        // The key of a source that is gone stays in the form, so that nothing changes without being asked.
-        let gone = !sources.iter().any(|source| source.key == value);
+        // A value that is gone stays in the form, so that nothing changes without being asked.
+        let gone = !options.iter().any(|(option, _)| option == value);
         let gone = gone.then(|| {
             let text = if value.is_empty() {
                 "—".to_owned()
@@ -335,9 +349,14 @@ impl FormView {
             };
             view! { <option value=value.to_owned() selected=true>{text}</option> }
         });
+        let options = options.into_iter().map(|(option, text)| {
+            let selected = option == value;
+            view! { <option value=option selected=selected>{text}</option> }
+        });
+        let options = options.collect_view();
         view! {
-            <div class="plain" data-part="source">
-                <label for=name.clone()>{tr("part.source")}</label>
+            <div class="plain" data-part=part.to_owned()>
+                <label for=name.clone()>{tr(&format!("part.{part}"))}</label>
                 <select class="input" id=name.clone() name=name aria-invalid=invalid aria-describedby=described_by>
                     {gone}
                     {options}
@@ -347,8 +366,32 @@ impl FormView {
         }.into_any()
     }
 
+    /// The hidden field is there for the box that is not ticked, which a browser does not send.
+    fn visible(&self, at: &str, value: bool) -> AnyView {
+        let name = format!("{at}.visible");
+        view! {
+            <label class="check">
+                <input type="hidden" name=name.clone() value="no" />
+                <input type="checkbox" id=name.clone() name=name value="yes" checked=value />
+                <span>{tr("entry.visible")}</span>
+            </label>
+        }
+        .into_any()
+    }
+
     /// Up, down and remove for the entry at `at`, as buttons that send the form.
     fn tools(&self, at: &str, item: Localized, i: usize, count: usize) -> AnyView {
+        self.buttons(at, item, i, count, true)
+    }
+
+    fn buttons(
+        &self,
+        at: &str,
+        item: Localized,
+        i: usize,
+        count: usize,
+        may_remove: bool,
+    ) -> AnyView {
         let moved = self.pressed("up", at) || self.pressed("down", at);
         let (first, last) = (i == 0, i + 1 == count);
         // The button that was pressed keeps the focus, or the other one at the end of the list.
@@ -369,9 +412,9 @@ impl FormView {
         };
         view! {
             <div class="tools">
-                {button("up", Icon::Up, t("station.up").with("item", item.clone()), first, on_up)}
-                {button("down", Icon::Down, t("station.down").with("item", item.clone()), last, moved && !on_up)}
-                {button("remove", Icon::Remove, t("station.remove").with("item", item), false, false)}
+                {button("up", Icon::Up, t("entry.up").with("item", item.clone()), first, on_up)}
+                {button("down", Icon::Down, t("entry.down").with("item", item.clone()), last, moved && !on_up)}
+                {may_remove.then(|| button("remove", Icon::Remove, t("entry.remove").with("item", item), false, false))}
             </div>
         }.into_any()
     }
@@ -381,7 +424,7 @@ impl FormView {
         view! {
             <button class="btn" name="change" value=format!("add {list}") autofocus=removed>
                 {icon(Icon::Add, 16, "")}
-                {tr(&format!("station.add.{name}"))}
+                {tr(&format!("entry.add.{name}"))}
             </button>
         }
         .into_any()
@@ -420,6 +463,151 @@ impl FormView {
         .into_any()
     }
 
+    /// A link at `at`; with `description`, the card of an app.
+    fn link(
+        &self,
+        at: String,
+        place: (usize, usize),
+        link: &Link,
+        max: usize,
+        is_card: bool,
+    ) -> AnyView {
+        let other = t("app.other");
+        let other = ("".to_owned(), format!("{} / {}", other.id, other.en));
+        let apps = APPS.into_iter().map(|app| {
+            let name = t(&format!("app.{app}"));
+            (app.to_owned(), format!("{} / {}", name.id, name.en))
+        });
+        let apps = apps.chain([other]).collect();
+        let app = link.target.app.as_deref().unwrap_or_default();
+        let href = link.target.href.as_deref().unwrap_or_default();
+        let description = is_card.then(|| {
+            let text = link.description.clone().unwrap_or_default();
+            self.text(
+                &format!("{at}.description"),
+                t("part.description"),
+                None,
+                &text,
+                CARD_DESCRIPTION,
+            )
+        });
+        let fields = view! {
+            <div class="plains">
+                {self.plain(format!("{at}.key"), "key", &link.key, self.pressed("add", &at))}
+                {self.choice(format!("{at}.app"), "app", app, apps)}
+                {self.plain(format!("{at}.href"), "href", href, false)}
+            </div>
+            {self.text(&format!("{at}.label"), t("part.label"), None, &link.label, max)}
+            {description}
+            {self.visible(&at, link.visible)}
+        };
+        let item = if is_card {
+            t("entry.card")
+        } else {
+            t("entry.link")
+        };
+        let detail = match link.visible {
+            true => link.label.clone(),
+            false => t("entry.hidden").with("label", link.label.clone()),
+        };
+        let item = item.with("n", place.0 + 1);
+        self.entry(at, item, detail, place, fields.into_any())
+    }
+
+    fn links(&self, list: &str, links: &[Link], max: usize, is_card: bool) -> AnyView {
+        let count = links.len();
+        let entries = links
+            .iter()
+            .enumerate()
+            .map(|(i, link)| self.link(format!("{list}[{i}]"), (i, count), link, max, is_card));
+        view! {
+            <ol class="entries" id=list.to_owned()>{entries.collect_view()}</ol>
+            {advice_list(&self.at(list, None), format!("{list}-advice"))}
+            {self.add(list, if is_card { "cards" } else { "links" })}
+        }
+        .into_any()
+    }
+
+    fn navbar(&self, links: &[Link]) -> AnyView {
+        view! {
+            <section class="panel">
+                <h2>{tr("entry.links")}</h2>
+                <p class="muted">{tr("entry.links_hint")}</p>
+                {self.links("links", links, LINK_LABEL, false)}
+            </section>
+        }
+        .into_any()
+    }
+
+    fn card_list(&self, cards: &[Link]) -> AnyView {
+        view! {
+            <section class="panel">
+                <h2>{tr("entry.cards")}</h2>
+                <p class="muted">{tr("entry.cards_hint")}</p>
+                {self.links("cards", cards, LINK_LABEL, true)}
+            </section>
+        }
+        .into_any()
+    }
+
+    /// The chapters only move: each is there exactly once.
+    fn story(&self, chapters: &[String]) -> AnyView {
+        let entries = chapters.iter().enumerate().map(|(i, chapter)| {
+            let at = format!("chapters[{i}]");
+            let name = t(&format!("chapter.{chapter}"));
+            view! {
+                <li class="entry" id=at.clone()>
+                    <input type="hidden" name=format!("{at}.key") value=chapter.clone() />
+                    <p class="entry-name">{both(name.clone())}</p>
+                    {self.buttons(&at, name, i, chapters.len(), false)}
+                </li>
+            }
+        });
+        view! {
+            <section class="panel">
+                <h2>{tr("entry.chapters")}</h2>
+                <p class="muted">{tr("entry.chapters_hint")}</p>
+                <ol class="entries" id="chapters">{entries.collect_view()}</ol>
+                {advice_list(&self.at("chapters", None), "chapters-advice".into())}
+            </section>
+        }
+        .into_any()
+    }
+
+    fn footer(&self, footer: &Footer) -> AnyView {
+        let group = |(i, group): (usize, &FooterGroup)| {
+            let at = format!("groups[{i}]");
+            let item = t("entry.group").with("n", i + 1);
+            view! {
+                <section class="panel group" id=at.clone()>
+                    <div class="group-head">
+                        <h3>{both(item.clone())} " " <span class="muted">{both(group.title.clone())}</span></h3>
+                        {self.tools(&at, item, i, footer.groups.len())}
+                    </div>
+                    <div class="plains">
+                        {self.plain(format!("{at}.key"), "key", &group.key, self.pressed("add", &at))}
+                    </div>
+                    {self.text(&format!("{at}.title"), t("part.title"), None, &group.title, GROUP_TITLE)}
+                    {self.visible(&at, group.visible)}
+                    {self.links(&format!("{at}.links"), &group.links, FOOTER_LABEL, false)}
+                </section>
+            }
+        };
+        view! {
+            <div class="panel">
+                {self.text("footer.note", t("field.footer.note"), None, &footer.note, FOOTER_NOTE)}
+            </div>
+            <section id="groups">
+                <h2>{tr("entry.groups")}</h2>
+                <p class="muted">{tr("entry.groups_hint")}</p>
+                {footer.groups.iter().enumerate().map(group).collect_view()}
+                {advice_list(&self.at("groups", None), "groups-advice".into())}
+                {self.add("groups", "groups")}
+            </section>
+        }
+        .into_any()
+    }
+
     fn station(&self, station: &StationFacts) -> AnyView {
         let sources = &station.sources;
         let source = |(i, source): (usize, &FactSource)| {
@@ -432,7 +620,7 @@ impl FormView {
                 </div>
                 {self.text(&format!("{at}.label"), t("part.label"), None, &source.label, SOURCE_LABEL)}
             };
-            let item = t("station.source").with("n", i + 1);
+            let item = t("entry.source").with("n", i + 1);
             self.entry(
                 at,
                 item,
@@ -443,7 +631,7 @@ impl FormView {
         };
         let group = |(i, group): (usize, &FactGroup)| {
             let at = format!("groups[{i}]");
-            let item = t("station.group").with("n", i + 1);
+            let item = t("entry.group").with("n", i + 1);
             let list = format!("{at}.facts");
             let facts = group.facts.iter().enumerate().map(|(j, fact)| {
                 let place = (j, group.facts.len());
@@ -509,7 +697,7 @@ impl FormView {
         };
         self.entry(
             at,
-            t("station.fact").with("n", place.0 + 1),
+            t("entry.fact").with("n", place.0 + 1),
             detail,
             place,
             fields.into_any(),

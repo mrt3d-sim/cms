@@ -4,6 +4,7 @@
 !build.rs
 !migrations
 !proto
+!seed
 !src
 !i18n
 !public

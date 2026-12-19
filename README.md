@@ -105,23 +105,33 @@ The content types are code (`src/content.rs`), there is no schema builder. Each 
 
 | Document | Content |
 |---|---|
+| `navbar` | the links in the header |
 | `hero`, `story`, `links` | the texts with that prefix |
-| `about` | `what.*`, `why.*`, `how.*` |
+| `story_order` | the order of the four story cards |
+| `about` | `what.*`, `why.*`, `how.*`, `architecture.*` |
 | `facts` | title and introduction of the facts section |
-| `page` | `meta.*`, `notFound.*`, `footer.*` |
+| `app_links` | the cards of the apps, each with a description |
+| `page` | `meta.*`, `jump.*`, `notFound.*` |
+| `footer` | the name of the project and the groups of links |
 | `station.BHI` | the facts of Bundaran HI with their sources |
 
 - **Save:** needs the current revision number, so two editors cannot overwrite each other. A draft may be
   incomplete, but not of another shape.
 - **Publish:** checks all documents and stores one bundle as the next release, also when nothing changed, then pushes it.
 - **Restore:** publishes the bytes of an old release again, resets every draft to them, then pushes.
+- **Links** go to one of the apps, whose address `web` knows, or to an https address or a path on the site. A hidden link stays in the
+  bundle.
+- **Versions:** the bundle has version 2 since the navbar, the footer, the cards and the order of the story are content. At the first
+  start the service rewrites drafts of version 1 as a new revision. Releases and revisions keep their bytes; `src/upgrade.rs` reads the
+  old ones, and takes what they lack from the drafts. Publish once after that, because `web` reads only version 2.
 - **Checks** (`src/validate.rs`): both languages, a maximum length per text, plain text, no word about being
-  official, facts with an existing source on a public MRT Jakarta site and a real access date. All problems are
+  official, the target and the number of links, facts with an existing source on a public MRT Jakarta site and a real access date. All problems are
   returned, each with its document, field and language.
 - **Copied text:** the description on the public page about this station must not be used. The repo holds only SHA-256
   hashes of every eight words in a row of it (`src/copied.sha256`); a text with eight of them in a row is refused.
 
-`seed/bundle.json` is the landing page of December 2026, a sample to run the cms alone and for the tests. The content in
+`seed/bundle.json` is the landing page of December 2026, a sample to run the cms alone and for the tests, and the source of what
+content of version 1 lacks. The content in
 use is `src/content/bundle.json` in [web](https://github.com/mrt3d-sim/web).
 
 ## Publishing to `web`
@@ -133,7 +143,7 @@ After a publish or a restore, the cms commits the exact bytes of the latest rele
 - Always the latest release goes, one push at a time, so an old text cannot replace a newer one.
 - When `web` has the same bytes already, nothing is committed.
 - The release overwrites an edit of that file by hand; git keeps what was there.
-- An import never pushes.
+- A seed or an import never pushes, and a release of version 1 is not pushed.
 - Network errors, 409, 5xx and rate limits are tried three more times. Every push that fails in the end is one `ERROR` line with the
   release, the status and what to do.
 - `cms push` sends the latest release now and exits with 0 or 1. Use it after a failure, a stop during a push, or a new key. It does
@@ -150,10 +160,10 @@ sees only the items, buttons and pages that the rights of the account allow.
 | Page | What it does |
 |---|---|
 | `/admin` | Goes to the first list that the person may see |
-| `/admin/content` | The six text documents: complete or how many problems, changed since the latest release, last save and author |
+| `/admin/content` | The ten documents of the landing page: complete or how many problems, changed since the latest release, last save and author |
 | `/admin/station-facts` | The same for the stations, with the number of facts and sources |
 | `/admin/content/{document}`, `/admin/station-facts/{station}` | What the draft says, its state and its last five revisions |
-| the same with `/edit` | Both languages of every text side by side; for the station also its sources, groups and facts |
+| the same with `/edit` | Both languages of every text side by side; links, cards and facts in lists with add, remove, up and down |
 | `/admin/releases`, `/admin/releases/{id}` | All releases and whether each reached `web`; one compared with the one before it or with the drafts |
 | `/admin/publish` | Every change against the latest release, or every problem that blocks it; who may publish does it here |
 | `/admin/releases/{id}/restore` | What a restore would replace, then the button for who may do it |
@@ -231,7 +241,8 @@ missing. [SETUP.md](SETUP.md) has the commands, also without a Rust installation
 - Migrations run from the M1 state, twice, next to tables of another service, which stay untouched.
 - Every rule for content has a failing example.
 - Parallel saves, publishes and restores; the database refuses to change a release.
-- The import gives release 1 with exactly the bytes of `seed/bundle.json`.
+- The import gives release 1 with exactly the bytes of `seed/bundle.json`; two seeds at once make one release.
+- A database of version 1 is migrated and published without an edit, with the texts that somebody had changed.
 - `/readyz` follows a database that goes away and comes back, and one that never answers.
 - Sign-in with a small `auth` made in the test: every token of the contract's fixtures, keys that are away, made-up key
   ids, the way to `auth` and back without a loop, a right for each page and action, the question before publishing with the

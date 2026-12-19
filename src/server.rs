@@ -11,7 +11,7 @@ use axum::{
     routing::get,
 };
 use serde_json::{Value, json};
-use sqlx::{PgPool, migrate::MigrateError};
+use sqlx::PgPool;
 use tokio::time::timeout;
 
 use crate::{admin, auth, config::Config, delivery, log, push::Pusher, store};
@@ -20,11 +20,12 @@ use crate::{admin, auth, config::Config, delivery, log, push::Pusher, store};
 pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Runs the embedded migrations. The database is shared, so SQLx's own table lives in `cms` too.
-pub async fn migrate(pool: &PgPool) -> Result<(), MigrateError> {
+pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::Error> {
     let mut migrator = sqlx::migrate!();
     migrator.create_schema("cms");
     migrator.dangerous_set_table_name("cms._sqlx_migrations");
-    migrator.run(pool).await
+    migrator.run(pool).await?;
+    store::upgrade_drafts(pool).await
 }
 
 #[derive(Clone)]

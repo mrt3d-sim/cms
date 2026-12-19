@@ -10,12 +10,15 @@ use super::{
     failed, page,
     page::no_access,
     revisions,
-    table::{column, table},
+    table::{Column, column, table},
 };
 use crate::{
     App, answer,
     auth::{SignedIn, view_permission},
-    content::{Body, DOCUMENTS, Fact, FactSource, Localized, StationFacts, TEXTS, Texts},
+    content::{
+        Body, DOCUMENTS, Fact, FactSource, Footer, FooterGroup, Link, Localized, StationFacts,
+        TEXTS, Texts,
+    },
     i18n::{day, t, tr},
     islands::both,
     store::{self, Revision, RevisionFilter, RevisionSort, Slice},
@@ -96,6 +99,12 @@ fn view(
     });
     let content = match body {
         Body::Texts(texts) => texts_view(document, texts),
+        Body::Links(links) if document == "app_links" => cards_view(links),
+        Body::Links(links) => {
+            link_table("links", t("entry.links"), &link_columns(|link| link), links)
+        }
+        Body::Order(chapters) => story_view(chapters),
+        Body::Footer(footer) => footer_view(footer),
         Body::Station(station) => station_view(station),
     };
     let edit = if may.edit {
@@ -192,6 +201,70 @@ fn link(url: &str, text: AnyView) -> AnyView {
     } else {
         text
     }
+}
+
+fn target(link: &Link) -> AnyView {
+    if let Some(app) = &link.target.app {
+        return tr(&format!("app.{app}"));
+    }
+    let href = link.target.href.clone().unwrap_or_default();
+    self::link(&href, view! { <code>{href.clone()}</code> }.into_any())
+}
+
+fn shown(visible: bool) -> AnyView {
+    match visible {
+        true => tr("visible.yes"),
+        false => view! { <span class="muted">{tr("visible.no")}</span> }.into_any(),
+    }
+}
+
+/// Label, target and whether it is shown, of the link in a row.
+fn link_columns<'a, R: 'a>(of: impl Fn(&R) -> &Link + Copy + 'a) -> Vec<Column<'a, R>> {
+    vec![
+        column(t("part.label"), move |row| text_or_empty(&of(row).label)),
+        column(t("part.app"), move |row| target(of(row))),
+        column(t("part.visible"), move |row| shown(of(row).visible)),
+    ]
+}
+
+fn link_table<R>(id: &'static str, name: Localized, columns: &[Column<R>], rows: &[R]) -> AnyView {
+    match rows {
+        [] => view! { <p class="panel">{tr("rule.entries")}</p> }.into_any(),
+        rows => table(id, name, columns, rows),
+    }
+}
+
+fn cards_view(cards: &[Link]) -> AnyView {
+    let mut columns = link_columns(|card| card);
+    let description = column(t("part.description"), |card: &Link| {
+        text_or_empty(&card.description.clone().unwrap_or_default())
+    });
+    columns.insert(1, description);
+    link_table("cards", t("entry.cards"), &columns, cards)
+}
+
+fn story_view(chapters: &[String]) -> AnyView {
+    let chapter = |chapter: &String| view! { <li>{tr(&format!("chapter.{chapter}"))}</li> };
+    view! { <ol class="panel steps">{chapters.iter().map(chapter).collect_view()}</ol> }.into_any()
+}
+
+fn footer_view(footer: &Footer) -> AnyView {
+    let groups = footer.groups.iter();
+    let rows: Vec<_> = groups
+        .flat_map(|group| group.links.iter().map(move |link| (group, link)))
+        .collect();
+    let mut columns = link_columns(|(_, link): &(&FooterGroup, &Link)| link);
+    let group = column(t("column.group"), |(group, _): &(&FooterGroup, &Link)| {
+        let hidden = (!group.visible).then(|| view! { " (" {tr("visible.no")} ")" });
+        view! { {text_or_empty(&group.title)} {hidden} }.into_any()
+    });
+    columns.insert(1, group);
+    view! {
+        <p class="panel">{text_or_empty(&footer.note)}</p>
+        <h2>{tr("entry.groups")}</h2>
+        {link_table("links", t("entry.links"), &columns, &rows)}
+    }
+    .into_any()
 }
 
 fn station_view(station: &StationFacts) -> AnyView {

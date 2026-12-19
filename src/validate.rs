@@ -4,7 +4,7 @@ use std::{borrow::Cow, collections::BTreeSet, fmt};
 
 use time::{Date, OffsetDateTime, UtcOffset, format_description::well_known::Iso8601};
 
-use crate::content::{Body, Localized, StationFacts, TEXTS};
+use crate::content::{APPS, Body, CHAPTERS, Footer, Link, Localized, StationFacts, TEXTS};
 
 /// Longest texts of a station's facts, in characters.
 pub const SOURCE_LABEL: usize = 30;
@@ -12,6 +12,18 @@ pub const GROUP_TITLE: usize = 40;
 pub const FACT_LABEL: usize = 50;
 pub const FACT_VALUE: usize = 80;
 pub const FACT_NOTE: usize = 180;
+
+/// Longest texts of the links, in characters. The group title is `GROUP_TITLE`.
+pub const LINK_LABEL: usize = 24;
+pub const CARD_DESCRIPTION: usize = 140;
+pub const FOOTER_LABEL: usize = 80;
+pub const FOOTER_NOTE: usize = 40;
+
+/// Longest address and longest lists, as in the contract.
+const ADDRESS: usize = 300;
+const LINKS: usize = 8;
+const FOOTER_LINKS: usize = 10;
+const FOOTER_GROUPS: usize = 6;
 
 /// NFR-23: only the disclaimer may speak about being official, and it is not content.
 const CLAIMS: [&str; 5] = [
@@ -38,7 +50,7 @@ const DENIED: [&str; 6] = [
 #[derive(Clone, Debug, PartialEq)]
 pub struct Problem {
     pub document: String,
-    /// Text key, or a path in the station facts such as `groups[0].facts[2].value`. Empty: the whole document.
+    /// Text key, or a path in the other documents such as `groups[0].facts[2].value`. Empty: the whole document.
     pub key: String,
     /// `id` or `en`, for a rule on a text.
     pub language: Option<&'static str>,
@@ -62,6 +74,16 @@ pub enum Rule {
     UnknownSource,
     SourceUrl,
     AccessDate,
+    TooMany {
+        max: usize,
+    },
+    /// A link names one app or one address, not both and not none.
+    OneTarget,
+    UnknownApp,
+    Address,
+    NoneVisible,
+    /// Every chapter of the story once.
+    Chapters,
 }
 
 impl fmt::Display for Problem {
@@ -69,8 +91,8 @@ impl fmt::Display for Problem {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self.key.as_str() {
             "" => write!(f, "{}: ", self.document)?,
-            key if self.document.starts_with("station.") => write!(f, "{} {key}: ", self.document)?,
-            key => write!(f, "{key}: ")?,
+            key if TEXTS.iter().any(|text| text.key == key) => write!(f, "{key}: ")?,
+            key => write!(f, "{} {key}: ", self.document)?,
         }
         if let Some(language) = self.language {
             write!(f, "{language} ")?;
@@ -92,6 +114,12 @@ impl fmt::Display for Problem {
                 f.write_str("must be an https page on www. or bisnis.jakartamrt.co.id")
             }
             Rule::AccessDate => f.write_str("must be a date (YYYY-MM-DD) that is not after today"),
+            Rule::TooMany { max } => write!(f, "has more than {max} entries"),
+            Rule::OneTarget => f.write_str("must be an app or an address, and not both"),
+            Rule::UnknownApp => write!(f, "must be one of {}", APPS.join(", ")),
+            Rule::Address => f.write_str("must be an https address or a path on the site"),
+            Rule::NoneVisible => f.write_str("has no visible entry"),
+            Rule::Chapters => write!(f, "must have {} once each", CHAPTERS.join(", ")),
         }
     }
 }
@@ -125,6 +153,26 @@ pub fn problems(document: &str, body: &Body, today: Date) -> Vec<Problem> {
                 found.text(field.key, text, field.max);
             }
         }
+        Body::Links(links) if document == "app_links" => {
+            let description = Some(CARD_DESCRIPTION);
+            found.links("cards", links, LINKS, LINK_LABEL, description);
+        }
+        Body::Links(links) => {
+            found.links("links", links, LINKS, LINK_LABEL, None);
+            if !links.is_empty() && !links.iter().any(|link| link.visible) {
+                found.add("links", None, Rule::NoneVisible);
+            }
+        }
+        Body::Order(chapters) => {
+            let mut sorted: Vec<_> = chapters.iter().map(String::as_str).collect();
+            let mut all = CHAPTERS;
+            sorted.sort_unstable();
+            all.sort_unstable();
+            if sorted != all {
+                found.add("chapters", None, Rule::Chapters);
+            }
+        }
+        Body::Footer(footer) => found.footer(footer),
         Body::Station(facts) => found.station(facts, today),
     }
     found.problems
@@ -179,6 +227,73 @@ impl Found<'_> {
             self.add(&path, None, Rule::KeyFormat);
         } else if !used.insert(key) {
             self.add(&path, None, Rule::KeyRepeated);
+        }
+    }
+
+    fn size(&mut self, list: &str, count: usize, max: usize) {
+        if count == 0 {
+            self.add(list, None, Rule::NoEntries);
+        } else if count > max {
+            self.add(list, None, Rule::TooMany { max });
+        }
+    }
+
+    /// `description`: its longest length, where links have one.
+    fn links(
+        &mut self,
+        list: &str,
+        links: &[Link],
+        most: usize,
+        label: usize,
+        description: Option<usize>,
+    ) {
+        let mut keys = BTreeSet::new();
+        self.size(list, links.len(), most);
+        for (i, link) in links.iter().enumerate() {
+            let at = format!("{list}[{i}]");
+            self.key(format!("{at}.key"), &link.key, &mut keys);
+            self.text(&format!("{at}.label"), &link.label, label);
+            let of_description = format!("{at}.description");
+            match (description, &link.description) {
+                (Some(max), text) => {
+                    self.text(&of_description, &text.clone().unwrap_or_default(), max);
+                }
+                (None, Some(_)) => {
+                    let rule = Rule::Shape("there is no description here".into());
+                    self.add(&of_description, None, rule);
+                }
+                (None, None) => {}
+            }
+            match (&link.target.app, &link.target.href) {
+                (Some(app), None) => {
+                    if !APPS.contains(&app.as_str()) {
+                        self.add(&format!("{at}.app"), None, Rule::UnknownApp);
+                    }
+                }
+                (None, Some(href)) => {
+                    let at = format!("{at}.href");
+                    if length(href) > ADDRESS {
+                        self.add(&at, None, Rule::TooLong { max: ADDRESS });
+                    }
+                    if !is_address(href) {
+                        self.add(&at, None, Rule::Address);
+                    }
+                }
+                _ => self.add(&format!("{at}.href"), None, Rule::OneTarget),
+            }
+        }
+    }
+
+    fn footer(&mut self, footer: &Footer) {
+        let mut keys = BTreeSet::new();
+        self.text("footer.note", &footer.note, FOOTER_NOTE);
+        self.size("groups", footer.groups.len(), FOOTER_GROUPS);
+        for (i, group) in footer.groups.iter().enumerate() {
+            let at = format!("groups[{i}]");
+            self.key(format!("{at}.key"), &group.key, &mut keys);
+            self.text(&format!("{at}.title"), &group.title, GROUP_TITLE);
+            let list = format!("{at}.links");
+            self.links(&list, &group.links, FOOTER_LINKS, FOOTER_LABEL, None);
         }
     }
 
@@ -237,17 +352,18 @@ pub(crate) fn words(text: &str) -> String {
     format!(" {} ", words.join(" "))
 }
 
+fn is_hidden(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{feff}')
+}
+
 /// No control character (a line break is one), none that is invisible and could hide a word, and no HTML tag.
 fn is_plain(text: &str) -> bool {
-    let hidden = |c: char| {
-        c.is_control()
-            || matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
-                | '\u{2060}'..='\u{206f}' | '\u{feff}')
-    };
     let tag = |rest: &str| {
         rest.starts_with(|c: char| c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?'))
     };
-    !text.contains(hidden) && !text.split('<').skip(1).any(tag)
+    !text.contains(is_hidden) && !text.split('<').skip(1).any(tag)
 }
 
 /// `FactKey` in the contract.
@@ -256,6 +372,20 @@ fn is_key(key: &str) -> bool {
         && key
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// An https address or a path on the site, as `LinkTarget` in the contract: a browser reads `//host` and `/\host` as
+/// another site.
+fn is_address(text: &str) -> bool {
+    let rest = match text.strip_prefix('/') {
+        Some(path) => Some(path).filter(|path| !path.starts_with('/')),
+        None => text
+            .strip_prefix("https://")
+            .filter(|rest| !rest.is_empty()),
+    };
+    rest.is_some_and(|rest| {
+        !rest.contains(|c: char| c == '\\' || c.is_whitespace() || is_hidden(c))
+    })
 }
 
 /// The slash right after the host leaves no room for a port, user data or a longer host name.
@@ -283,7 +413,7 @@ pub fn date(text: &str) -> Option<Date> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::content::{Fact, FactGroup, FactSource};
+    use crate::content::{Fact, FactGroup, FactSource, FooterGroup, Target, from_bundle};
 
     fn day(text: &str) -> Date {
         date(text).unwrap()
@@ -510,6 +640,237 @@ mod tests {
             after(|s| s.groups[0].facts[1].source = "other".into()),
             [("groups[0].facts[1].source".into(), Rule::UnknownSource)]
         );
+    }
+
+    /// The problems of a document of the seed after `change`.
+    fn of_seed(document: &str, change: impl FnOnce(&mut Body)) -> Vec<(String, Rule)> {
+        let seed = from_bundle(include_bytes!("../seed/bundle.json")).unwrap();
+        let (_, mut body) = seed.into_iter().find(|(d, _)| *d == document).unwrap();
+        change(&mut body);
+        problems(document, &body, day("2026-12-20"))
+            .into_iter()
+            .map(|p| (p.key, p.rule))
+            .collect()
+    }
+
+    fn links(change: impl FnOnce(&mut Vec<Link>)) -> Vec<(String, Rule)> {
+        of_seed("navbar", |body| match body {
+            Body::Links(links) => change(links),
+            _ => panic!("links"),
+        })
+    }
+
+    fn cards(change: impl FnOnce(&mut Vec<Link>)) -> Vec<(String, Rule)> {
+        of_seed("app_links", |body| match body {
+            Body::Links(links) => change(links),
+            _ => panic!("cards"),
+        })
+    }
+
+    fn footer(change: impl FnOnce(&mut Footer)) -> Vec<(String, Rule)> {
+        of_seed("footer", |body| match body {
+            Body::Footer(footer) => change(footer),
+            _ => panic!("a footer"),
+        })
+    }
+
+    fn one(key: &str, rule: Rule) -> Vec<(String, Rule)> {
+        vec![(key.into(), rule)]
+    }
+
+    fn address(href: &str) -> Target {
+        Target {
+            app: None,
+            href: Some(href.into()),
+        }
+    }
+
+    #[test]
+    fn a_link_goes_to_one_app_or_one_address() {
+        let wrong = one("links[1].href", Rule::OneTarget);
+        assert_eq!(links(|l| l[1].target = Target::default()), wrong);
+        assert_eq!(links(|l| l[1].target.href = Some("/a".into())), wrong);
+        assert_eq!(
+            links(|l| l[1].target.app = Some("grafana".into())),
+            one("links[1].app", Rule::UnknownApp)
+        );
+        assert_eq!(
+            cards(|c| c[0].target = Target::default()),
+            one("cards[0].href", Rule::OneTarget)
+        );
+        assert_eq!(
+            footer(|f| f.groups[1].links[0].target = Target::default()),
+            one("groups[1].links[0].href", Rule::OneTarget)
+        );
+    }
+
+    #[test]
+    fn addresses_of_links() {
+        for href in [
+            "/",
+            "/#facts",
+            "/a/b?c=d",
+            "https://github.com/mrt3d-sim/web#licence",
+        ] {
+            assert_eq!(links(|l| l[0].target = address(href)), [], "{href}");
+        }
+        for href in [
+            "",
+            "facts",
+            "#facts",
+            "http://example.org/",
+            "https://",
+            "HTTPS://example.org/",
+            "javascript:alert(1)",
+            "data:text/html,x",
+            "//example.org",
+            "/\\example.org",
+            "/a\\b",
+            "https:\\\\example.org",
+            "https://example.org\\@evil.example",
+            " /a",
+            "/a b",
+            "/a\n",
+            "/\t/example.org",
+            "/a\u{202e}b",
+        ] {
+            assert_eq!(
+                links(|l| l[0].target = address(href)),
+                one("links[0].href", Rule::Address),
+                "{href:?}"
+            );
+        }
+        let long = |length: usize| format!("/{}", "a".repeat(length - 1));
+        assert_eq!(links(|l| l[0].target = address(&long(300))), []);
+        assert_eq!(
+            links(|l| l[0].target = address(&long(301))),
+            one("links[0].href", Rule::TooLong { max: 300 })
+        );
+    }
+
+    #[test]
+    fn links_have_keys_and_texts() {
+        assert_eq!(
+            links(|l| l[1].key = "viewer".into()),
+            one("links[1].key", Rule::KeyRepeated)
+        );
+        assert_eq!(
+            cards(|c| c[1].key = "A b".into()),
+            one("cards[1].key", Rule::KeyFormat)
+        );
+        // Unique in its list only.
+        assert_eq!(footer(|f| f.groups[0].links[0].key = "viewer".into()), []);
+        assert_eq!(
+            footer(|f| f.groups[1].key = f.groups[0].key.clone()),
+            one("groups[1].key", Rule::KeyRepeated)
+        );
+        let long = |max: usize| both(&"a".repeat(max + 1));
+        for (found, key, max) in [
+            (links(|l| l[0].label = long(24)), "links[0].label", 24),
+            (cards(|c| c[0].label = long(24)), "cards[0].label", 24),
+            (
+                cards(|c| c[0].description = Some(long(140))),
+                "cards[0].description",
+                140,
+            ),
+            (footer(|f| f.note = long(40)), "footer.note", 40),
+            (
+                footer(|f| f.groups[0].title = long(40)),
+                "groups[0].title",
+                40,
+            ),
+            (
+                footer(|f| f.groups[0].links[0].label = long(80)),
+                "groups[0].links[0].label",
+                80,
+            ),
+        ] {
+            let expected = (key.to_owned(), Rule::TooLong { max });
+            assert_eq!(found, [expected.clone(), expected]);
+        }
+        assert_eq!(
+            cards(|c| c[0].description = None),
+            vec![("cards[0].description".to_owned(), Rule::Empty); 2]
+        );
+        let found = links(|l| l[0].description = Some(both("x")));
+        assert!(matches!(&found[..], [(_, Rule::Shape(_))]), "{found:?}");
+    }
+
+    #[test]
+    fn the_lists_have_the_sizes_of_the_contract() {
+        let fill = |list: &mut Vec<Link>, count: usize| {
+            list.truncate(1);
+            for i in 1..count {
+                let key = format!("link-{i}");
+                list.push(Link {
+                    key,
+                    ..list[0].clone()
+                });
+            }
+        };
+        assert_eq!(links(Vec::clear), one("links", Rule::NoEntries));
+        assert_eq!(links(|l| fill(l, 8)), []);
+        assert_eq!(
+            links(|l| fill(l, 9)),
+            one("links", Rule::TooMany { max: 8 })
+        );
+        assert_eq!(cards(Vec::clear), one("cards", Rule::NoEntries));
+        assert_eq!(
+            cards(|c| fill(c, 9)),
+            one("cards", Rule::TooMany { max: 8 })
+        );
+        assert_eq!(
+            footer(|f| f.groups[0].links.clear()),
+            one("groups[0].links", Rule::NoEntries)
+        );
+        assert_eq!(footer(|f| fill(&mut f.groups[0].links, 10)), []);
+        assert_eq!(
+            footer(|f| fill(&mut f.groups[0].links, 11)),
+            one("groups[0].links", Rule::TooMany { max: 10 })
+        );
+        assert_eq!(footer(|f| f.groups.clear()), one("groups", Rule::NoEntries));
+        assert_eq!(
+            footer(|f| {
+                for i in f.groups.len()..7 {
+                    f.groups.push(FooterGroup {
+                        key: format!("group-{i}"),
+                        ..f.groups[0].clone()
+                    });
+                }
+            }),
+            one("groups", Rule::TooMany { max: 6 })
+        );
+    }
+
+    #[test]
+    fn the_navbar_has_a_visible_link() {
+        assert_eq!(
+            links(|l| l.iter_mut().skip(1).for_each(|l| l.visible = false)),
+            []
+        );
+        assert_eq!(
+            links(|l| l.iter_mut().for_each(|l| l.visible = false)),
+            one("links", Rule::NoneVisible)
+        );
+    }
+
+    #[test]
+    fn the_story_has_every_chapter_once() {
+        let order = |chapters: &[&str]| {
+            of_seed("story_order", |body| {
+                *body = Body::Order(chapters.iter().map(|c| (*c).into()).collect());
+            })
+        };
+        assert_eq!(order(&["dashboard", "incident", "clock", "view"]), []);
+        for wrong in [
+            &[][..],
+            &["view", "clock", "incident"],
+            &["view", "clock", "incident", "view"],
+            &["view", "clock", "incident", "other"],
+            &["view", "clock", "incident", "dashboard", "view"],
+        ] {
+            assert_eq!(order(wrong), one("chapters", Rule::Chapters));
+        }
     }
 
     #[test]

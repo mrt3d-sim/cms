@@ -3,7 +3,10 @@
 
 use std::collections::HashMap;
 
-use crate::content::{Body, Fact, FactGroup, FactSource, Localized, StationFacts, TEXTS, Texts};
+use crate::content::{
+    Body, CHAPTERS, Fact, FactGroup, FactSource, Footer, FooterGroup, Link, Localized,
+    StationFacts, TEXTS, Target, Texts,
+};
 
 /// What the form of the editor sends.
 pub struct Submitted {
@@ -18,13 +21,22 @@ pub fn read(document: &str, pairs: Vec<(String, String)>) -> Option<Submitted> {
     let mut form = Form(pairs.into_iter().collect());
     let rev = form.take("rev")?.parse().ok()?;
     let change = form.take("change");
-    let body = match document.strip_prefix("station.") {
-        Some(station) => Body::Station(form.station(station)?),
-        None => {
-            let fields = TEXTS.iter().filter(|field| field.document == document);
-            let texts = fields.map(|field| Some((field.key, form.text(field.key)?)));
-            Body::Texts(Texts(texts.collect::<Option<_>>()?))
+    let body = match document {
+        "navbar" => Body::Links(form.list("links", Form::link)?),
+        "app_links" => Body::Links(form.list("cards", Form::card)?),
+        "story_order" => {
+            let chapters = form.list("chapters", |_, _, chapter| Some(chapter))?;
+            Body::Order(Some(chapters).filter(|chapters| chapters.len() == CHAPTERS.len())?)
         }
+        "footer" => Body::Footer(form.footer()?),
+        _ => match document.strip_prefix("station.") {
+            Some(station) => Body::Station(form.station(station)?),
+            None => {
+                let fields = TEXTS.iter().filter(|field| field.document == document);
+                let texts = fields.map(|field| Some((field.key, form.text(field.key)?)));
+                Body::Texts(Texts(texts.collect::<Option<_>>()?))
+            }
+        },
     };
     form.0.is_empty().then_some(Submitted { rev, body, change })
 }
@@ -58,6 +70,53 @@ impl Form {
                 None => return Some(entries),
             }
         }
+    }
+
+    /// The box after the hidden "no" says "yes", so a form without either did not arrive whole.
+    fn visible(&mut self, at: &str) -> Option<bool> {
+        match self.take(&format!("{at}.visible"))?.as_str() {
+            "yes" => Some(true),
+            "no" => Some(false),
+            _ => None,
+        }
+    }
+
+    fn link(&mut self, at: &str, key: String) -> Option<Link> {
+        let mut choice = |name: &str| {
+            let value = self.take(&format!("{at}.{name}"))?;
+            Some(Some(value).filter(|value| !value.is_empty()))
+        };
+        Some(Link {
+            key,
+            target: Target {
+                app: choice("app")?,
+                href: choice("href")?,
+            },
+            label: self.text(&format!("{at}.label"))?,
+            description: None,
+            visible: self.visible(at)?,
+        })
+    }
+
+    fn card(&mut self, at: &str, key: String) -> Option<Link> {
+        Some(Link {
+            description: Some(self.text(&format!("{at}.description"))?),
+            ..self.link(at, key)?
+        })
+    }
+
+    fn footer(&mut self) -> Option<Footer> {
+        Some(Footer {
+            note: self.text("footer.note")?,
+            groups: self.list("groups", |form, at, key| {
+                Some(FooterGroup {
+                    key,
+                    title: form.text(&format!("{at}.title"))?,
+                    links: form.list(&format!("{at}.links"), Self::link)?,
+                    visible: form.visible(at)?,
+                })
+            })?,
+        })
     }
 
     fn station(&mut self, station_id: &str) -> Option<StationFacts> {
@@ -97,34 +156,36 @@ impl Form {
 /// Does what a button of a list says: `add groups[0].facts`, `up sources[1]`, `down …`, `remove …`. Returns the place
 /// that the page should show next: the entry, or the list after a removal.
 pub fn change(body: &mut Body, change: &str) -> Option<String> {
-    let Body::Station(station) = body else {
-        return None;
-    };
     let (action, at) = change.split_once(' ')?;
+    if matches!(body, Body::Order(_)) && !matches!(action, "up" | "down") {
+        return None;
+    }
     if action == "add" {
-        let last = match at {
-            "sources" => push(&mut station.sources),
-            "groups" => push(&mut station.groups),
-            _ => push(facts(station, at)?),
-        };
-        return Some(format!("{at}[{last}]"));
+        return Some(format!("{at}[{}]", list_of(body, at)?.push()));
     }
     let (list, i) = split_index(at)?;
-    let next = match list {
-        "sources" => edit(&mut station.sources, action, i),
-        "groups" => edit(&mut station.groups, action, i),
-        _ => edit(facts(station, list)?, action, i),
-    }?;
-    Some(match next {
+    Some(match list_of(body, list)?.edit(action, i)? {
         Some(i) => format!("{list}[{i}]"),
         None => list.into(),
     })
 }
 
-fn facts<'a>(station: &'a mut StationFacts, list: &str) -> Option<&'a mut Vec<Fact>> {
-    let (groups, i) = split_index(list.strip_suffix(".facts")?)?;
-    let group = station.groups.get_mut(i).filter(|_| groups == "groups");
-    Some(&mut group?.facts)
+/// The list at a path such as `sources` or `groups[0].facts`.
+fn list_of<'a>(body: &'a mut Body, list: &str) -> Option<&'a mut dyn List> {
+    let inner = |name: &str| {
+        let (list, i) = split_index(list.strip_suffix(name)?)?;
+        (list == "groups").then_some(i)
+    };
+    Some(match (body, list) {
+        (Body::Links(links), "links" | "cards") => links,
+        (Body::Order(chapters), "chapters") => chapters,
+        (Body::Footer(footer), "groups") => &mut footer.groups,
+        (Body::Footer(footer), _) => &mut footer.groups.get_mut(inner(".links")?)?.links,
+        (Body::Station(station), "sources") => &mut station.sources,
+        (Body::Station(station), "groups") => &mut station.groups,
+        (Body::Station(station), _) => &mut station.groups.get_mut(inner(".facts")?)?.facts,
+        _ => return None,
+    })
 }
 
 /// "groups[0].facts[2]" is the list "groups[0].facts" and 2.
@@ -133,27 +194,35 @@ pub fn split_index(at: &str) -> Option<(&str, usize)> {
     Some((list, i.parse().ok()?))
 }
 
-fn push<T: Default>(list: &mut Vec<T>) -> usize {
-    list.push(T::default());
-    list.len() - 1
+trait List {
+    /// The place of the new entry.
+    fn push(&mut self) -> usize;
+    /// The new place of the entry; `Some(None)` when it is gone and `None` when the action is not possible.
+    fn edit(&mut self, action: &str, i: usize) -> Option<Option<usize>>;
 }
 
-/// The new place of the entry; `Some(None)` when it is gone and `None` when the action is not possible.
-fn edit<T>(list: &mut Vec<T>, action: &str, i: usize) -> Option<Option<usize>> {
-    if i >= list.len() {
-        return None;
+impl<T: Default> List for Vec<T> {
+    fn push(&mut self) -> usize {
+        self.push(T::default());
+        self.len() - 1
     }
-    let to = match action {
-        "remove" => {
-            list.remove(i);
-            return Some(None);
+
+    fn edit(&mut self, action: &str, i: usize) -> Option<Option<usize>> {
+        if i >= self.len() {
+            return None;
         }
-        "up" => i.checked_sub(1)?,
-        "down" => Some(i + 1).filter(|&to| to < list.len())?,
-        _ => return None,
-    };
-    list.swap(i, to);
-    Some(Some(to))
+        let to = match action {
+            "remove" => {
+                self.remove(i);
+                return Some(None);
+            }
+            "up" => i.checked_sub(1)?,
+            "down" => Some(i + 1).filter(|&to| to < self.len())?,
+            _ => return None,
+        };
+        self.swap(i, to);
+        Some(Some(to))
+    }
 }
 
 #[cfg(test)]
@@ -168,10 +237,42 @@ mod tests {
             add(&format!("{name}.id"), &text.id);
             add(&format!("{name}.en"), &text.en);
         };
+        let visible = |visible| if visible { "yes" } else { "no" };
+        let links = |add: &mut dyn FnMut(&str, &str), list: &str, links: &[Link]| {
+            for (i, link) in links.iter().enumerate() {
+                let at = format!("{list}[{i}]");
+                add(&format!("{at}.key"), &link.key);
+                text(add, &format!("{at}.label"), &link.label);
+                if let Some(description) = &link.description {
+                    text(add, &format!("{at}.description"), description);
+                }
+                let target = link.target.clone();
+                add(&format!("{at}.app"), &target.app.unwrap_or_default());
+                add(&format!("{at}.href"), &target.href.unwrap_or_default());
+                add(&format!("{at}.visible"), visible(link.visible));
+            }
+        };
         match body {
             Body::Texts(texts) => {
                 for field in TEXTS.iter().filter(|field| field.document == document) {
                     text(&mut add, field.key, &texts.0[field.key]);
+                }
+            }
+            Body::Links(cards) if document == "app_links" => links(&mut add, "cards", cards),
+            Body::Links(navbar) => links(&mut add, "links", navbar),
+            Body::Order(chapters) => {
+                for (i, chapter) in chapters.iter().enumerate() {
+                    add(&format!("chapters[{i}].key"), chapter);
+                }
+            }
+            Body::Footer(footer) => {
+                text(&mut add, "footer.note", &footer.note);
+                for (i, group) in footer.groups.iter().enumerate() {
+                    let at = format!("groups[{i}]");
+                    add(&format!("{at}.key"), &group.key);
+                    text(&mut add, &format!("{at}.title"), &group.title);
+                    add(&format!("{at}.visible"), visible(group.visible));
+                    links(&mut add, &format!("{at}.links"), &group.links);
                 }
             }
             Body::Station(station) => {
@@ -280,5 +381,67 @@ mod tests {
             assert_eq!(format!("|{}", counts.join(",")), facts, "{action}");
         }
         assert_eq!(change(&mut Body::empty("hero"), "add sources"), None);
+    }
+
+    #[test]
+    fn buttons_change_the_links_and_the_story() {
+        let mut footer = Body::empty("footer");
+        for (action, place) in [
+            ("add groups", Some("groups[0]")),
+            ("add groups[0].links", Some("groups[0].links[0]")),
+            ("add groups[0].links", Some("groups[0].links[1]")),
+            ("up groups[0].links[1]", Some("groups[0].links[0]")),
+            ("remove groups[0].links[0]", Some("groups[0].links")),
+            ("add groups[1].links", None),
+            ("add groups[0].facts", None),
+            ("add links", None),
+        ] {
+            assert_eq!(change(&mut footer, action).as_deref(), place, "{action}");
+        }
+        let Body::Footer(footer) = footer else {
+            panic!("a footer")
+        };
+        assert_eq!(footer.groups[0].links, [Link::default()]);
+        // Nobody adds a link in order to hide it.
+        assert!(footer.groups[0].visible && footer.groups[0].links[0].visible);
+
+        let mut story = Body::empty("story_order");
+        assert_eq!(
+            change(&mut story, "down chapters[0]").as_deref(),
+            Some("chapters[1]")
+        );
+        let order = ["clock", "view", "incident", "dashboard"].map(String::from);
+        assert_eq!(story, Body::Order(order.into()));
+        for action in ["remove chapters[0]", "add chapters", "up chapters[0]"] {
+            assert_eq!(change(&mut story, action), None, "{action}");
+        }
+    }
+
+    #[test]
+    fn a_box_that_is_not_ticked_is_no() {
+        let pairs = |last: &[(&str, &str)]| {
+            let link = [
+                ("rev", "0"),
+                ("links[0].key", "a"),
+                ("links[0].label.id", "A"),
+                ("links[0].label.en", "A"),
+                ("links[0].app", "viewer"),
+                ("links[0].href", ""),
+            ];
+            let all = link.iter().chain(last);
+            all.map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+                .collect()
+        };
+        let (no, yes) = (("links[0].visible", "no"), ("links[0].visible", "yes"));
+        for (last, visible) in [(&[no][..], false), (&[no, yes], true)] {
+            let Body::Links(links) = read("navbar", pairs(last)).unwrap().body else {
+                panic!("links")
+            };
+            assert_eq!(links[0].visible, visible);
+            assert_eq!(links[0].target.app.as_deref(), Some("viewer"));
+            assert_eq!(links[0].target.href, None);
+        }
+        assert!(read("navbar", pairs(&[])).is_none());
+        assert!(read("navbar", pairs(&[("links[0].visible", "x")])).is_none());
     }
 }

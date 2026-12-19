@@ -1,6 +1,10 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "texts": {
+    "meta.title": {
+      "id": "Simulasi Stasiun 3D",
+      "en": "3D Station Simulation"
+    },
     "meta.description": {
       "id": "Simulasi 3D stasiun MRT Jakarta Bundaran HI: apa, mengapa, dan bagaimana. Konsep/demo dengan data simulasi.",
       "en": "3D simulation of Bundaran HI, an underground MRT Jakarta station: what, why and how. Concept/demo with simulated data."
@@ -186,8 +190,32 @@
       "en": "How it works"
     },
     "how.body": {
-      "id": "Simulator Go menerbitkan kejadian ke RabbitMQ. API Go + Gin meneruskannya lewat WebSocket ke dasbor dan tampilan 3D. Kontrak ditulis dalam OpenAPI dan AsyncAPI, dan semuanya berjalan lokal di satu laptop dengan docker compose.",
-      "en": "A Go simulator publishes events to RabbitMQ. A Go + Gin API relays them over WebSocket to the dashboard and the 3D view. Contracts are written in OpenAPI and AsyncAPI, and everything runs locally on one laptop with docker compose."
+      "id": "Simulator Go menerbitkan kejadian ke RabbitMQ. API Go + Gin meneruskannya lewat WebSocket ke dasbor dan tampilan 3D. Kontrak ditulis dalam OpenAPI dan AsyncAPI, dan semuanya bisa dijalankan di satu laptop dengan docker compose.",
+      "en": "A Go simulator publishes events to RabbitMQ. A Go + Gin API relays them over WebSocket to the dashboard and the 3D view. Contracts are written in OpenAPI and AsyncAPI, and everything can run on one laptop with docker compose."
+    },
+    "jump.label": {
+      "id": "Di halaman ini",
+      "en": "On this page"
+    },
+    "jump.about": {
+      "id": "Mengapa dan cara kerja",
+      "en": "Why and how"
+    },
+    "jump.facts": {
+      "id": "Fakta stasiun",
+      "en": "Station facts"
+    },
+    "jump.links": {
+      "id": "Aplikasi",
+      "en": "Apps"
+    },
+    "architecture.title": {
+      "id": "Arsitektur",
+      "en": "Architecture"
+    },
+    "architecture.intro": {
+      "id": "Simulator menerbitkan kejadian ke broker, API meneruskannya ke klien lewat WebSocket, dan perintah mengalir kembali ke simulator. Terpisah dari itu, layanan konten menerbitkan teks dan fakta stasiun di halaman ini sebagai komit. Satu layanan masuk memberi tahu setiap aplikasi siapa yang boleh mengendalikan simulasi atau mengubah konten.",
+      "en": "The simulator publishes events to a broker, the API relays them to clients over WebSocket, and commands flow back to the simulator. Separately, a content service publishes the texts and station facts of this page as a commit. One sign-in service tells every app who may control the simulation or edit content."
     },
     "facts.title": {
       "id": "Fakta stasiun Bundaran HI",
@@ -201,37 +229,17 @@
       "id": "Buka aplikasi",
       "en": "Open the apps"
     },
-    "links.dashboard.name": {
-      "id": "Dasbor",
-      "en": "Dashboard"
-    },
-    "links.dashboard.desc": {
-      "id": "Panel operasi 2D: grafik okupansi jalur, kepadatan peron, fasilitas, peringatan, dan kontrol simulasi.",
-      "en": "2D operations panel: the track-occupancy graph, platform crowding, facilities, alerts and simulation controls."
-    },
-    "links.viewer.name": {
-      "id": "Tampilan 3D",
-      "en": "3D view"
-    },
-    "links.viewer.desc": {
-      "id": "Stasiun, kereta, dan kepadatan penumpang dalam 3D.",
-      "en": "The station, trains and crowd density in 3D."
-    },
-    "links.apiDocs.name": {
-      "id": "Dokumentasi API",
-      "en": "API docs"
-    },
-    "links.apiDocs.desc": {
-      "id": "Referensi OpenAPI dan AsyncAPI beserta panduan.",
-      "en": "OpenAPI and AsyncAPI reference with guides."
-    },
     "links.howToRun": {
       "id": "cara menjalankan",
       "en": "how to run them"
     },
     "links.note": {
-      "id": "Ketiganya berjalan di komputer lokal. Kalau aplikasi tidak terbuka, jalankan dulu:",
-      "en": "All three run on the local machine. If an app does not open, start it first:"
+      "id": "Semua aplikasi berjalan di komputer lokal. Kalau aplikasi tidak terbuka, jalankan dulu:",
+      "en": "All of them run on the local machine. If an app does not open, start it first:"
+    },
+    "links.localHint": {
+      "id": "Aplikasi lokal; jalankan dulu",
+      "en": "Local app; start it first"
     },
     "notFound.title": {
       "id": "Halaman tidak ditemukan",
@@ -244,11 +252,280 @@
     "notFound.home": {
       "id": "Ke beranda",
       "en": "Go to the home page"
+    }
+  },
+  "navbar": [
+    {
+      "key": "viewer",
+      "label": {
+        "id": "Tampilan 3D",
+        "en": "3D view"
+      },
+      "target": {
+        "app": "viewer"
+      },
+      "visible": true
     },
-    "footer.note": {
+    {
+      "key": "dashboard",
+      "label": {
+        "id": "Dasbor",
+        "en": "Dashboard"
+      },
+      "target": {
+        "app": "dashboard"
+      },
+      "visible": true
+    },
+    {
+      "key": "api-docs",
+      "label": {
+        "id": "Dokumentasi API",
+        "en": "API docs"
+      },
+      "target": {
+        "app": "api-docs"
+      },
+      "visible": true
+    },
+    {
+      "key": "cms",
+      "label": {
+        "id": "CMS",
+        "en": "CMS"
+      },
+      "target": {
+        "app": "cms"
+      },
+      "visible": true
+    }
+  ],
+  "story_order": [
+    "view",
+    "clock",
+    "incident",
+    "dashboard"
+  ],
+  "app_links": [
+    {
+      "key": "viewer",
+      "label": {
+        "id": "Tampilan 3D",
+        "en": "3D view"
+      },
+      "description": {
+        "id": "Stasiun, kereta, dan kepadatan penumpang dalam 3D.",
+        "en": "The station, trains and crowd density in 3D."
+      },
+      "target": {
+        "app": "viewer"
+      },
+      "visible": true
+    },
+    {
+      "key": "dashboard",
+      "label": {
+        "id": "Dasbor",
+        "en": "Dashboard"
+      },
+      "description": {
+        "id": "Panel operasi 2D: grafik okupansi jalur, kepadatan peron, fasilitas, peringatan, dan kontrol simulasi.",
+        "en": "2D operations panel: the track-occupancy graph, platform crowding, facilities, alerts and simulation controls."
+      },
+      "target": {
+        "app": "dashboard"
+      },
+      "visible": true
+    },
+    {
+      "key": "api-docs",
+      "label": {
+        "id": "Dokumentasi API",
+        "en": "API docs"
+      },
+      "description": {
+        "id": "Referensi OpenAPI dan AsyncAPI beserta panduan.",
+        "en": "OpenAPI and AsyncAPI reference with guides."
+      },
+      "target": {
+        "app": "api-docs"
+      },
+      "visible": true
+    },
+    {
+      "key": "cms",
+      "label": {
+        "id": "CMS",
+        "en": "CMS"
+      },
+      "description": {
+        "id": "Kelola teks dan fakta halaman ini, pengguna, dan perannya. Perlu masuk.",
+        "en": "Manage the texts and facts of this page, its users and their roles. Needs sign-in."
+      },
+      "target": {
+        "app": "cms"
+      },
+      "visible": true
+    }
+  ],
+  "footer": {
+    "note": {
       "id": "Simulasi Stasiun 3D",
       "en": "3D Station Simulation"
-    }
+    },
+    "groups": [
+      {
+        "key": "page",
+        "title": {
+          "id": "Di halaman ini",
+          "en": "On this page"
+        },
+        "links": [
+          {
+            "key": "about",
+            "label": {
+              "id": "Mengapa dan cara kerja",
+              "en": "Why and how"
+            },
+            "target": {
+              "href": "/#why"
+            },
+            "visible": true
+          },
+          {
+            "key": "architecture",
+            "label": {
+              "id": "Arsitektur",
+              "en": "Architecture"
+            },
+            "target": {
+              "href": "/#architecture"
+            },
+            "visible": true
+          },
+          {
+            "key": "facts",
+            "label": {
+              "id": "Fakta stasiun",
+              "en": "Station facts"
+            },
+            "target": {
+              "href": "/#facts"
+            },
+            "visible": true
+          },
+          {
+            "key": "apps",
+            "label": {
+              "id": "Aplikasi",
+              "en": "Apps"
+            },
+            "target": {
+              "href": "/#links"
+            },
+            "visible": true
+          }
+        ],
+        "visible": true
+      },
+      {
+        "key": "apps",
+        "title": {
+          "id": "Aplikasi dan kode",
+          "en": "Apps and code"
+        },
+        "links": [
+          {
+            "key": "viewer",
+            "label": {
+              "id": "Tampilan 3D",
+              "en": "3D view"
+            },
+            "target": {
+              "app": "viewer"
+            },
+            "visible": true
+          },
+          {
+            "key": "dashboard",
+            "label": {
+              "id": "Dasbor",
+              "en": "Dashboard"
+            },
+            "target": {
+              "app": "dashboard"
+            },
+            "visible": true
+          },
+          {
+            "key": "api-docs",
+            "label": {
+              "id": "Dokumentasi API",
+              "en": "API docs"
+            },
+            "target": {
+              "app": "api-docs"
+            },
+            "visible": true
+          },
+          {
+            "key": "cms",
+            "label": {
+              "id": "CMS",
+              "en": "CMS"
+            },
+            "target": {
+              "app": "cms"
+            },
+            "visible": true
+          },
+          {
+            "key": "source",
+            "label": {
+              "id": "Kode sumber",
+              "en": "Source code"
+            },
+            "target": {
+              "href": "https://github.com/mrt3d-sim/web"
+            },
+            "visible": true
+          },
+          {
+            "key": "licence",
+            "label": {
+              "id": "Lisensi: MIT (kode), CC BY 4.0 (dokumen)",
+              "en": "Licence: MIT (code), CC BY 4.0 (docs)"
+            },
+            "target": {
+              "href": "https://github.com/mrt3d-sim/web/blob/main/README.md#licence"
+            },
+            "visible": true
+          }
+        ],
+        "visible": true
+      },
+      {
+        "key": "credit",
+        "title": {
+          "id": "Pembuat",
+          "en": "Author"
+        },
+        "links": [
+          {
+            "key": "author",
+            "label": {
+              "id": "Dibuat oleh Dida Patria · github.com/didapatria",
+              "en": "Built by Dida Patria · github.com/didapatria"
+            },
+            "target": {
+              "href": "https://github.com/didapatria"
+            },
+            "visible": true
+          }
+        ],
+        "visible": true
+      }
+    ]
   },
   "facts": [
     {

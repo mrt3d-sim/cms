@@ -21,6 +21,7 @@ use axum::{
 use base64::{Engine, prelude::BASE64_STANDARD};
 use cms::{
     auth::Publisher,
+    push::Pusher,
     store::{self, Seen},
 };
 use common::{
@@ -500,5 +501,30 @@ async fn the_command_pushes_the_latest_release() {
     let (ok, log) = push(&db, &github, KEY).await;
     assert!(ok && log.contains("pushed before"), "{log}");
     assert_eq!(github.repo().requests.len(), requests);
+    db.drop().await;
+}
+
+/// `web` cannot read it, so its build would fail.
+#[tokio::test]
+async fn a_release_of_version_1_is_not_pushed() {
+    let Some(db) = TestDb::create("push_old").await else {
+        return;
+    };
+    let pool = db.pool().await;
+    common::fill_as_version_1(&pool, common::OLD_SEED).await;
+    cms::migrate(&pool).await.unwrap();
+    let github = GitHub::start(SEED).await;
+    let config = FakeAuth::start()
+        .await
+        .config(&[("CMS_GITHUB_KEY", KEY), ("CMS_GITHUB_API_URL", &github.url)]);
+    let pusher = Pusher::new(&config).unwrap();
+    let error = pusher.push(&pool).await.unwrap_err().to_string();
+    assert!(error.contains("publish once in the admin"), "{error}");
+    assert!(github.repo().commits.is_empty());
+
+    let publisher = FakeAuth::start().await.publisher("dida").await;
+    store::publish(&pool, None, &publisher).await.unwrap();
+    pusher.push(&pool).await.unwrap();
+    assert_eq!(github.repo().commits.len(), 1);
     db.drop().await;
 }

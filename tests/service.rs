@@ -15,8 +15,12 @@ use axum::{
     body::{Body, to_bytes},
     http::{HeaderMap, Request, header::AUTHORIZATION},
 };
-use cms::{auth::Publisher, content::TEXTS, store};
-use common::{PREVIEW_KEY, SEED, TestDb, cms, config, required};
+use cms::{
+    auth::Publisher,
+    content::{DOCUMENTS, TEXTS},
+    store,
+};
+use common::{OLD_SEED, PREVIEW_KEY, SEED, TestDb, cms, config, fill_as_version_1, required};
 use serde_json::{Value, json};
 use sqlx::{ConnectOptions, PgPool};
 use tower::ServiceExt;
@@ -255,6 +259,29 @@ async fn responses_match_the_contract() {
 }
 
 #[tokio::test]
+async fn a_release_of_version_1_keeps_its_bytes() {
+    let Some(contract) = contract() else { return };
+    let Some(db) = TestDb::create("contract_old").await else {
+        return;
+    };
+    let pool = db.pool().await;
+    fill_as_version_1(&pool, OLD_SEED).await;
+    cms::migrate(&pool).await.unwrap();
+    for (path, of) in [
+        ("/api/v1/releases/latest", "/api/v1/releases/latest"),
+        ("/api/v1/releases/1", "/api/v1/releases/{release_id}"),
+    ] {
+        let response = get(&pool, path).await;
+        check(&contract, of, &response);
+        assert!(response.bytes == OLD_SEED, "{path}");
+    }
+    let key = format!("Bearer {PREVIEW_KEY}");
+    let preview = get_as(&pool, "/api/v1/preview", &key).await;
+    assert_eq!(preview.json()["schema_version"], 2);
+    db.drop().await;
+}
+
+#[tokio::test]
 async fn other_origins_may_only_read_health_and_releases() {
     const DOCS: &str = "http://localhost:4322";
     let pool = unreachable_pool();
@@ -377,7 +404,7 @@ async fn process_migrates_serves_and_stops_on_sigterm() {
         .fetch_one(&db.pool().await)
         .await
         .unwrap();
-    assert_eq!(tables, 5);
+    assert_eq!(tables, 7);
 
     let kill = format!("kill -TERM {}", process.id());
     assert!(
@@ -396,23 +423,65 @@ async fn process_migrates_serves_and_stops_on_sigterm() {
     db.drop().await;
 }
 
+/// Runs `cms <command>` with a bundle on stdin. Whether it went well, and what it logged.
+fn run(dsn: &str, command: &str, bundle: &[u8]) -> (bool, String) {
+    let mut process = cms(dsn).arg(command).stdin(Stdio::piped()).spawn().unwrap();
+    process.stdin.take().unwrap().write_all(bundle).unwrap();
+    let output = process.wait_with_output().unwrap();
+    let log = String::from_utf8(output.stdout).unwrap();
+    (output.status.success(), log)
+}
+
+#[tokio::test]
+async fn process_seeds_an_empty_cms_once() {
+    let Some(db) = TestDb::create("seed").await else {
+        return;
+    };
+    let dsn = db.options.to_url_lossy().to_string();
+    let (ok, log) = run(&dsn, "seed", b"{}");
+    assert!(!ok, "an empty cms needs a bundle: {log}");
+
+    // As two people who run `make up` at once, with the bundle of either version.
+    let logs = std::thread::scope(|scope| {
+        let runs = [OLD_SEED, SEED].map(|bundle| scope.spawn(|| run(&dsn, "seed", bundle)));
+        runs.map(|run| run.join().unwrap())
+    });
+    assert!(logs.iter().all(|(ok, _)| *ok), "{logs:?}");
+    let imported = logs.iter().filter(|(_, log)| log.contains("\"imported\""));
+    assert_eq!(imported.count(), 1, "{logs:?}");
+    let nothing = logs
+        .iter()
+        .filter(|(_, log)| log.contains("nothing changed"));
+    assert_eq!(nothing.count(), 1, "{logs:?}");
+
+    let pool = db.pool().await;
+    let first = store::latest_release(&pool).await.unwrap().unwrap();
+    assert_eq!(first.id, 1);
+    let version = serde_json::from_slice::<Value>(&first.bundle).unwrap();
+    assert_eq!(version["schema_version"], 2);
+    // Whatever comes later: the service has content.
+    for bundle in [SEED, OLD_SEED, b"not a bundle"] {
+        let (ok, log) = run(&dsn, "seed", bundle);
+        assert!(ok && log.contains("nothing changed"), "{log}");
+    }
+    let (ok, log) = run(&dsn, "import", SEED);
+    assert!(!ok && log.contains("already"), "{log}");
+    let saves: i64 = sqlx::query_scalar("SELECT count(*) FROM cms.revisions")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(saves as usize, DOCUMENTS.len());
+    assert_eq!(store::latest_id(&pool).await.unwrap(), 1);
+    db.drop().await;
+}
+
 #[tokio::test]
 async fn process_imports_stdin_into_an_empty_cms_only() {
     let Some(db) = TestDb::create("import").await else {
         return;
     };
     let dsn = db.options.to_url_lossy().to_string();
-    let import = |bundle: &[u8]| {
-        let mut process = cms(&dsn)
-            .arg("import")
-            .stdin(Stdio::piped())
-            .spawn()
-            .unwrap();
-        process.stdin.take().unwrap().write_all(bundle).unwrap();
-        let output = process.wait_with_output().unwrap();
-        let log = String::from_utf8(output.stdout).unwrap();
-        (output.status.success(), log)
-    };
+    let import = |bundle: &[u8]| run(&dsn, "import", bundle);
 
     let invalid = String::from_utf8(SEED.into())
         .unwrap()

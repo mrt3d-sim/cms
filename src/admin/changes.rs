@@ -3,7 +3,7 @@
 use leptos::prelude::*;
 
 use crate::{
-    content::{Body, Localized},
+    content::{Body, Localized, TEXTS},
     diff::{Change, diff},
     i18n::{join, t, tr},
     icons::{Icon, icon},
@@ -28,6 +28,12 @@ pub fn advice(rule: &Rule) -> Localized {
         Rule::UnknownSource => t("rule.source"),
         Rule::SourceUrl => t("rule.url"),
         Rule::AccessDate => t("rule.date"),
+        Rule::TooMany { max } => t("rule.too_many").with("max", *max),
+        Rule::OneTarget => t("rule.target"),
+        Rule::UnknownApp => t("rule.app"),
+        Rule::Address => t("rule.address"),
+        Rule::NoneVisible => t("rule.visible"),
+        Rule::Chapters => t("rule.chapters"),
     }
 }
 
@@ -39,9 +45,14 @@ pub fn field_id(problem: &Problem) -> String {
     }
 }
 
+/// A field with a name of its own, such as `hero.title`; the others are paths.
+fn is_text(key: &str) -> bool {
+    key == "footer.note" || TEXTS.iter().any(|field| field.key == key)
+}
+
 /// What the editor calls the field of a problem: "Hero — judul", or "Kelompok 1, Fakta 2 — Nilai".
 fn name_of_field(problem: &Problem) -> Localized {
-    if !problem.document.starts_with("station.") {
+    if is_text(&problem.key) {
         return t(&format!("field.{}", problem.key));
     }
     let (at, part) = match problem.key.rsplit_once('.') {
@@ -51,9 +62,11 @@ fn name_of_field(problem: &Problem) -> Localized {
     let steps = at.split('.').map(|step| match split_index(step) {
         Some((list, i)) => {
             let one = match list {
-                "sources" => t("station.source"),
-                "groups" => t("station.group"),
-                _ => t("station.fact"),
+                "sources" => t("entry.source"),
+                "groups" => t("entry.group"),
+                "links" => t("entry.link"),
+                "cards" => t("entry.card"),
+                _ => t("entry.fact"),
             };
             one.with("n", i + 1)
         }
@@ -127,23 +140,27 @@ pub fn list(changes: Vec<Change>, old: &Localized, new: &Localized) -> AnyView {
     let side = |tone: &'static str,
                 name: &Localized,
                 language: Option<&'static str>,
-                text: Option<String>| {
+                text: Option<String>,
+                is_visible: bool| {
         let text = match text {
             None => view! { <p class="muted">{tr("diff.none")}</p> }.into_any(),
             Some(text) if text.is_empty() => {
                 view! { <p class="muted">{tr("diff.empty")}</p> }.into_any()
             }
+            Some(text) if is_visible && text == "yes" => tr("visible.yes"),
+            Some(_) if is_visible => tr("visible.no"),
             Some(text) => view! { <p lang=language>{text}</p> }.into_any(),
         };
         let language = language.map(|l| view! { " · " {l.to_uppercase()} });
         view! { <div class="side" data-tone=tone><h5>{both(name.clone())} {language}</h5> {text}</div> }
     };
     let views = fields.into_iter().map(|(field, changes)| {
+        let is_visible = field.ends_with(".visible");
         let pairs = changes.into_iter().map(|change| {
             view! {
                 <div class="pair">
-                    {side("old", old, change.language, change.old)}
-                    {side("new", new, change.language, change.new)}
+                    {side("old", old, change.language, change.old, is_visible)}
+                    {side("new", new, change.language, change.new, is_visible)}
                 </div>
             }
         });
@@ -159,21 +176,16 @@ pub fn list(changes: Vec<Change>, old: &Localized, new: &Localized) -> AnyView {
 
 /// `Change::field` in words: a text key, the order of a list, or `facts.<key>.<part>`.
 fn name_of_change(field: &str) -> Localized {
-    let mut parts = field.split('.');
-    let (Some(list @ ("sources" | "groups" | "facts")), last) = (parts.next(), parts.next_back())
-    else {
-        return t(&format!("field.{field}"));
-    };
-    let Some(part) = last else {
-        return t(&format!("part.{list}"));
-    };
-    let key = &field[list.len()..field.len() - part.len()];
-    if key == "." {
-        // `facts.title` is a text of the landing page, not a fact.
+    // `facts.title` is a text of the landing page, not a fact.
+    if is_text(field) {
         return t(&format!("field.{field}"));
     }
+    let Some((list, rest)) = field.split_once('.') else {
+        return t(&format!("part.{field}"));
+    };
+    let (key, part) = rest.rsplit_once('.').unwrap_or((rest, ""));
     t(&format!("diff.of.{list}"))
-        .with("key", key.trim_matches('.'))
+        .with("key", key)
         .with("part", t(&format!("part.{part}")))
 }
 
@@ -210,12 +222,36 @@ mod tests {
         ] {
             assert_eq!(name("station.BHI", key), text);
         }
+        for (document, key, text) in [
+            ("navbar", "links[0].href", "Link 1 — Address"),
+            ("app_links", "cards[1].description", "Card 2 — Description"),
+            ("app_links", "cards", "Order of cards"),
+            ("story_order", "chapters", "Order of chapters"),
+            ("footer", "footer.note", "Footer — name of the project"),
+            (
+                "footer",
+                "groups[0].links[2].app",
+                "Group 1, Link 3 — Goes to",
+            ),
+        ] {
+            assert_eq!(name(document, key), text);
+        }
         for (field, text) in [
             ("hero.title", "Hero — title"),
             ("facts.title", "Station facts — title"),
             ("facts.first-last.value", "Fact first-last — Value"),
             ("groups.access.facts", "Group access — Order of facts"),
             ("sources", "Order of sources"),
+            ("links.title", "Open the apps — title"),
+            ("links", "Order of links"),
+            ("links.viewer.href", "Link viewer — Address"),
+            (
+                "links.apps/cms.visible",
+                "Link apps/cms — Shown on the page",
+            ),
+            ("cards.cms.description", "Card cms — Description"),
+            ("chapters", "Order of chapters"),
+            ("footer.note", "Footer — name of the project"),
         ] {
             assert_eq!(name_of_change(field).en, text);
         }

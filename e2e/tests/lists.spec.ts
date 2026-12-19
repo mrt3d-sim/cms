@@ -1,11 +1,11 @@
 import { HERO, STATION, expect, test } from '../cms.ts';
 
-/** More saves than a page has rows, from two people over forty days. */
+/** More saves than a page has rows, from two people over five weeks. */
 const SAVES = `
-  INSERT INTO cms.revisions (document, rev, body, saved_at, author)
-  SELECT 'hero', n, (SELECT body FROM cms.revisions WHERE document = 'hero' AND rev = 1),
+  INSERT INTO cms.revisions (document, rev, schema_version, body, saved_at, author)
+  SELECT 'hero', n, 2, (SELECT body FROM cms.revisions WHERE document = 'hero' AND rev = 1),
     '2026-11-01T05:00:00Z'::timestamptz + n * interval '1 day', CASE WHEN n % 2 = 0 THEN 'edi' ELSE 'dida' END
-  FROM generate_series(2, 41) n`;
+  FROM generate_series(2, 37) n`;
 
 for (const javaScriptEnabled of [true, false]) {
   test(`sort, filter and page the revisions (JavaScript: ${javaScriptEnabled})`, async ({ cms }) => {

@@ -7,8 +7,9 @@ use sqlx::{AssertSqlSafe, PgConnection, PgExecutor, PgPool, Postgres, Transactio
 use time::OffsetDateTime;
 
 use crate::{
-    auth::{Editor, Publisher, Restorer},
-    content::{Body, DOCUMENTS, from_bundle, to_bundle},
+    auth::{COMMAND_LINE, Editor, Publisher, Restorer},
+    content::{Body, DOCUMENTS, SCHEMA_VERSION, to_bundle},
+    upgrade,
     validate::{Problem, today},
 };
 
@@ -80,13 +81,15 @@ pub struct RevisionFilter {
     pub before: Option<OffsetDateTime>,
 }
 
-/// A save with its text, and the text it replaced. The bodies are as they were stored then, so perhaps not in a shape
-/// that this version knows.
+/// A save with its text, and the text it replaced. The bodies are as they were stored then, in the shape of their
+/// version; `upgrade::revision` reads both.
 #[derive(sqlx::FromRow)]
 pub struct StoredRevision {
     #[sqlx(flatten)]
     pub revision: Revision,
+    pub schema_version: i32,
     pub body: String,
+    pub previous_version: Option<i32>,
     pub previous: Option<String>,
 }
 
@@ -107,7 +110,7 @@ pub enum Error {
     /// Something was saved or published since the person looked.
     Moved,
     Invalid(Vec<Problem>),
-    /// Not a bundle of this version of the contract.
+    /// Not a bundle of a known version of the contract.
     Bundle(String),
     NoRelease(i32),
     /// An import only fills an empty cms.
@@ -238,7 +241,8 @@ pub async fn revision(
     rev: i32,
 ) -> Result<Option<StoredRevision>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT r.document, r.rev, r.saved_at, r.author, r.body::text AS body, p.body::text AS previous
+        "SELECT r.document, r.rev, r.saved_at, r.author, r.schema_version, r.body::text AS body,
+                p.schema_version AS previous_version, p.body::text AS previous
          FROM cms.revisions r LEFT JOIN cms.revisions p ON p.document = r.document AND p.rev = r.rev - 1
          WHERE r.document = $1 AND r.rev = $2",
     )
@@ -300,14 +304,21 @@ pub async fn publish(
     Ok(id)
 }
 
-/// The drafts as the bundle that publishing them now would give.
-pub async fn draft_bundle(db: impl PgExecutor<'_>) -> Result<Vec<u8>, Error> {
+/// The bodies alone, in the order of `DOCUMENTS`.
+pub async fn draft_documents(
+    db: impl PgExecutor<'_>,
+) -> Result<Vec<(&'static str, Body)>, sqlx::Error> {
     let drafts = load_drafts(db).await?;
-    let documents: Vec<_> = drafts.into_iter().map(|d| (d.document, d.body)).collect();
-    to_bundle(&documents, today()).map_err(Error::Invalid)
+    Ok(drafts.into_iter().map(|d| (d.document, d.body)).collect())
 }
 
-/// Publishes the bytes of an old release again and resets every draft to them. With `latest`, only while that is the
+/// The drafts as the bundle that publishing them now would give.
+pub async fn draft_bundle(db: impl PgExecutor<'_>) -> Result<Vec<u8>, Error> {
+    to_bundle(&draft_documents(db).await?, today()).map_err(Error::Invalid)
+}
+
+/// Publishes the bytes of an old release again and resets every draft to them. A release of an earlier version of the
+/// contract is published in the version of today. With `latest`, only while that is the
 /// latest release, so that sending the form twice does not restore twice.
 pub async fn restore(
     pool: &PgPool,
@@ -320,21 +331,24 @@ pub async fn restore(
         check_latest(&mut tx, latest).await?;
     }
     let old = release(&mut *tx, id).await?.ok_or(Error::NoRelease(id))?;
-    let documents = from_bundle(&old.bundle).map_err(Error::Bundle)?;
+    let drafts = draft_documents(&mut *tx).await?;
+    let documents = upgrade::read_bundle(&old.bundle, &drafts).map_err(Error::Bundle)?;
     // The rules can be stricter today than they were then.
-    to_bundle(&documents, today()).map_err(Error::Invalid)?;
+    let today = to_bundle(&documents, today()).map_err(Error::Invalid)?;
+    let bundle = match upgrade::is_earlier(&old.bundle) {
+        true => today,
+        false => old.bundle,
+    };
     for (document, body) in &documents {
         write_draft(&mut tx, document, body, restorer.login()).await?;
     }
-    let id = insert_release(&mut tx, &old.bundle, restorer.login()).await?;
+    let id = insert_release(&mut tx, &bundle, restorer.login()).await?;
     tx.commit().await?;
     Ok(id)
 }
 
-/// Fills an empty cms with a bundle and publishes it as release 1.
+/// Fills an empty cms with a bundle and publishes it as release 1. `NotEmpty` comes before any look at the bundle.
 pub async fn import(pool: &PgPool, json: &[u8], publisher: &Publisher) -> Result<i32, Error> {
-    let documents = from_bundle(json).map_err(Error::Bundle)?;
-    let bundle = to_bundle(&documents, today()).map_err(Error::Invalid)?;
     let mut tx = begin_write(pool).await?;
     let used: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM cms.drafts) OR EXISTS (SELECT FROM cms.releases)",
@@ -344,12 +358,49 @@ pub async fn import(pool: &PgPool, json: &[u8], publisher: &Publisher) -> Result
     if used {
         return Err(Error::NotEmpty);
     }
+    let documents = upgrade::read_bundle(json, &[]).map_err(Error::Bundle)?;
+    let bundle = to_bundle(&documents, today()).map_err(Error::Invalid)?;
     for (document, body) in &documents {
         write_draft(&mut tx, document, body, publisher.login()).await?;
     }
     let id = insert_release(&mut tx, &bundle, publisher.login()).await?;
     tx.commit().await?;
     Ok(id)
+}
+
+/// Brings drafts of an earlier version of the contract to this one, at every start. Two processes can do it at once.
+pub async fn upgrade_drafts(pool: &PgPool) -> Result<(), sqlx::Error> {
+    let mut tx = begin_write(pool).await?;
+    let old: Vec<(String, String)> =
+        sqlx::query_as("SELECT document, body::text FROM cms.drafts WHERE schema_version < $1")
+            .bind(version())
+            .fetch_all(&mut *tx)
+            .await?;
+    if old.is_empty() {
+        return Ok(());
+    }
+    let drafts = upgrade::drafts(&old).map_err(|e| sqlx::Error::Decode(e.into()))?;
+    for (document, changed) in &drafts {
+        if let Some(body) = changed {
+            write_draft(&mut tx, document, body, COMMAND_LINE).await?;
+        }
+    }
+    sqlx::query("UPDATE cms.drafts SET schema_version = $1")
+        .bind(version())
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    let changed = drafts
+        .iter()
+        .filter(|(_, changed)| changed.is_some())
+        .count();
+    tracing::info!(drafts = changed, version = SCHEMA_VERSION, "upgraded");
+    Ok(())
+}
+
+/// Of what is written now.
+fn version() -> i32 {
+    SCHEMA_VERSION as i32
 }
 
 const RELEASES: &str =
@@ -459,17 +510,19 @@ async fn write_draft(
     let body = serde_json::to_string(body).map_err(|e| sqlx::Error::Encode(e.into()))?;
     sqlx::query_scalar(
         "WITH saved AS (
-             INSERT INTO cms.drafts AS d (document, rev, body) VALUES ($1, 1, $2::json)
-             ON CONFLICT (document) DO UPDATE SET rev = d.rev + 1, body = excluded.body
-             RETURNING document, rev, body
+             INSERT INTO cms.drafts AS d (document, rev, body, schema_version) VALUES ($1, 1, $2::json, $4)
+             ON CONFLICT (document) DO UPDATE
+             SET rev = d.rev + 1, body = excluded.body, schema_version = excluded.schema_version
+             RETURNING document, rev, body, schema_version
          )
-         INSERT INTO cms.revisions (document, rev, body, author)
-         SELECT document, rev, body, $3 FROM saved
+         INSERT INTO cms.revisions (document, rev, body, author, schema_version)
+         SELECT document, rev, body, $3, schema_version FROM saved
          RETURNING rev",
     )
     .bind(document)
     .bind(body)
     .bind(author)
+    .bind(version())
     .fetch_one(db)
     .await
 }

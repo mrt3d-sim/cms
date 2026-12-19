@@ -14,8 +14,9 @@ use axum::{
 };
 use cms::{auth::Publisher, content::TEXTS, store};
 use common::{
-    SEED, TestDb,
+    OLD_SEED, SEED, TestDb,
     auth::{FakeAuth, ISSUER, claims, cookie, session, signed},
+    fill_as_version_1,
     http::{check_page, fields, get, post, resume, send},
 };
 use sqlx::PgPool;
@@ -102,6 +103,14 @@ async fn every_page_needs_a_session_and_has_the_safe_headers() {
         ("/admin/station-facts", 200),
         ("/admin/station-facts/BHI", 200),
         (STATION, 200),
+        ("/admin/content/navbar/edit", 200),
+        ("/admin/content/story_order", 200),
+        ("/admin/content/story_order/edit", 200),
+        ("/admin/content/app_links", 200),
+        ("/admin/content/app_links/edit", 200),
+        ("/admin/content/footer", 200),
+        ("/admin/content/footer/edit", 200),
+        ("/admin/revisions/footer/1", 200),
         ("/admin/station-facts/hero", 404),
         ("/admin/publish", 200),
         ("/admin/releases", 200),
@@ -528,7 +537,7 @@ async fn revisions_and_releases_say_what_happened() {
         get(app, &path, &site.owner).await
     };
     let first = list("").await;
-    assert!(first.has("Page 1 of 2 \u{b7} 33 rows"));
+    assert!(first.has("Page 1 of 2 \u{b7} 37 rows"));
     assert!(first.has("/admin/revisions/hero/27") && !first.has("/admin/revisions/hero/2\""));
     assert!(first.has(r#"aria-sort="descending""#));
     let last = list("?page=9").await;
@@ -606,4 +615,157 @@ async fn a_draft_cannot_put_a_dangerous_link_in_a_page() {
     let page = get(&site.app, "/admin/station-facts/BHI", &site.editor).await;
     assert!(page.has("javascript:alert(1)") && !page.has("href=\"javascript:"));
     site.db.drop().await;
+}
+
+/// The fields of one link, with its box ticked or not.
+fn link(at: &str, key: &str, app: &str, href: &str, visible: bool) -> Vec<(String, String)> {
+    let parts = [
+        ("key", key),
+        ("label.id", key),
+        ("label.en", key),
+        ("app", app),
+        ("href", href),
+        ("visible", "no"),
+        ("visible", "yes"),
+    ];
+    let count = if visible { 7 } else { 6 };
+    let parts = parts[..count].iter();
+    parts
+        .map(|(part, value)| (format!("{at}.{part}"), (*value).to_owned()))
+        .collect()
+}
+
+#[tokio::test]
+async fn the_navbar_the_story_and_the_footer_are_edited_in_their_forms() {
+    let Some(site) = site("admin_links").await else {
+        return;
+    };
+    let app = &site.app;
+    let navbar = "/admin/content/navbar/edit";
+    let mut form = fields(&[("rev", "1")]);
+    form.extend(link("links[0]", "cms", "cms", "", true));
+    form.extend(link("links[1]", "evil", "", "//example.org", false));
+
+    // A button changes the form alone; the save writes it.
+    let mut add = form.clone();
+    add.push(("change".into(), "up links[1]".into()));
+    let page = post(app, navbar, &site.editor, &add).await;
+    assert_eq!(page.status, 200);
+    assert!(page.has(r#"name="links[0].key" value="evil""#));
+    add.pop();
+    add.push(("change".into(), "add links".into()));
+    let page = post(app, navbar, &site.editor, &add).await;
+    assert!(page.has(r#"name="links[2].key""#) && !page.has(r#"name="links[3].key""#));
+
+    let saved = post(app, navbar, &site.editor, &form).await;
+    assert_eq!(saved.status, 303);
+    let page = get(app, navbar, &site.editor).await;
+    assert!(page.has("Use an https address, or an address on this site"));
+    assert!(page.has("evil (hidden)"));
+    let page = get(app, "/admin/content/navbar", &site.editor).await;
+    assert!(page.has("//example.org") && !page.has(r#"href="//example.org""#));
+    let page = get(app, "/admin/revisions/navbar/2", &site.editor).await;
+    assert!(page.has("Link evil — Shown on the page") && page.has("Order of links"));
+
+    // Half a list is not a form.
+    let broken: Vec<_> = form
+        .iter()
+        .filter(|(name, _)| name != "links[1].href")
+        .cloned()
+        .collect();
+    assert_eq!(post(app, navbar, &site.editor, &broken).await.status, 400);
+
+    let story = "/admin/content/story_order/edit";
+    let mut order = fields(&[
+        ("rev", "1"),
+        ("chapters[0].key", "view"),
+        ("chapters[1].key", "clock"),
+        ("chapters[2].key", "incident"),
+        ("chapters[3].key", "dashboard"),
+        ("change", "down chapters[0]"),
+    ]);
+    let page = post(app, story, &site.editor, &order).await;
+    let place = |name: &str| page.body.find(&format!(r#"value="{name}""#)).unwrap();
+    assert!(place("clock") < place("view") && place("view") < place("incident"));
+    assert!(!page.has("remove chapters"));
+    order.pop();
+    order[1].1 = "clock".into();
+    let saved = post(app, story, &site.editor, &order).await;
+    assert_eq!(saved.status, 303);
+    let page = get(app, "/admin/publish", &site.owner).await;
+    assert!(page.has("Every story card must be there exactly once."));
+
+    let footer = "/admin/content/footer/edit";
+    let mut form = fields(&[
+        ("rev", "1"),
+        ("footer.note.id", "Catatan"),
+        ("footer.note.en", "Note"),
+        ("groups[0].key", "a"),
+        ("groups[0].title.id", "Judul"),
+        ("groups[0].title.en", "Title"),
+        ("groups[0].visible", "no"),
+    ]);
+    form.extend(link("groups[0].links[0]", "site", "", "/#facts", true));
+    let saved = post(app, footer, &site.editor, &form).await;
+    assert_eq!(saved.status, 303);
+    let page = get(app, "/admin/content/footer", &site.editor).await;
+    assert!(page.has("Catatan") && page.has("/#facts") && page.has("Title"));
+    site.db.drop().await;
+}
+
+#[tokio::test]
+async fn content_of_version_1_is_shown_compared_and_restored() {
+    let Some(db) = TestDb::create("admin_old").await else {
+        return;
+    };
+    let pool = db.pool().await;
+    fill_as_version_1(&pool, OLD_SEED).await;
+    cms::migrate(&pool).await.unwrap();
+    let auth = FakeAuth::start().await;
+    let app = &cms::router(pool.clone(), auth.config(&[]));
+    let owner = &session("dida", "owner");
+
+    // Nothing differs, but `web` needs a release that it can read.
+    let page = get(app, "/admin/publish", owner).await;
+    assert!(page.has("which the landing page no longer reads"));
+    assert!(page.has("Publish release 2") && !page.has("There is nothing to publish"));
+    assert!(page.has("There are no differences."));
+    let sha256 = page.hidden("sha256").to_owned();
+    assert!(!get(app, "/admin/content", owner).await.has("Changed since"));
+
+    // The old revisions say what they saved, also what is in another document now.
+    let page = get(app, "/admin/revisions/links/1", owner).await;
+    assert!(page.status == 200 && !page.has("has an older structure"));
+    assert!(page.has("Card viewer — Description") && page.has("The station, trains"));
+    let page = get(app, "/admin/revisions/links/2", owner).await;
+    assert!(page.has("hint on the card of a local app") && !page.has("Card viewer"));
+    let page = get(app, "/admin/revisions/station.BHI/1", owner).await;
+    assert!(page.status == 200 && page.has("This is the first revision"));
+    for path in [
+        "/admin/releases/1",
+        "/admin/releases/1?against=drafts",
+        "/admin/releases/1/restore",
+    ] {
+        assert_eq!(get(app, path, owner).await.status, 200, "{path}");
+    }
+
+    let form = fields(&[("latest", "1"), ("sha256", &sha256), ("confirmed", "yes")]);
+    let published = post(app, "/admin/publish", owner, &form).await;
+    assert_eq!(
+        published.header(header::LOCATION),
+        "/admin/releases?published=2"
+    );
+    let page = get(app, "/admin/publish", owner).await;
+    assert!(page.has("There is nothing to publish"));
+    let page = get(app, "/admin/releases/2", owner).await;
+    assert!(page.has("There are no differences."));
+    let restore = fields(&[("latest", "2")]);
+    let restored = post(app, "/admin/releases/1/restore", owner, &restore).await;
+    assert_eq!(
+        restored.header(header::LOCATION),
+        "/admin/releases?restored=3"
+    );
+    let releases = common::releases(&pool).await;
+    assert_eq!(releases[0].sha256, releases[1].sha256);
+    db.drop().await;
 }

@@ -26,16 +26,15 @@ use super::{
 use crate::{
     App, answer, attempt,
     auth::{Reason, SignedIn, User},
-    content::{Body, Localized, to_bundle},
+    content::{Localized, to_bundle},
     i18n::{author, kilobytes, moment, t, tr},
     icons::Icon,
     islands::both,
     push,
     store::{self, Error, Release, ReleaseSort, Seen},
+    upgrade::Documents,
     validate::{Problem, today},
 };
-
-type Documents = Vec<(&'static str, Body)>;
 
 const PATH: &str = "/admin/releases";
 const PERMISSION: &str = "releases.view";
@@ -102,7 +101,7 @@ fn review_view(site: Site, may_publish: bool, status: StatusCode, today: Date) -
     let next = latest + 1;
     let moved = (status == StatusCode::CONFLICT).then(|| notice("warn", t("publish.moved"), ()));
     let action = match (to_bundle(&site.drafts, today), may_publish) {
-        _ if site.changes.is_empty() => {
+        _ if site.changes.is_empty() && !site.is_earlier => {
             notice("info", t("publish.same").with("n", latest), ()).into_any()
         }
         (Err(problems), _) => blocked(&problems).into_any(),
@@ -123,23 +122,28 @@ fn review_view(site: Site, may_publish: bool, status: StatusCode, today: Date) -
             .into_any()
         }
     };
+    let earlier = site
+        .is_earlier
+        .then(|| notice("warn", t("publish.earlier").with("n", latest), ()));
     let (heading, old) = match latest {
         0 => (t("publish.first"), t("diff.none")),
         id => (t("publish.changes").with("n", id), name(id)),
     };
-    let changes = (!site.changes.is_empty()).then(|| {
-        view! {
-            <h2>{both(heading)}</h2>
-            {changes_view(site.changes, old, t("publish.draft"))}
+    let changes = match site.changes {
+        changes if !changes.is_empty() => Some(changes_view(changes, old, t("publish.draft"))),
+        _ if site.is_earlier => {
+            Some(view! { <p class="panel">{tr("releases.no_changes")}</p> }.into_any())
         }
-    });
+        _ => None,
+    };
     view! {
         <p class="back"><a href=PATH>{tr("back.releases")}</a></p>
         <h1>{tr("publish.title")}</h1>
         <p class="muted">{both(t("publish.intro").with("n", next))}</p>
         {moved}
+        {earlier}
         {action}
-        {changes}
+        {changes.map(|changes| view! { <h2>{both(heading)}</h2> {changes} })}
     }
     .into_any()
 }
@@ -337,6 +341,7 @@ fn short(sha256: &str) -> String {
 struct OneRelease {
     release: Release,
     documents: Documents,
+    drafts: Documents,
     /// The number of the one before; 0 for the first.
     previous: i32,
     latest: i32,
@@ -349,16 +354,18 @@ impl OneRelease {
         };
         let load = async {
             let release = store::release_info(&app.pool, id).await?;
-            Ok((release, store::latest_id(&app.pool).await?))
+            let drafts = store::draft_documents(&app.pool).await?;
+            Ok((release, store::latest_id(&app.pool).await?, drafts))
         };
-        let (release, latest) = match answer(load).await {
-            Some((Some(release), latest)) => (release, latest),
-            Some((None, _)) => return Err(failed("not_found").await),
+        let (release, latest, drafts) = match answer(load).await {
+            Some((Some(release), latest, drafts)) => (release, latest, drafts),
+            Some((None, ..)) => return Err(failed("not_found").await),
             None => return Err(failed("unavailable").await),
         };
         Ok(Self {
             release,
-            documents: documents_of(app, id).await?,
+            documents: documents_of(app, id, &drafts).await?,
+            drafts,
             previous: id - 1,
             latest,
         })
@@ -390,17 +397,10 @@ impl OneRelease {
     }
 }
 
-async fn documents_of(app: &App, id: i32) -> Result<Documents, Response> {
+async fn documents_of(app: &App, id: i32, drafts: &Documents) -> Result<Documents, Response> {
     match answer(store::release(&app.pool, id)).await {
-        Some(Some(bundle)) => from_release(&bundle).await,
+        Some(Some(bundle)) => from_release(&bundle, drafts).await,
         Some(None) => Err(failed("not_found").await),
-        None => Err(failed("unavailable").await),
-    }
-}
-
-async fn drafts(app: &App) -> Result<Documents, Response> {
-    match answer(store::load_drafts(&app.pool)).await {
-        Some(drafts) => Ok(drafts.into_iter().map(|d| (d.document, d.body)).collect()),
         None => Err(failed("unavailable").await),
     }
 }
@@ -422,18 +422,14 @@ pub async fn show(
         .get("against")
         .is_some_and(|against| against == "drafts");
     let changes = if with_drafts {
-        drafts(&app)
-            .await
-            .map(|drafts| Some(compare(&one.documents, &drafts)))
+        Some(compare(&one.documents, &one.drafts))
     } else if one.previous > 0 {
-        let previous = documents_of(&app, one.previous).await;
-        previous.map(|previous| Some(compare(&previous, &one.documents)))
+        match documents_of(&app, one.previous, &one.drafts).await {
+            Ok(previous) => Some(compare(&previous, &one.documents)),
+            Err(failure) => return failure,
+        }
     } else {
-        Ok(None)
-    };
-    let changes = match changes {
-        Ok(changes) => changes,
-        Err(failure) => return failure,
+        None
     };
     let of = Page {
         status: StatusCode::OK,
@@ -521,13 +517,8 @@ async fn restore_page(
     status: StatusCode,
     refused: Option<Error>,
 ) -> Response {
-    let loaded = async {
-        let one = OneRelease::load(app, id).await?;
-        let drafts = drafts(app).await?;
-        Ok::<_, Response>((one, drafts))
-    };
-    let (one, drafts) = match loaded.await {
-        Ok(loaded) => loaded,
+    let one = match OneRelease::load(app, id).await {
+        Ok(one) => one,
         Err(failure) => return failure,
     };
     let of = Page {
@@ -537,17 +528,12 @@ async fn restore_page(
         user: Some(user),
     };
     let may_restore = user.can("releases.restore");
-    page(of, move || restore_view(one, &drafts, may_restore, refused)).await
+    page(of, move || restore_view(one, may_restore, refused)).await
 }
 
-fn restore_view(
-    one: OneRelease,
-    drafts: &Documents,
-    may_restore: bool,
-    refused: Option<Error>,
-) -> AnyView {
+fn restore_view(one: OneRelease, may_restore: bool, refused: Option<Error>) -> AnyView {
     let (id, next) = (one.release.id, one.latest + 1);
-    let changes = compare(drafts, &one.documents);
+    let changes = compare(&one.drafts, &one.documents);
     let refused = refused.map(|refused| match refused {
         Error::Invalid(problems) => {
             let problems = problem_links(&problems, &release_path(id));

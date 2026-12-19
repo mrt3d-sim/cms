@@ -154,6 +154,7 @@ export const PAGES = [
   `${HERO}/edit`,
   '/admin/station-facts',
   STATION,
+  ...['navbar', 'story_order', 'app_links', 'footer'].flatMap((d) => [`/admin/content/${d}`, `/admin/content/${d}/edit`]),
   `${STATION}/edit`,
   '/admin/publish',
   '/admin/releases',

@@ -9,10 +9,11 @@ use axum::{
 };
 use leptos::prelude::*;
 use time::{Date, OffsetDateTime, UtcOffset};
+use tokio::try_join;
 
 use super::{
     Page,
-    changes::changes_view,
+    changes::{Changes, changes_view, compare},
     documents::{path_of, saved_by},
     failed, notice, page,
     page::no_access,
@@ -21,11 +22,11 @@ use super::{
 use crate::{
     App, answer,
     auth::{COMMAND_LINE, SignedIn, view_permission},
-    content::{Body, DOCUMENTS, Localized},
-    diff::diff,
+    content::{DOCUMENTS, Localized},
     i18n::{author, t, tr},
     islands::both,
     store::{self, Revision, RevisionFilter, RevisionSort, StoredRevision},
+    upgrade,
     validate::date,
 };
 
@@ -180,18 +181,26 @@ pub async fn show(
             return no_access(&user, permission).await;
         }
     }
-    let stored = match answer(store::revision(&app.pool, document, rev)).await {
-        Some(Some(stored)) => stored,
-        Some(None) => return failed("not_found").await,
+    let load = async {
+        let drafts = store::draft_documents(&app.pool);
+        try_join!(store::revision(&app.pool, document, rev), drafts)
+    };
+    let (stored, drafts) = match answer(load).await {
+        Some((Some(stored), drafts)) => (stored, drafts),
+        Some((None, _)) => return failed("not_found").await,
         None => return failed("unavailable").await,
     };
+    let new = (stored.schema_version, stored.body.as_str());
+    let old = stored.previous_version.zip(stored.previous.as_deref());
+    let changes = upgrade::revision(document, new, old, &drafts);
+    let changes = changes.map(|(old, new)| compare(&old, &new));
     let of = Page {
         status: StatusCode::OK,
         title: title_of(document, rev),
         section: PATH,
         user: Some(&user),
     };
-    page(of, move || show_view(document, &stored)).await
+    page(of, move || show_view(document, &stored, changes)).await
 }
 
 fn title_of(document: &str, rev: i32) -> Localized {
@@ -200,18 +209,15 @@ fn title_of(document: &str, rev: i32) -> Localized {
         .with("n", rev)
 }
 
-fn show_view(document: &'static str, stored: &StoredRevision) -> AnyView {
+fn show_view(
+    document: &'static str,
+    stored: &StoredRevision,
+    changes: Result<Changes, String>,
+) -> AnyView {
     let StoredRevision {
-        revision,
-        body,
-        previous,
+        revision, previous, ..
     } = stored;
     let name = |rev: i32| t("revisions.name").with("n", rev);
-    let new = Body::parse(document, body);
-    let old = match previous {
-        Some(body) => Body::parse(document, body),
-        None => Ok(Body::empty(document)),
-    };
     let before = match previous {
         Some(_) => name(revision.rev - 1),
         None => t("diff.none"),
@@ -219,14 +225,12 @@ fn show_view(document: &'static str, stored: &StoredRevision) -> AnyView {
     let first = previous
         .is_none()
         .then(|| view! { <p class="muted">{tr("revisions.first")}</p> });
-    let changes = match (old, new) {
-        (Ok(old), Ok(new)) => match diff(document, &old, &new) {
-            changes if changes.is_empty() => {
-                view! { <p class="panel">{tr("releases.no_changes")}</p> }.into_any()
-            }
-            changes => changes_view(vec![(document, changes)], before, name(revision.rev)),
-        },
-        _ => notice("warn", t("revisions.other_shape"), ()),
+    let changes = match changes {
+        Ok(changes) if changes.is_empty() => {
+            view! { <p class="panel">{tr("releases.no_changes")}</p> }.into_any()
+        }
+        Ok(changes) => changes_view(changes, before, name(revision.rev)),
+        Err(_) => notice("warn", t("revisions.other_shape"), ()),
     };
     let older = previous.is_some().then(|| {
         let href = format!("{PATH}/{document}/{}", revision.rev - 1);

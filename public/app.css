@@ -1353,6 +1353,7 @@ h2 + .table-scroll {
 }
 
 .plain[data-part='url'],
+.plain[data-part='href'],
 .plain[data-part='source'] {
   grid-column: span 2;
 }
@@ -1412,6 +1413,11 @@ h2 + .table-scroll {
   cursor: pointer;
 }
 
+.entry-name {
+  padding: 10px 108px 10px 0;
+  font-weight: 600;
+}
+
 .entry summary::-webkit-details-marker {
   display: none;
 }
@@ -1426,6 +1432,14 @@ h2 + .table-scroll {
 
 .entry-fields {
   padding: var(--space-2) 0 var(--space-5) var(--space-5);
+}
+
+.text + .check {
+  margin-top: var(--space-3);
+}
+
+.steps {
+  padding-left: calc(var(--space-4) + 1.5em);
 }
 
 .entry-fields .text + .text {

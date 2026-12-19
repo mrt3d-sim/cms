@@ -16,7 +16,7 @@ use tokio::{
 };
 use ureq::Agent;
 
-use crate::{ANSWER_TIMEOUT, App, config::Config, store};
+use crate::{ANSWER_TIMEOUT, App, config::Config, store, upgrade};
 
 pub const REPO: &str = "mrt3d-sim/web";
 const BRANCH: &str = "main";
@@ -150,6 +150,15 @@ impl Pusher {
         let latest = query(Some(release), store::latest_release(pool)).await?;
         let bundle = latest.expect("a release is never deleted");
         let release = bundle.id;
+        if upgrade::is_earlier(&bundle.bundle) {
+            return Err(Error {
+                release: Some(release),
+                status: None,
+                cause: "it has an earlier version of the bundle, which web cannot read".into(),
+                advice: "publish once in the admin".into(),
+                retry: None,
+            });
+        }
         let new = BASE64_STANDARD.encode(&bundle.bundle);
 
         // GitHub breaks the lines of its Base64.

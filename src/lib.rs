@@ -34,6 +34,8 @@ pub mod push;
 mod server;
 #[cfg(feature = "ssr")]
 pub mod store;
+#[cfg(feature = "ssr")]
+mod upgrade;
 
 #[cfg(feature = "ssr")]
 pub use server::{ANSWER_TIMEOUT, migrate, router};

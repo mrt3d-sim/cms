@@ -11,7 +11,10 @@ use cms::{
     content::{Body, DOCUMENTS, Texts},
     store::{self, Error, ReleaseSort, RevisionFilter, RevisionSort, Slice},
 };
-use common::{SEED, TestDb, auth::FakeAuth, releases, revisions};
+use common::{
+    OLD_SEED, SEED, TestDb, auth::FakeAuth, fill_as_version_1, migrate_to, releases, revisions,
+};
+use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
@@ -49,13 +52,9 @@ async fn migrations_continue_from_m1_and_leave_other_schemas_alone() {
     }
     let before = foreign_objects(&pool).await;
 
-    let mut m1 = sqlx::migrate!();
-    m1.create_schema("cms");
-    m1.dangerous_set_table_name("cms._sqlx_migrations");
-    m1.run_to(1, &pool).await.unwrap();
-
-    // `auth user import-cms` reads the accounts from before `auth`.
-    m1.run_to(4, &pool).await.unwrap();
+    migrate_to(&pool, 1).await;
+    // The accounts from before `auth` go (decision 249).
+    migrate_to(&pool, 5).await;
     let account = "INSERT INTO cms.users (login, role, hash) VALUES ('dida', 'owner', 'x')";
     sqlx::query(account).execute(&pool).await.unwrap();
 
@@ -65,20 +64,19 @@ async fn migrations_continue_from_m1_and_leave_other_schemas_alone() {
             .fetch_one(&pool)
             .await
             .unwrap();
-        assert_eq!(applied, 5);
+        assert_eq!(applied, 7);
     }
     store::import(&pool, SEED, &Publisher::of_the_command_line())
         .await
         .unwrap();
 
     assert_eq!(foreign_objects(&pool).await, before);
-    let left: (Option<String>, i64) = sqlx::query_as(
-        "SELECT to_regclass('cms.sessions')::text, (SELECT count(*) FROM cms.users)",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!(left, (None, 1));
+    let left: (Option<String>, Option<String>) =
+        sqlx::query_as("SELECT to_regclass('cms.sessions')::text, to_regclass('cms.users')::text")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(left, (None, None));
     let rows: (i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM stations), (SELECT count(*) FROM drafts), (SELECT count(*) FROM releases)",
     )
@@ -157,7 +155,8 @@ async fn a_save_needs_the_current_revision_and_is_kept() {
         Err(Error::Invalid(_))
     ));
 
-    let draft = &store::load_drafts(&pool).await.unwrap()[0];
+    let drafts = store::load_drafts(&pool).await.unwrap();
+    let draft = drafts.iter().find(|d| d.document == "hero").unwrap();
     assert_eq!(draft.rev, 2);
     assert_eq!(draft.body, Body::parse("hero", second).unwrap());
     let history: Vec<_> = revisions(&pool, "hero")
@@ -380,12 +379,12 @@ async fn lists_are_filtered_sorted_and_paged_in_the_database() {
     let all = || filter(&DOCUMENTS, "");
     assert_eq!(
         ids(all(), by_document).await,
-        "hero 1, story 1, about 1 / 9"
+        "navbar 1, hero 1, story_order 1 / 13"
     );
     let next = slice(RevisionSort::Document, false, 3, 3);
     let page = ids(all(), next).await;
     assert!(
-        page.starts_with("facts ") && page.ends_with(" / 9"),
+        page.starts_with("story 1, about 1, facts ") && page.ends_with(" / 13"),
         "{page}"
     );
     assert_eq!(ids(filter(&["hero"], ""), by_document).await, "hero 1 / 1");
@@ -432,5 +431,165 @@ async fn lists_are_filtered_sorted_and_paged_in_the_database() {
     assert!(second.pushed_at.is_some());
     assert_eq!(second.commit_sha.as_deref(), Some("abc"));
     assert_eq!(store::latest_id(&pool).await.unwrap(), 2);
+    db.drop().await;
+}
+
+/// Version 1 of the landing page with some texts changed, and the bundle of today that should come of it.
+fn edited(changes: &[(&str, &str)]) -> Vec<u8> {
+    let mut content: Value = serde_json::from_slice(OLD_SEED).unwrap();
+    for (key, text) in changes {
+        content["texts"][key] = json!({ "id": text, "en": text });
+    }
+    content.to_string().into_bytes()
+}
+
+/// Every revision of version 1 and the first release, byte by byte.
+async fn stored(pool: &PgPool) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT document || rev || author || saved_at::text || body::text FROM cms.revisions
+         WHERE rev = 1 AND document NOT IN ('navbar', 'story_order', 'app_links', 'footer')
+         UNION ALL SELECT sha256 || published_at::text FROM cms.releases WHERE id = 1 ORDER BY 1",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn content_of_version_1_can_be_published_without_an_edit() {
+    let texts = [
+        ("links.viewer.desc", "Deskripsi yang disunting"),
+        ("links.apiDocs.name", "Dokumen API"),
+        ("footer.note", "Catatan kaki"),
+        ("hero.title", "Judul yang disunting"),
+    ];
+    for (test, changes) in [("upgrade", &[][..]), ("upgrade_edited", &texts)] {
+        let Some(db) = TestDb::create(test).await else {
+            return;
+        };
+        let pool = db.pool().await;
+        let old = edited(changes);
+        fill_as_version_1(&pool, &old).await;
+        let before = stored(&pool).await;
+
+        // The service and `cms seed` start at the same moment.
+        let (one, two) = tokio::join!(cms::migrate(&pool), cms::migrate(&pool));
+        one.and(two).unwrap();
+        cms::migrate(&pool).await.unwrap();
+        // One more save where something changed, and none where nothing did.
+        for draft in store::load_drafts(&pool).await.unwrap() {
+            let rev = match draft.document {
+                "about" | "links" | "page" => 2,
+                _ => 1,
+            };
+            assert_eq!(draft.rev, rev, "{}", draft.document);
+            let saves = revisions(&pool, draft.document).await;
+            assert_eq!(saves.len() as i32, rev);
+            assert_eq!(saves[0].author, "command line");
+        }
+
+        let publisher = FakeAuth::start().await.publisher("dida").await;
+        assert_eq!(store::publish(&pool, None, &publisher).await.unwrap(), 2);
+        let release = store::latest_release(&pool).await.unwrap().unwrap();
+        let old: Value = serde_json::from_slice(&old).unwrap();
+        let mut expected: Value = serde_json::from_slice(SEED).unwrap();
+        // Texts of version 1 stay as they were, also where the new seed words them in another way.
+        for (key, text) in expected["texts"].as_object_mut().unwrap() {
+            if let Some(old) = old["texts"].get(key) {
+                *text = old.clone();
+            }
+        }
+        if !changes.is_empty() {
+            let both = |text: &str| json!({ "id": text, "en": text });
+            expected["app_links"][0]["description"] = both("Deskripsi yang disunting");
+            expected["footer"]["note"] = both("Catatan kaki");
+            for link in [
+                "/navbar/2/label",
+                "/app_links/2/label",
+                "/footer/groups/1/links/2/label",
+            ] {
+                *expected.pointer_mut(link).unwrap() = both("Dokumen API");
+            }
+        }
+        let published: Value = serde_json::from_slice(&release.bundle).unwrap();
+        assert_eq!(published, expected);
+        assert_eq!(expected["texts"]["how.body"], old["texts"]["how.body"]);
+        assert_eq!(stored(&pool).await, before);
+        db.drop().await;
+    }
+}
+
+#[tokio::test]
+async fn a_release_of_version_1_comes_back_in_the_version_of_today() {
+    let Some(db) = TestDb::create("restore_old").await else {
+        return;
+    };
+    let pool = db.pool().await;
+    fill_as_version_1(&pool, &edited(&[("links.viewer.desc", "Dulu")])).await;
+    cms::migrate(&pool).await.unwrap();
+    let auth = FakeAuth::start().await;
+    let draft = |document: &'static str| {
+        let pool = pool.clone();
+        async move {
+            let drafts = store::load_drafts(&pool).await.unwrap();
+            let draft = drafts.into_iter().find(|d| d.document == document).unwrap();
+            (draft.rev, serde_json::to_value(&draft.body).unwrap())
+        }
+    };
+    let (rev, mut navbar) = draft("navbar").await;
+    navbar.as_array_mut().unwrap().truncate(2);
+    let editor = auth.editor("edi", "navbar").await;
+    store::save_draft(&pool, rev, &navbar.to_string(), &editor)
+        .await
+        .unwrap();
+    let (rev, mut cards) = draft("app_links").await;
+    cards[0]["description"]["id"] = "Sekarang".into();
+    let editor = auth.editor("edi", "app_links").await;
+    store::save_draft(&pool, rev, &cards.to_string(), &editor)
+        .await
+        .unwrap();
+
+    let restorer = auth.restorer("dida").await;
+    assert_eq!(store::restore(&pool, 1, None, &restorer).await.unwrap(), 2);
+    let release = store::release(&pool, 2).await.unwrap().unwrap();
+    let bundle: Value = serde_json::from_slice(&release.bundle).unwrap();
+    assert_eq!(bundle["schema_version"], 2);
+    // What version 1 had is back, and what it did not have is as it is now.
+    assert_eq!(bundle["app_links"][0]["description"]["id"], "Dulu");
+    assert_eq!(bundle["navbar"], navbar);
+    assert_eq!(draft("navbar").await.1, navbar);
+    assert_eq!(
+        store::draft_bundle(&pool).await.unwrap(),
+        release.bundle,
+        "the drafts are the release"
+    );
+    db.drop().await;
+}
+
+#[tokio::test]
+async fn two_imports_at_once_make_one_release() {
+    let Some(db) = TestDb::create("import_twice").await else {
+        return;
+    };
+    let pool = db.pool().await;
+    cms::migrate(&pool).await.unwrap();
+    let mut tasks = Vec::new();
+    for _ in 0..8 {
+        let pool = pool.clone();
+        tasks.push(tokio::spawn(async move {
+            store::import(&pool, OLD_SEED, &Publisher::of_the_command_line()).await
+        }));
+    }
+    let mut imported = 0;
+    for task in tasks {
+        match task.await.unwrap() {
+            Ok(id) => imported += id,
+            Err(error) => assert!(matches!(error, Error::NotEmpty), "{error}"),
+        }
+    }
+    assert_eq!(imported, 1);
+    for document in DOCUMENTS {
+        assert_eq!(revisions(&pool, document).await.len(), 1, "{document}");
+    }
     db.drop().await;
 }

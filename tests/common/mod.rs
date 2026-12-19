@@ -81,6 +81,51 @@ impl TestDb {
     }
 }
 
+/// The landing page in version 1 of the contract, as it was before the navbar, the footer and the cards were lists.
+pub const OLD_SEED: &[u8] = include_bytes!("../fixtures/bundle-v1.json");
+
+/// The migrations up to one of them.
+pub async fn migrate_to(pool: &PgPool, version: i64) {
+    let mut migrator = sqlx::migrate!();
+    migrator.create_schema("cms");
+    migrator.dangerous_set_table_name("cms._sqlx_migrations");
+    migrator.run_to(version, pool).await.unwrap();
+}
+
+/// Fills the database as the service of version 1 did when it imported `bundle`.
+pub async fn fill_as_version_1(pool: &PgPool, bundle: &[u8]) {
+    migrate_to(pool, 5).await;
+    let content: Value = serde_json::from_slice(bundle).unwrap();
+    for (document, starts) in [
+        ("hero", &["hero."][..]),
+        ("story", &["story."]),
+        ("about", &["what.", "why.", "how."]),
+        ("facts", &["facts."]),
+        ("links", &["links."]),
+        ("page", &["meta.", "notFound.", "footer."]),
+        ("station.BHI", &[]),
+    ] {
+        let mut body = content["facts"][0].clone();
+        if !starts.is_empty() {
+            let mut texts = content["texts"].as_object().unwrap().clone();
+            texts.retain(|key, _| starts.iter().any(|start| key.starts_with(start)));
+            body = texts.into();
+        }
+        for sql in [
+            "INSERT INTO cms.drafts (document, rev, body) VALUES ($1, 1, $2::json)",
+            "INSERT INTO cms.revisions (document, rev, body, author) VALUES ($1, 1, $2::json, 'command line')",
+        ] {
+            let insert = sqlx::query(sql).bind(document).bind(body.to_string());
+            insert.execute(pool).await.unwrap();
+        }
+    }
+    sqlx::query("INSERT INTO cms.releases (id, bundle, author) VALUES (1, $1, 'command line')")
+        .bind(bundle)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
 /// Newest first.
 pub async fn releases(pool: &PgPool) -> Vec<Release> {
     let all = Slice {

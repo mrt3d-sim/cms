@@ -1,11 +1,11 @@
 //! What differs between two versions of a document, field by field. Pure.
 //!
-//! Entries of a station are compared by their key, not by their place, so moving one does not show up as a change of
+//! Entries of a list are compared by their key, not by their place, so moving one does not show up as a change of
 //! every entry after it. The order itself is a field.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::content::{Body, Localized, StationFacts, TEXTS};
+use crate::content::{Body, Footer, Link, Localized, StationFacts, TEXTS};
 
 #[derive(Debug, PartialEq)]
 pub struct Change {
@@ -56,6 +56,10 @@ fn fields(document: &str, body: &Body) -> Vec<(Field, String)> {
                 found.text(field.key.into(), texts.0.get(field.key).unwrap_or(&missing));
             }
         }
+        Body::Links(links) if document == "app_links" => found.links("cards", "", links),
+        Body::Links(links) => found.links("links", "", links),
+        Body::Order(chapters) => found.plain("chapters".into(), &chapters.join(", ")),
+        Body::Footer(footer) => found.footer(footer),
         Body::Station(station) => found.station(station),
     }
     found.0
@@ -71,6 +75,47 @@ impl Fields {
     fn text(&mut self, field: String, text: &Localized) {
         for (language, text) in [("id", &text.id), ("en", &text.en)] {
             self.0.push(((field.clone(), Some(language)), text.clone()));
+        }
+    }
+
+    /// `group`: for links whose key is unique only in their group.
+    fn links(&mut self, list: &str, group: &str, links: &[Link]) {
+        let names = names(links.iter().map(|link| &link.key));
+        match group {
+            "" => self.plain(list.into(), &names.join(", ")),
+            _ => self.plain(format!("groups.{group}.links"), &names.join(", ")),
+        }
+        for (name, link) in names.iter().zip(links) {
+            let at = match group {
+                "" => format!("{list}.{name}"),
+                _ => format!("{list}.{group}/{name}"),
+            };
+            self.text(format!("{at}.label"), &link.label);
+            if let Some(description) = &link.description {
+                self.text(format!("{at}.description"), description);
+            }
+            if let Some(app) = &link.target.app {
+                self.plain(format!("{at}.app"), app);
+            }
+            if let Some(href) = &link.target.href {
+                self.plain(format!("{at}.href"), href);
+            }
+            self.visible(&at, link.visible);
+        }
+    }
+
+    fn visible(&mut self, at: &str, visible: bool) {
+        self.plain(format!("{at}.visible"), if visible { "yes" } else { "no" });
+    }
+
+    fn footer(&mut self, footer: &Footer) {
+        self.text("footer.note".into(), &footer.note);
+        let groups = names(footer.groups.iter().map(|group| &group.key));
+        self.plain("groups".into(), &groups.join(", "));
+        for (name, group) in groups.iter().zip(&footer.groups) {
+            self.text(format!("groups.{name}.title"), &group.title);
+            self.visible(&format!("groups.{name}"), group.visible);
+            self.links("links", name, &group.links);
         }
     }
 

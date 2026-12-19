@@ -13,6 +13,7 @@ RUN mkdir -p src migrations && echo 'fn main() {}' > src/main.rs && touch src/li
   && rm -r src
 COPY migrations ./migrations
 COPY i18n ./i18n
+COPY seed ./seed
 COPY src ./src
 COPY public /site/pkg
 # The copied files can be older than the placeholder build; touch makes cargo see them as new.

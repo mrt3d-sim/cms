@@ -34,6 +34,7 @@ Full stack: `make up` from `../platform`.
 - The delivery API is `../platform/contracts/cms/openapi.yaml`, in the private companion repo `platform` (members only). Never edit it here and never invent a field; change it in `platform` first, then here.
 - `tests/service.rs` validates real responses against it and fails when an endpoint or status code of the contract is not covered.
 - `TEXTS` in `src/content.rs` lists every text key with its document and length; a test compares it with `SiteTexts`. A removed or renamed key also needs a migration of the stored drafts.
+- Content of version 1 (old releases and revisions) is read only through `src/upgrade.rs`; `seed/bundle.json` is compiled in for what it lacks. `tests/fixtures/bundle-v1.json` never changes.
 - `proto/` is a copy of `../platform/contracts/auth/proto`; take a new one with `pnpm sync:upstream`.
 
 Platform docs (same private repo): `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/decisions/0011-rust-cms.md`.
@@ -79,5 +80,8 @@ Owned (PRD `CMS-*`); CMS-01 to CMS-11 are done:
 - CMS-09 the admin follows the shared design, with the disclaimer on every view (M4)
 - CMS-10 publishing commits the bundle to `web`; without a GitHub key it only stores the release (M6)
 - CMS-11 users, roles, the permission matrix, invitations and the audit log of `auth`, with lists from its server
+- CMS-12 the navbar, the footer, the app cards and the order of the story are content, with the contract's rules for links
+- CMS-13 one set of shared controls with breadcrumbs, and one reorder list for everything with an order
+- CMS-14 `cms seed` fills an empty service once and never touches what is there; `make up` calls it
 
 Applicable NFRs: NFR-09 (Indonesian and English), NFR-10 (disclaimer), NFR-12 (data provenance), NFR-13 (no credentials), NFR-14 (public, no hosting), NFR-15 (contract-first), NFR-16 (Rust in cms and auth), NFR-17 (runs standalone), NFR-18 (CI: lint, tests, check-secrets).

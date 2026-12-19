@@ -1,0 +1,476 @@
+{
+  "schema_version": 1,
+  "texts": {
+    "meta.description": {
+      "id": "Simulasi 3D stasiun MRT Jakarta Bundaran HI: apa, mengapa, dan bagaimana. Konsep/demo dengan data simulasi.",
+      "en": "3D simulation of Bundaran HI, an underground MRT Jakarta station: what, why and how. Concept/demo with simulated data."
+    },
+    "meta.ogAlt": {
+      "id": "Simulasi Stasiun 3D: grafik okupansi jalur dari simulasi stasiun Bundaran HI. Konsep/demo, data disimulasikan.",
+      "en": "3D Station Simulation: the track-occupancy graph from the Bundaran HI station simulation. Concept/demo, data simulated."
+    },
+    "hero.lede": {
+      "id": "Stasiun bawah tanah Bundaran HI di peramban. Satu simulasi di server menggerakkan kereta, kepadatan penumpang, dan gangguan; lihat dalam 3D atau dari dasbor operasi.",
+      "en": "The Bundaran HI underground station in your browser. One server-side simulation drives the trains, the crowds and the faults; watch it in 3D or from the operations dashboard."
+    },
+    "hero.title": {
+      "id": "Stasiun Bundaran HI, disimulasikan dalam 3D",
+      "en": "Bundaran HI station, simulated in 3D"
+    },
+    "hero.primary": {
+      "id": "Buka tampilan 3D",
+      "en": "Open the 3D view"
+    },
+    "hero.secondary": {
+      "id": "Buka dasbor",
+      "en": "Open the dashboard"
+    },
+    "hero.local": {
+      "id": "Aplikasinya berjalan di komputer lokal; jalankan dulu sebelum memakai tombol di bawah.",
+      "en": "The apps run on a local machine; start them before you use the buttons below."
+    },
+    "hero.chip": {
+      "id": "Rekaman simulasi",
+      "en": "Simulation recording"
+    },
+    "hero.caption": {
+      "id": "Rekaman tampilan 3D: detik-detik awal rekaman hari kerja sore, mulai pukul 16.28. Grafik di bawah menampilkan rekaman yang sama; gangguan eskalatornya mulai pukul 16.30, setelah klip ini. Kereta, penumpang, dan waktu berasal dari simulasi, bukan dari stasiun sungguhan.",
+      "en": "Recorded from the 3D view: the first seconds of a weekday-afternoon recording, from 16:28. The graph below shows the same recording; its escalator outage starts at 16:30, after this clip. Trains, passengers and time come from the simulation, not from the real station."
+    },
+    "hero.still.alt": {
+      "id": "Tampilan 3D stasiun Bundaran HI dalam potongan, di bawah langit sesuai jam simulasi: concourse di atas, peron dan rel di bawah, dengan eskalator, tangga, dua kereta, dan penumpang.",
+      "en": "The 3D view of Bundaran HI station in cutaway, under the sky of the simulated time of day: the concourse above, platforms and tracks below, with escalators, stairs, two trains and passengers."
+    },
+    "hero.pause": {
+      "id": "Jeda video",
+      "en": "Pause video"
+    },
+    "hero.play": {
+      "id": "Putar video",
+      "en": "Play video"
+    },
+    "hero.runGuide": {
+      "id": "Cara menjalankannya",
+      "en": "How to run them"
+    },
+    "hero.and": {
+      "id": "dan",
+      "en": "and"
+    },
+    "hero.source": {
+      "id": "kode sumbernya",
+      "en": "the source code"
+    },
+    "hero.onGithub": {
+      "id": "ada di GitHub.",
+      "en": "are on GitHub."
+    },
+    "story.view.title": {
+      "id": "Tampilan 3D",
+      "en": "The 3D view"
+    },
+    "story.view.body": {
+      "id": "Concourse (lantai tiket), peron, eskalator, tangga, dan kereta Bundaran HI dalam satu adegan. Klik kereta, peron, atau fasilitas untuk melihat angkanya; peron diberi warna dan kata menurut kepadatannya.",
+      "en": "The concourse (ticket hall), platforms, escalators, stairs and trains of Bundaran HI in one scene. Click a train, a platform or a facility to see its figures; each platform carries a colour and a word for its crowd level."
+    },
+    "story.view.alt": {
+      "id": "Peron di tampilan 3D: kereta berhenti di jalur, eskalator dan tangga turun dari concourse, penumpang di kedua lantai.",
+      "en": "A platform in the 3D view: a train stands at the track, escalators and stairs come down from the concourse, passengers on both levels."
+    },
+    "story.clock.title": {
+      "id": "Satu waktu acuan",
+      "en": "One clock"
+    },
+    "story.clock.body": {
+      "id": "Simulasi mengikuti waktu nyata di Jakarta (WIB), apa pun zona waktu perangkatnya, jadi di luar jam operasi stasiunnya tutup. Untuk demo, jam yang sama bisa dipercepat, dijeda, atau diganti rekaman, dan sebuah penanda selalu menyebut modenya.",
+      "en": "The simulation follows real time in Jakarta (WIB), whatever the device's time zone, so outside operating hours the station is closed. For a demo the same clock can run faster, pause or play a recording, and a tag always names the mode."
+    },
+    "story.clock.now": {
+      "id": "Sekarang di Jakarta, dari jam perangkat ini",
+      "en": "Now in Jakarta, from this device's clock"
+    },
+    "story.clock.modes": {
+      "id": "Penanda menyebut mode; tombol Kembali ke waktu nyata mengakhirinya.",
+      "en": "A tag names the mode; the Return to real time button ends it."
+    },
+    "story.clock.chip.sim": {
+      "id": "Simulasi 10×",
+      "en": "Simulation 10×"
+    },
+    "story.clock.chip.paused": {
+      "id": "Dijeda",
+      "en": "Paused"
+    },
+    "story.clock.chip.recording": {
+      "id": "Rekaman",
+      "en": "Recording"
+    },
+    "story.incident.title": {
+      "id": "Insiden",
+      "en": "Incidents"
+    },
+    "story.incident.body": {
+      "id": "Matikan fasilitas atau tunda kereta dari dasbor. Peringatannya muncul di kedua aplikasi, tampilan 3D menandai fasilitas itu, dan Lihat di 3D menerbangkan kamera ke sana.",
+      "en": "Switch a facility off or delay a train from the dashboard. The alert appears in both apps, the 3D view marks the facility, and Show in 3D flies the camera to it."
+    },
+    "story.incident.alt": {
+      "id": "Dasbor langsung saat gangguan, dalam waktu nyata: fasilitas beroperasi 19 dari 20 dengan Eskalator 2 mati; grafik okupansi jalur menandai insiden itu, dan pusat peringatan memuat \"Eskalator 2, peron tidak beroperasi\" dengan tombol Lihat di 3D.",
+      "en": "The live dashboard during an incident, in real time: 19 of 20 facilities in service with Escalator 2 down; the track-occupancy graph marks the incident, and the alerts panel lists \"Escalator 2, platform out of service\" with a Show in 3D button."
+    },
+    "story.dashboard.title": {
+      "id": "Dasbor",
+      "en": "Dashboard"
+    },
+    "story.dashboard.body": {
+      "id": "Panel operasi 2D: grafik okupansi jalur, kepadatan peron, fasilitas, peringatan, dan kontrol simulasi. Datanya sama dengan tampilan 3D, dari aliran data yang sama.",
+      "en": "A 2D operations panel: the track-occupancy graph, platform crowding, facilities, alerts and the simulation controls. The same data as the 3D view, from the same data stream."
+    },
+    "story.dashboard.alt": {
+      "id": "Dasbor langsung dalam waktu nyata: tabel peron dengan kepadatan, selang antar keberangkatan kedua jalur, dan kontrol simulasi: jeda, kecepatan, lompat ke waktu, jenis hari, dan membuat insiden.",
+      "en": "The live dashboard in real time: the platform table with crowding, the headway of both tracks and the simulation controls: pause, speed, jump to a time, day type and creating an incident."
+    },
+    "story.clock.daylight": {
+      "id": "Pintu masuk A di tampilan 3D: langit dan lampu mengikuti jam simulasi.",
+      "en": "Entrance A in the 3D view: the sky and the lights follow the simulation clock."
+    },
+    "story.clock.dawn": {
+      "id": "Fajar",
+      "en": "Dawn"
+    },
+    "story.clock.noon": {
+      "id": "Siang",
+      "en": "Noon"
+    },
+    "story.clock.dusk": {
+      "id": "Senja",
+      "en": "Dusk"
+    },
+    "story.clock.night": {
+      "id": "Malam",
+      "en": "Night"
+    },
+    "story.dashboard.altPhone": {
+      "id": "Layar Stasiun di dasbor pada ponsel, dalam waktu nyata: penumpang menunggu, keberangkatan, ketepatan waktu, dan fasilitas beroperasi, lalu grafik okupansi jalur.",
+      "en": "The dashboard's Station screen on a phone, in real time: people waiting, departures, on-time share and facilities in service, then the track-occupancy graph."
+    },
+    "story.incident.altPhone": {
+      "id": "Layar Insiden di dasbor pada ponsel: peringatan \"Eskalator 2, peron tidak beroperasi\" dengan Lihat di 3D dan Hapus insiden, serta formulir untuk membuat insiden.",
+      "en": "The dashboard's Incidents screen on a phone: the alert \"Escalator 2, platform out of service\" with Show in 3D and Clear incident, and the form to create an incident."
+    },
+    "story.shot.view": {
+      "id": "Cuplikan tampilan 3D",
+      "en": "3D view screenshot"
+    },
+    "story.shot.dash": {
+      "id": "Cuplikan dasbor",
+      "en": "Dashboard screenshot"
+    },
+    "what.title": {
+      "id": "Apa yang dikerjakan sistem",
+      "en": "What the system does"
+    },
+    "what.body": {
+      "id": "Satu simulasi berjalan di server; setiap layar di bawah ini membaca keadaan yang sama.",
+      "en": "One simulation runs on the server; every screen below reads the same state."
+    },
+    "why.title": {
+      "id": "Mengapa dibuat",
+      "en": "Why it exists"
+    },
+    "why.body": {
+      "id": "Proyek ini adalah konsep untuk memperlihatkan bagaimana sistem tingkat stasiun dapat dirancang: simulator, broker pesan, API, serta klien 3D dan 2D. Semua kondisi di layar dihasilkan simulator, dan proyek ini bukan alat untuk menjalankan stasiun sungguhan.",
+      "en": "This is a concept that shows how a station-level system could be designed: a simulator, a message broker, an API, and 3D and 2D clients. Every state on screen comes from the simulator, and it is not a tool for running a real station."
+    },
+    "how.title": {
+      "id": "Cara kerjanya",
+      "en": "How it works"
+    },
+    "how.body": {
+      "id": "Simulator Go menerbitkan kejadian ke RabbitMQ. API Go + Gin meneruskannya lewat WebSocket ke dasbor dan tampilan 3D. Kontrak ditulis dalam OpenAPI dan AsyncAPI, dan semuanya berjalan lokal di satu laptop dengan docker compose.",
+      "en": "A Go simulator publishes events to RabbitMQ. A Go + Gin API relays them over WebSocket to the dashboard and the 3D view. Contracts are written in OpenAPI and AsyncAPI, and everything runs locally on one laptop with docker compose."
+    },
+    "facts.title": {
+      "id": "Fakta stasiun Bundaran HI",
+      "en": "Bundaran HI station facts"
+    },
+    "facts.intro": {
+      "id": "Dari situs publik MRT Jakarta; tiap baris menautkan sumbernya dan tanggal aksesnya.",
+      "en": "From public MRT Jakarta sites; each row links its source and the date it was accessed."
+    },
+    "links.title": {
+      "id": "Buka aplikasi",
+      "en": "Open the apps"
+    },
+    "links.dashboard.name": {
+      "id": "Dasbor",
+      "en": "Dashboard"
+    },
+    "links.dashboard.desc": {
+      "id": "Panel operasi 2D: grafik okupansi jalur, kepadatan peron, fasilitas, peringatan, dan kontrol simulasi.",
+      "en": "2D operations panel: the track-occupancy graph, platform crowding, facilities, alerts and simulation controls."
+    },
+    "links.viewer.name": {
+      "id": "Tampilan 3D",
+      "en": "3D view"
+    },
+    "links.viewer.desc": {
+      "id": "Stasiun, kereta, dan kepadatan penumpang dalam 3D.",
+      "en": "The station, trains and crowd density in 3D."
+    },
+    "links.apiDocs.name": {
+      "id": "Dokumentasi API",
+      "en": "API docs"
+    },
+    "links.apiDocs.desc": {
+      "id": "Referensi OpenAPI dan AsyncAPI beserta panduan.",
+      "en": "OpenAPI and AsyncAPI reference with guides."
+    },
+    "links.howToRun": {
+      "id": "cara menjalankan",
+      "en": "how to run them"
+    },
+    "links.note": {
+      "id": "Ketiganya berjalan di komputer lokal. Kalau aplikasi tidak terbuka, jalankan dulu:",
+      "en": "All three run on the local machine. If an app does not open, start it first:"
+    },
+    "notFound.title": {
+      "id": "Halaman tidak ditemukan",
+      "en": "Page not found"
+    },
+    "notFound.body": {
+      "id": "Alamat ini tidak ada di situs ini. Simulasi, arsitektur, dan fakta stasiun semuanya ada di beranda.",
+      "en": "This address does not exist on this site. The simulation, the architecture and the station facts are all on the home page."
+    },
+    "notFound.home": {
+      "id": "Ke beranda",
+      "en": "Go to the home page"
+    },
+    "footer.note": {
+      "id": "Simulasi Stasiun 3D",
+      "en": "3D Station Simulation"
+    }
+  },
+  "facts": [
+    {
+      "station_id": "BHI",
+      "sources": [
+        {
+          "key": "station",
+          "label": {
+            "id": "Halaman stasiun",
+            "en": "Station page"
+          },
+          "url": "https://www.jakartamrt.co.id/layanan-pelanggan/stasiun/bundaran-hi-bank-jakarta",
+          "accessed": "2026-12-17"
+        },
+        {
+          "key": "business",
+          "label": {
+            "id": "Situs bisnis",
+            "en": "Business site"
+          },
+          "url": "https://bisnis.jakartamrt.co.id/location/details/12",
+          "accessed": "2026-12-17"
+        }
+      ],
+      "groups": [
+        {
+          "key": "structure",
+          "title": {
+            "id": "Bangunan",
+            "en": "Structure"
+          },
+          "facts": [
+            {
+              "key": "name",
+              "label": {
+                "id": "Nama stasiun",
+                "en": "Station name"
+              },
+              "value": {
+                "id": "Bundaran HI",
+                "en": "Bundaran HI"
+              },
+              "source": "station"
+            },
+            {
+              "key": "dimensions",
+              "label": {
+                "id": "Ukuran stasiun",
+                "en": "Station size"
+              },
+              "value": {
+                "id": "400 m × 20 m, tanpa lorong ke pintu masuk",
+                "en": "400 m × 20 m, without the passages to the entrances"
+              },
+              "source": "business",
+              "note": {
+                "id": "Asumsi: dari data stasiun yang dimuat halaman situs bisnis, tidak tampil di halamannya. Halaman stasiun menulis 300 × 33,8 m.",
+                "en": "Assumption: from the station data the business page loads, not shown on the page. The station page says 300 × 33.8 m."
+              }
+            },
+            {
+              "key": "concourse-depth",
+              "label": {
+                "id": "Kedalaman lantai tiket (concourse)",
+                "en": "Concourse (ticket hall) depth"
+              },
+              "value": {
+                "id": "Sekitar 10 m di bawah jalan",
+                "en": "About 10 m below street level"
+              },
+              "source": "business",
+              "note": {
+                "id": "Asumsi: dari data stasiun yang dimuat halaman situs bisnis, tidak tampil di halamannya; dibaca sebagai ukuran sampai permukaan lantai jadi.",
+                "en": "Assumption: from the station data the business page loads, not shown on the page; read as measured to the finished floor."
+              }
+            },
+            {
+              "key": "platform-depth",
+              "label": {
+                "id": "Kedalaman peron",
+                "en": "Platform depth"
+              },
+              "value": {
+                "id": "Sekitar 18 m di bawah jalan",
+                "en": "About 18 m below street level"
+              },
+              "source": "business",
+              "note": {
+                "id": "Asumsi: dari data stasiun yang dimuat halaman situs bisnis, tidak tampil di halamannya; dibaca sebagai ukuran sampai permukaan lantai jadi.",
+                "en": "Assumption: from the station data the business page loads, not shown on the page; read as measured to the finished floor."
+              }
+            }
+          ]
+        },
+        {
+          "key": "access",
+          "title": {
+            "id": "Akses",
+            "en": "Access"
+          },
+          "facts": [
+            {
+              "key": "entrances",
+              "label": {
+                "id": "Pintu masuk",
+                "en": "Entrances"
+              },
+              "value": {
+                "id": "6 (A–F)",
+                "en": "6 (A–F)"
+              },
+              "source": "station"
+            },
+            {
+              "key": "street-concourse",
+              "label": {
+                "id": "Jalan ke lantai tiket",
+                "en": "Street to concourse"
+              },
+              "value": {
+                "id": "4 tangga, 4 eskalator, 2 lift",
+                "en": "4 stairs, 4 escalators, 2 lifts"
+              },
+              "source": "business",
+              "note": {
+                "id": "Asumsi: dari data stasiun yang dimuat halaman situs bisnis, tidak tampil di halamannya. Halaman stasiun menulis 8 eskalator.",
+                "en": "Assumption: from the station data the business page loads, not shown on the page. The station page says 8 escalators."
+              }
+            },
+            {
+              "key": "concourse-platform",
+              "label": {
+                "id": "Lantai tiket ke peron",
+                "en": "Concourse to platform"
+              },
+              "value": {
+                "id": "3 tangga, 2 eskalator, 1 lift",
+                "en": "3 stairs, 2 escalators, 1 lift"
+              },
+              "source": "business",
+              "note": {
+                "id": "Asumsi: dari data stasiun yang dimuat halaman situs bisnis, tidak tampil di halamannya.",
+                "en": "Assumption: from the station data the business page loads, not shown on the page."
+              }
+            }
+          ]
+        },
+        {
+          "key": "amenities",
+          "title": {
+            "id": "Fasilitas",
+            "en": "Amenities"
+          },
+          "facts": [
+            {
+              "key": "nursing-room",
+              "label": {
+                "id": "Ruang menyusui",
+                "en": "Nursing room"
+              },
+              "value": {
+                "id": "Ada",
+                "en": "Yes"
+              },
+              "source": "station"
+            }
+          ]
+        },
+        {
+          "key": "timetable",
+          "title": {
+            "id": "Jadwal ke Lebak Bulus",
+            "en": "Timetable to Lebak Bulus"
+          },
+          "facts": [
+            {
+              "key": "first-last",
+              "label": {
+                "id": "Keberangkatan pertama dan terakhir",
+                "en": "First and last departure"
+              },
+              "value": {
+                "id": "05.06 dan 23.31",
+                "en": "05:06 and 23:31"
+              },
+              "source": "station"
+            },
+            {
+              "key": "departures",
+              "label": {
+                "id": "Keberangkatan per hari",
+                "en": "Departures per day"
+              },
+              "value": {
+                "id": "142 pada hari kerja, 109 pada akhir pekan/libur",
+                "en": "142 on weekdays, 109 on weekends/holidays"
+              },
+              "source": "station",
+              "note": {
+                "id": "Dihitung dari daftar keberangkatan dalam data halaman itu; tidak tampil sebagai teks.",
+                "en": "Computed from the departure list in that page’s data; not shown there as text."
+              }
+            },
+            {
+              "key": "peak-headway",
+              "label": {
+                "id": "Selang antar keberangkatan, jam sibuk pagi",
+                "en": "Headway, morning peak"
+              },
+              "value": {
+                "id": "Sekitar 5 menit, pukul 07.15–09.30 pada hari kerja",
+                "en": "About 5 min, 07:15–09:30 on weekdays"
+              },
+              "source": "station",
+              "note": {
+                "id": "Dihitung dari daftar keberangkatan dalam data halaman itu; tidak tampil sebagai teks.",
+                "en": "Computed from the departure list in that page’s data; not shown there as text."
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

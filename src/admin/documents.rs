@@ -25,12 +25,13 @@ use super::{
 use crate::{
     App, answer, attempt,
     auth::{NoUser, SignedIn, User, view_permission},
-    content::{Body, DOCUMENTS, Localized, StationFacts, from_bundle},
+    content::{Body, DOCUMENTS, Localized, StationFacts},
     diff::diff,
     i18n::{author, moment, t, tr},
     icons::Icon,
     islands::both,
     store::{self, Error, Revision},
+    upgrade::{Documents, is_earlier, read_bundle},
     validate::{Problem, problems, today},
 };
 
@@ -80,10 +81,12 @@ pub async fn moved(Path(document): Path<String>, RawQuery(query): RawQuery) -> R
 
 /// The drafts next to the latest release: what the lists, the pages of a document and the publish page are about.
 pub struct Site {
-    pub drafts: Vec<(&'static str, Body)>,
+    pub drafts: Documents,
     pub problems: Vec<Problem>,
     /// Nothing before the first release.
-    pub latest: Option<(store::Release, Vec<(&'static str, Body)>)>,
+    pub latest: Option<(store::Release, Documents)>,
+    /// `web` cannot read the latest release: it has an earlier version of the bundle.
+    pub is_earlier: bool,
     /// Since the latest release, or everything.
     pub changes: Changes,
 }
@@ -92,7 +95,7 @@ impl Site {
     /// `Err` is the page for a failure.
     pub async fn load(app: &App) -> Result<Self, Response> {
         let load = async {
-            let drafts = store::load_drafts(&app.pool);
+            let drafts = store::draft_documents(&app.pool);
             let (drafts, latest) = try_join!(drafts, store::latest_release(&app.pool))?;
             let release = match &latest {
                 Some(bundle) => store::release_info(&app.pool, bundle.id).await?,
@@ -103,9 +106,9 @@ impl Site {
         let Some((drafts, latest)) = answer(load).await else {
             return Err(failed("unavailable").await);
         };
-        let drafts: Vec<_> = drafts.into_iter().map(|d| (d.document, d.body)).collect();
+        let is_earlier = latest.as_ref().is_some_and(|(b, _)| is_earlier(&b.bundle));
         let latest = match latest {
-            Some((bundle, release)) => Some((release, from_release(&bundle).await?)),
+            Some((bundle, release)) => Some((release, from_release(&bundle, &drafts).await?)),
             None => None,
         };
         let empty: Vec<_> = DOCUMENTS.map(|d| (d, Body::empty(d))).into();
@@ -119,6 +122,7 @@ impl Site {
             changes: compare(released, &drafts),
             drafts,
             latest,
+            is_earlier,
         })
     }
 
@@ -169,9 +173,13 @@ pub fn complete(problems: usize) -> AnyView {
     }
 }
 
-/// The documents of a release. One that this version cannot read is a fault, not an answer.
-pub async fn from_release(bundle: &store::Bundle) -> Result<Vec<(&'static str, Body)>, Response> {
-    match from_bundle(&bundle.bundle) {
+/// The documents of a release. One that this version cannot read is a fault, not an answer. One of an earlier version
+/// takes what it lacks from the drafts.
+pub async fn from_release(
+    bundle: &store::Bundle,
+    drafts: &Documents,
+) -> Result<Documents, Response> {
+    match read_bundle(&bundle.bundle, drafts) {
         Ok(documents) => Ok(documents),
         Err(error) => {
             tracing::error!(

@@ -1,6 +1,6 @@
 //! The content types. They live in code: a new text key is a contract change first, then a line here.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, mem::take};
 
 use serde::{
     Deserialize, Deserializer, Serialize, Serializer,
@@ -11,16 +11,27 @@ use time::Date;
 use crate::validate::{Problem, Rule, problems};
 
 /// Every document that has a draft; each one is edited and saved on its own.
-/// `station.<id>` holds the facts of one station, the others hold texts.
-pub const DOCUMENTS: [&str; 7] = [
+/// `station.<id>` holds the facts of one station; `navbar`, `story_order`, `app_links` and `footer` are parts of a
+/// bundle with the same name; the others hold texts. From the top of the landing page to its end.
+pub const DOCUMENTS: [&str; 11] = [
+    "navbar",
     "hero",
+    "story_order",
     "story",
     "about",
     "facts",
     "links",
+    "app_links",
     "page",
+    "footer",
     "station.BHI",
 ];
+
+/// The apps that `web` knows the address of.
+pub const APPS: [&str; 4] = ["viewer", "dashboard", "api-docs", "cms"];
+
+/// The cards of the story, each once in `story_order`.
+pub const CHAPTERS: [&str; 4] = ["view", "clock", "incident", "dashboard"];
 
 pub struct TextField {
     pub key: &'static str,
@@ -34,7 +45,8 @@ const fn text(document: &'static str, key: &'static str, max: usize) -> TextFiel
 }
 
 /// All texts in the order of `SiteTexts` in the contract, which is also their order in a bundle.
-pub const TEXTS: [TextField; 62] = [
+pub const TEXTS: [TextField; 63] = [
+    text("page", "meta.title", 60),
     text("page", "meta.description", 160),
     text("page", "meta.ogAlt", 160),
     text("hero", "hero.lede", 220),
@@ -82,21 +94,21 @@ pub const TEXTS: [TextField; 62] = [
     text("about", "why.body", 320),
     text("about", "how.title", 40),
     text("about", "how.body", 320),
+    text("page", "jump.label", 30),
+    text("page", "jump.about", 30),
+    text("page", "jump.facts", 30),
+    text("page", "jump.links", 30),
+    text("about", "architecture.title", 40),
+    text("about", "architecture.intro", 500),
     text("facts", "facts.title", 40),
     text("facts", "facts.intro", 120),
     text("links", "links.title", 30),
-    text("links", "links.dashboard.name", 24),
-    text("links", "links.dashboard.desc", 140),
-    text("links", "links.viewer.name", 24),
-    text("links", "links.viewer.desc", 140),
-    text("links", "links.apiDocs.name", 24),
-    text("links", "links.apiDocs.desc", 140),
     text("links", "links.howToRun", 28),
     text("links", "links.note", 120),
+    text("links", "links.localHint", 40),
     text("page", "notFound.title", 40),
     text("page", "notFound.body", 160),
     text("page", "notFound.home", 30),
-    text("page", "footer.note", 40),
 ];
 
 /// A text in both languages. A missing field is read as empty, so a draft can be incomplete.
@@ -141,6 +153,67 @@ pub struct Fact {
     pub source: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<Localized>,
+}
+
+/// A link of the navbar or the footer, or a card of an app; only a card has a description.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Link {
+    pub key: String,
+    pub label: Localized,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<Localized>,
+    pub target: Target,
+    pub visible: bool,
+}
+
+impl Default for Link {
+    fn default() -> Self {
+        Self {
+            key: String::new(),
+            label: Localized::default(),
+            description: None,
+            target: Target::default(),
+            visible: true,
+        }
+    }
+}
+
+/// One of `APPS` or an address. A draft can have none or both.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Target {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub href: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Footer {
+    pub note: Localized,
+    pub groups: Vec<FooterGroup>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct FooterGroup {
+    pub key: String,
+    pub title: Localized,
+    pub links: Vec<Link>,
+    pub visible: bool,
+}
+
+impl Default for FooterGroup {
+    fn default() -> Self {
+        Self {
+            key: String::new(),
+            title: Localized::default(),
+            links: Vec::new(),
+            visible: true,
+        }
+    }
 }
 
 /// Texts by key. Reading rejects unknown and repeated keys; writing uses the order of `TEXTS`.
@@ -190,6 +263,11 @@ impl<'de> Deserialize<'de> for Texts {
 #[serde(untagged)]
 pub enum Body {
     Texts(Texts),
+    /// The navbar, or the cards of the apps.
+    Links(Vec<Link>),
+    /// The chapters of the story.
+    Order(Vec<String>),
+    Footer(Footer),
     Station(StationFacts),
 }
 
@@ -213,7 +291,16 @@ impl Body {
             }
             return Ok(Self::Station(facts));
         }
-        let texts: Texts = serde_json::from_str(json).map_err(|e| shape(e.to_string()))?;
+        let body = match document {
+            "navbar" | "app_links" => serde_json::from_str(json).map(Self::Links),
+            "story_order" => serde_json::from_str(json).map(Self::Order),
+            "footer" => serde_json::from_str(json).map(Self::Footer),
+            _ => serde_json::from_str(json).map(Self::Texts),
+        };
+        let body = body.map_err(|e| shape(e.to_string()))?;
+        let Self::Texts(texts) = &body else {
+            return Ok(body);
+        };
         for field in TEXTS.iter().filter(|field| field.document != document) {
             if texts.0.contains_key(field.key) {
                 return Err(shape(format!(
@@ -222,17 +309,22 @@ impl Body {
                 )));
             }
         }
-        Ok(Self::Texts(texts))
+        Ok(body)
     }
 
     /// What a document holds before its first save.
     pub fn empty(document: &str) -> Self {
-        match document.strip_prefix("station.") {
-            Some(station) => Self::Station(StationFacts {
-                station_id: station.into(),
-                ..Default::default()
-            }),
-            None => Self::Texts(Texts::default()),
+        match document {
+            "navbar" | "app_links" => Self::Links(Vec::new()),
+            "story_order" => Self::Order(CHAPTERS.map(String::from).into()),
+            "footer" => Self::Footer(Footer::default()),
+            _ => match document.strip_prefix("station.") {
+                Some(station) => Self::Station(StationFacts {
+                    station_id: station.into(),
+                    ..Default::default()
+                }),
+                None => Self::Texts(Texts::default()),
+            },
         }
     }
 }
@@ -243,10 +335,15 @@ impl Body {
 struct Bundle {
     schema_version: u32,
     texts: Texts,
+    navbar: Vec<Link>,
+    story_order: Vec<String>,
+    app_links: Vec<Link>,
+    footer: Footer,
     facts: Vec<StationFacts>,
 }
 
-const SCHEMA_VERSION: u32 = 1;
+/// Of a bundle, and so of the documents that make one.
+pub const SCHEMA_VERSION: u32 = 2;
 
 /// Validates all documents and joins them into the exact bytes of a release, or returns every problem.
 /// Indented and with a final newline, because the same bytes become a file in git.
@@ -255,12 +352,20 @@ pub fn to_bundle(documents: &[(&'static str, Body)], today: Date) -> Result<Vec<
     let mut bundle = Bundle {
         schema_version: SCHEMA_VERSION,
         texts: Texts::default(),
+        navbar: Vec::new(),
+        story_order: Vec::new(),
+        app_links: Vec::new(),
+        footer: Footer::default(),
         facts: Vec::new(),
     };
     for (document, body) in documents {
         found.extend(problems(document, body, today));
         match body.clone() {
             Body::Texts(texts) => bundle.texts.0.extend(texts.0),
+            Body::Links(links) if *document == "navbar" => bundle.navbar = links,
+            Body::Links(links) => bundle.app_links = links,
+            Body::Order(chapters) => bundle.story_order = chapters,
+            Body::Footer(footer) => bundle.footer = footer,
             Body::Station(facts) => bundle.facts.push(facts),
         }
     }
@@ -277,6 +382,10 @@ pub fn from_bundle(json: &[u8]) -> Result<Vec<(&'static str, Body)>, String> {
     let Bundle {
         schema_version,
         mut texts,
+        mut navbar,
+        mut story_order,
+        mut app_links,
+        mut footer,
         mut facts,
     } = serde_json::from_slice(json).map_err(|e| format!("the bundle is not valid: {e}"))?;
     if schema_version != SCHEMA_VERSION {
@@ -285,21 +394,27 @@ pub fn from_bundle(json: &[u8]) -> Result<Vec<(&'static str, Body)>, String> {
     let documents = DOCUMENTS
         .iter()
         .map(|&document| {
-            let body = match document.strip_prefix("station.") {
-                Some(station) => facts
-                    .iter()
-                    .position(|entry| entry.station_id == station)
-                    .map_or_else(
-                        || Body::empty(document),
-                        |index| Body::Station(facts.remove(index)),
-                    ),
-                None => Body::Texts(Texts(
-                    TEXTS
+            let body = match document {
+                "navbar" => Body::Links(take(&mut navbar)),
+                "story_order" => Body::Order(take(&mut story_order)),
+                "app_links" => Body::Links(take(&mut app_links)),
+                "footer" => Body::Footer(take(&mut footer)),
+                _ => match document.strip_prefix("station.") {
+                    Some(station) => facts
                         .iter()
-                        .filter(|field| field.document == document)
-                        .filter_map(|field| texts.0.remove_entry(field.key))
-                        .collect(),
-                )),
+                        .position(|entry| entry.station_id == station)
+                        .map_or_else(
+                            || Body::empty(document),
+                            |index| Body::Station(facts.remove(index)),
+                        ),
+                    None => Body::Texts(Texts(
+                        TEXTS
+                            .iter()
+                            .filter(|field| field.document == document)
+                            .filter_map(|field| texts.0.remove_entry(field.key))
+                            .collect(),
+                    )),
+                },
             };
             (document, body)
         })
@@ -320,8 +435,9 @@ mod tests {
     #[test]
     fn every_text_belongs_to_a_document() {
         for document in DOCUMENTS {
-            let count = TEXTS.iter().filter(|f| f.document == document).count();
-            assert_eq!(count == 0, document.starts_with("station."), "{document}");
+            let has_texts = TEXTS.iter().any(|f| f.document == document);
+            let is_texts = matches!(Body::empty(document), Body::Texts(_));
+            assert_eq!(has_texts, is_texts, "{document}");
         }
         assert!(TEXTS.iter().all(|f| DOCUMENTS.contains(&f.document)));
     }
@@ -336,6 +452,10 @@ mod tests {
                 "station.BHI",
                 r#"{"station_id":"BHI","groups":[{"facts":[{}]}]}"#,
             ),
+            ("navbar", "[{}]"),
+            ("app_links", r#"[{"target":{"app":"x","href":"y"}}]"#),
+            ("story_order", "[]"),
+            ("footer", r#"{"groups":[{"links":[{}]}]}"#),
         ] {
             assert!(Body::parse(document, json).is_ok(), "{json}");
         }
@@ -358,6 +478,11 @@ mod tests {
                 r#"{"station_id":"BHI","x":1}"#,
                 "unknown field",
             ),
+            ("navbar", "{}", "expected a sequence"),
+            ("navbar", r#"[{"url":"/"}]"#, "unknown field"),
+            ("app_links", r#"[{"target":"viewer"}]"#, "invalid type"),
+            ("story_order", r#"[1]"#, "invalid type"),
+            ("footer", r#"{"links":[]}"#, "unknown field"),
         ] {
             let problem = Body::parse(document, json).unwrap_err().to_string();
             assert!(problem.contains(message), "{json}: {problem}");
@@ -365,21 +490,31 @@ mod tests {
     }
 
     #[test]
-    fn a_bundle_has_known_stations_once_and_the_right_version() {
+    fn the_seed_keeps_its_bytes() {
+        let seed = include_bytes!("../seed/bundle.json");
+        let documents = from_bundle(seed).unwrap();
+        assert!(documents.iter().map(|(d, _)| *d).eq(DOCUMENTS));
+        assert!(to_bundle(&documents, crate::validate::today()).unwrap() == seed);
+    }
+
+    #[test]
+    fn a_bundle_has_every_part_and_known_stations_once() {
+        let bundle = |version: u32, facts: &str| {
+            format!(
+                r#"{{"schema_version":{version},"texts":{{}},"navbar":[],"story_order":[],"app_links":[],"footer":{{}},"facts":{facts}}}"#
+            )
+        };
+        assert!(from_bundle(bundle(2, "[]").as_bytes()).is_ok());
         for (json, message) in [
+            (bundle(1, "[]"), "schema_version"),
+            (bundle(3, "[]"), "schema_version"),
+            (bundle(2, r#"[{"station_id":"DKA"}]"#), "DKA"),
             (
-                r#"{"schema_version":2,"texts":{},"facts":[]}"#,
-                "schema_version",
-            ),
-            (r#"{"schema_version":1,"texts":{}}"#, "missing field"),
-            (
-                r#"{"schema_version":1,"texts":{},"facts":[{"station_id":"DKA"}]}"#,
-                "DKA",
-            ),
-            (
-                r#"{"schema_version":1,"texts":{},"facts":[{"station_id":"BHI"},{"station_id":"BHI"}]}"#,
+                bundle(2, r#"[{"station_id":"BHI"},{"station_id":"BHI"}]"#),
                 "twice",
             ),
+            (bundle(2, "[]").replace(r#""navbar":[],"#, ""), "navbar"),
+            (bundle(2, "[]").replace(r#""footer":{},"#, ""), "footer"),
         ] {
             let error = from_bundle(json.as_bytes()).unwrap_err();
             assert!(error.contains(message), "{error}");
