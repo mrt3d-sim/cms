@@ -288,20 +288,39 @@ async fn the_request_id_goes_to_auth_and_no_token_to_the_log() {
     }
 }
 
+/// Every event of the contract, over a real broker.
 #[tokio::test]
-async fn an_account_event_ends_older_tokens() {
+async fn every_account_event_ends_older_tokens() {
     let Ok(url) = env::var("CMS_TEST_AMQP_URL") else {
         assert!(!required("CMS_REQUIRE_INFRA"), "CMS_TEST_AMQP_URL unset");
         eprintln!("skipped: CMS_TEST_AMQP_URL is not set");
         return;
     };
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../platform/contracts/auth/asyncapi.yaml"
+    );
+    let Ok(contract) = std::fs::read_to_string(file) else {
+        assert!(!required("CMS_REQUIRE_PLATFORM"), "{file} not found");
+        eprintln!("skipped: {file} not found");
+        return;
+    };
+    let contract: Value = serde_saphyr::from_str(&contract).unwrap();
+    let messages = contract["components"]["messages"].as_object().unwrap();
+    let examples = messages.values().flat_map(|message| {
+        let examples = message["examples"].as_array();
+        assert!(examples.is_some_and(|e| !e.is_empty()), "{message}");
+        examples.unwrap()
+    });
+    let events: Vec<_> = examples.map(|example| example["payload"].clone()).collect();
+    let kinds: Vec<_> = events.iter().filter_map(|e| e["type"].as_str()).collect();
+    assert!(kinds.contains(&"user.credentials_changed"), "{kinds:?}");
+    assert_eq!(kinds.len(), events.len());
+
     let fake = FakeAuth::start().await;
     let config = fake.config(&[("CMS_AMQP_URL", &url)]);
     let broker = config.amqp_url.clone().unwrap();
     let auth = Auth::new(&config);
-    let (who, other) = (session("event-a", "viewer"), session("event-b", "viewer"));
-    assert!(auth.user(&who).await.is_ok());
-
     let properties = ConnectionProperties::default();
     let connection = Connection::connect_uri(broker, properties).await.unwrap();
     let channel = connection.create_channel().await.unwrap();
@@ -314,38 +333,60 @@ async fn an_account_event_ends_older_tokens() {
         .exchange_declare(exchange.into(), ExchangeKind::Topic, durable, none)
         .await
         .unwrap();
-    let event = json!({
-        "event_id": "019bd3a2-0c11-7b5e-8a40-3e9d6f2c7a19",
-        "type": "user.roles_changed",
-        "occurred_at": "2026-12-19T09:00:00Z",
-        "user_id": "event-a",
-        "security_version": 2,
-        "request_id": "5f0c1c5e9a7d4b61",
-    });
-    let event = event.to_string();
-    // Sent until it has an effect, because the service may not listen yet. One that cannot be read is no problem.
-    let sent = async {
-        while auth.user(&who).await.is_ok() {
-            for body in ["nothing", &event] {
-                let options = BasicPublishOptions::default();
-                let properties = Default::default();
-                channel
-                    .basic_publish(
-                        exchange.into(),
-                        "user.roles_changed".into(),
-                        options,
-                        body.as_bytes(),
-                        properties,
-                    )
-                    .await
-                    .unwrap();
+
+    let other = session("event-other", "viewer");
+    for (i, mut event) in events.into_iter().enumerate() {
+        let login = format!("event-{i}");
+        let version = event["security_version"].as_i64().unwrap();
+        let of_version = |version: i64| {
+            let mut claims = claims(&login, &["content.view"]);
+            claims["ver"] = version.into();
+            cookie(&signed("test", &claims))
+        };
+        let (old, new) = (of_version(version - 1), of_version(version));
+        assert!(auth.user(&old).await.is_ok());
+        event["user_id"] = login.clone().into();
+        let (key, event) = (event["type"].as_str().unwrap(), event.to_string());
+        // Sent until it has an effect, because the service may not listen yet. One that cannot be read is no problem.
+        let sent = async {
+            while auth.user(&old).await.is_ok() {
+                for body in ["nothing", &event] {
+                    let options = BasicPublishOptions::default();
+                    let properties = Default::default();
+                    channel
+                        .basic_publish(
+                            exchange.into(),
+                            key.into(),
+                            options,
+                            body.as_bytes(),
+                            properties,
+                        )
+                        .await
+                        .unwrap();
+                }
+                sleep(Duration::from_millis(50)).await;
             }
-            sleep(Duration::from_millis(50)).await;
-        }
-    };
-    timeout(Duration::from_secs(20), sent).await.unwrap();
-    assert_eq!(auth.user(&who).await.err(), Some(NoUser::SignedOut));
-    assert!(auth.user(&other).await.is_ok());
+        };
+        let sent = timeout(Duration::from_secs(20), sent).await;
+        assert!(sent.is_ok(), "{key} has no effect");
+        assert_eq!(auth.user(&old).await.err(), Some(NoUser::SignedOut));
+        assert!(auth.user(&new).await.is_ok(), "{key}");
+        assert!(auth.user(&other).await.is_ok(), "{key}");
+    }
+}
+
+#[tokio::test]
+async fn a_token_can_name_the_person_and_the_roles() {
+    let auth = Auth::new(&FakeAuth::start().await.config(&[]));
+    let mut with = claims("dida", &["content.view"]);
+    // An `auth` from before has neither claim.
+    let user = auth.user(&cookie(&signed("test", &with))).await.unwrap();
+    assert_eq!((user.name(), user.roles().len()), ("dida", 0));
+    with["name"] = "Dida Patria".into();
+    with["roles"] = json!(["owner", "editor"]);
+    let user = auth.user(&cookie(&signed("test", &with))).await.unwrap();
+    assert_eq!((user.login(), user.name()), ("dida", "Dida Patria"));
+    assert_eq!(user.roles(), ["owner", "editor"]);
 }
 
 #[tokio::test]

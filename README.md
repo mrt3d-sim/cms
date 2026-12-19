@@ -198,8 +198,7 @@ checks it with the public keys of `auth`, without a call for each request.
 - **No credentials pass through here.** An administrator makes a set-up link or an invitation; the person chooses at `auth`. The link
   is shown once, in the answer to the form: never in an address, a log or a later page.
 - **Types:** `store` asks for an `Editor`, a `Publisher` or a `Restorer`, and only a person with the right can become one.
-- **Account events:** with `CMS_AMQP_URL`, a change of an account ends its older tokens within about a second.
-- **Accounts from before `auth`** are still in the table `cms.users`. `auth user import-cms` copies them; nothing here reads them.
+- **Account events:** with `CMS_AMQP_URL`, a change of an account or of its credentials ends its older tokens within about a second.
 
 `proto/` is a copy of the gRPC contract; `pnpm sync:upstream --check` in `e2e/` compares it.
 

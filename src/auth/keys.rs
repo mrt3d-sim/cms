@@ -42,6 +42,11 @@ struct Claims {
     login: String,
     perms: Vec<String>,
     iat: i64,
+    /// For display only. A token of an older `auth` has neither.
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    roles: Vec<String>,
 }
 
 pub struct Tokens {
@@ -101,6 +106,11 @@ impl Tokens {
         }
         Ok(User {
             id: claims.sub,
+            name: match claims.name.is_empty() {
+                true => claims.login.clone(),
+                false => claims.name,
+            },
+            roles: claims.roles,
             login: claims.login,
             permissions: claims.perms,
             issued_at: claims.iat,

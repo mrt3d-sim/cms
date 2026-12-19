@@ -22,6 +22,7 @@ pub enum Reason {
     LoginTaken,
     EmailTaken,
     CodeTaken,
+    ReservedCode,
     LastOwner,
     SelfForbidden,
     RoleLocked,
@@ -41,7 +42,7 @@ pub enum Reason {
     Unavailable,
 }
 
-const REASONS: [(&str, Reason); 24] = [
+const REASONS: [(&str, Reason); 25] = [
     ("unauthenticated", Reason::Unauthenticated),
     ("session_ended", Reason::SessionEnded),
     ("permission_denied", Reason::PermissionDenied),
@@ -51,6 +52,7 @@ const REASONS: [(&str, Reason); 24] = [
     ("login_taken", Reason::LoginTaken),
     ("email_taken", Reason::EmailTaken),
     ("code_taken", Reason::CodeTaken),
+    ("reserved_code", Reason::ReservedCode),
     ("last_owner", Reason::LastOwner),
     ("self_forbidden", Reason::SelfForbidden),
     ("role_locked", Reason::RoleLocked),
@@ -146,7 +148,7 @@ mod tests {
         let names: Vec<_> = words
             .filter(|w| w.len() > 5 && *w != "snake_case")
             .collect();
-        assert_eq!(names.len(), 24, "{names:?}");
+        assert_eq!(names.len(), 25, "{names:?}");
         let mut seen = Vec::new();
         for name in names {
             let mut status = Status::internal("");

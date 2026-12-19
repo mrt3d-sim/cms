@@ -438,6 +438,12 @@ async fn a_refusal_says_why_and_keeps_what_was_typed() {
                     "This code is in use already.",
                 ),
                 ("invalid_code", 400, "Gunakan 2 sampai 32", "Use 2 to 32"),
+                (
+                    "reserved_code",
+                    400,
+                    "dipakai di alamat halaman admin",
+                    "used in an address of the admin",
+                ),
                 ("invalid_name", 400, "paling banyak 60", "at most 60"),
                 ("unknown_permission", 400, "tidak dikenal", "is not known"),
             ],

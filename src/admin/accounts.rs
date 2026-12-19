@@ -136,7 +136,7 @@ fn field_of(reason: Reason) -> Option<&'static str> {
         Reason::InvalidLogin | Reason::LoginTaken => "login",
         Reason::InvalidEmail | Reason::EmailTaken => "email",
         Reason::InvalidDisplayName | Reason::InvalidName => "name",
-        Reason::InvalidCode | Reason::CodeTaken => "code",
+        Reason::InvalidCode | Reason::ReservedCode | Reason::CodeTaken => "code",
         Reason::NoRole | Reason::UnknownRole => "roles",
         _ => return None,
     })

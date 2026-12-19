@@ -113,3 +113,34 @@ pub fn routes() -> Router<App> {
         .route("/admin/audit/{id}", get(audit::show))
         .route("/admin/{*path}", get(async || failed("not_found").await))
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    /// A role with such a code would be hidden behind a page, or its page behind the role. `auth` refuses them.
+    #[test]
+    fn words_in_addresses_are_reserved_codes() {
+        let (source, _) = include_str!("mod.rs").split_once("#[cfg(test)]").unwrap();
+        let addresses = source.split("\"/admin/").skip(1);
+        let addresses = addresses.map(|rest| rest.split('"').next().unwrap());
+        let is_code = |word: &&str| {
+            let letters = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_';
+            (2..=32).contains(&word.len()) && word.bytes().all(letters)
+        };
+        let words: BTreeSet<_> = addresses
+            .flat_map(|a| a.split('/'))
+            .filter(is_code)
+            .collect();
+        assert!(words.len() > 10, "{words:?}");
+
+        let proto = include_str!("../../proto/mrt3d/auth/v1/auth.proto");
+        let (before, _) = proto.split_once("rpc CreateRole(").unwrap();
+        let (_, list) = before.rsplit_once("address of the admin:").unwrap();
+        let reserved: BTreeSet<_> = list
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .collect();
+        let missing: Vec<_> = words.difference(&reserved).collect();
+        assert!(missing.is_empty(), "not reserved: {missing:?}");
+    }
+}

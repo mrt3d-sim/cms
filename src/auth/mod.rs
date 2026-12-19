@@ -93,6 +93,9 @@ impl Auth {
 pub struct User {
     id: String,
     login: String,
+    name: String,
+    /// Codes.
+    roles: Vec<String>,
     /// As `<module>.<action>`.
     permissions: Vec<String>,
     /// Unix time.
@@ -107,6 +110,16 @@ impl User {
 
     pub fn login(&self) -> &str {
         &self.login
+    }
+
+    /// What people call the person: only to show, like `roles`. The login where the token has no name.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The codes of the roles, as of the token. What they allow is in `can`.
+    pub fn roles(&self) -> &[String] {
+        &self.roles
     }
 
     /// As of the token, so up to ten minutes ago. Enough to show a page, not to publish.
@@ -229,6 +242,8 @@ mod tests {
         let user = |permissions: &[&str]| User {
             id: "1".into(),
             login: "a".into(),
+            name: "a".into(),
+            roles: Vec::new(),
             permissions: permissions.iter().map(|p| (*p).to_owned()).collect(),
             issued_at: 0,
             token: String::new(),
