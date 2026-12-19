@@ -17,6 +17,8 @@ choice. This one exists to show a contract-first Rust service.
 
 ![Review before publishing: every change against the latest release, old and new](docs/review.png)
 
+![The matrix of roles and permissions, with one box changed and not yet saved](docs/matrix.png)
+
 How it fits:
 
 - Publishing commits one content file to the [web](https://github.com/mrt3d-sim/web) repo. `web`
@@ -191,8 +193,8 @@ checks it with the public keys of `auth`, without a call for each request.
   because those go to the public site. No answer means no.
 - **Users, roles, invitations and the audit log** belong to `auth`. Every page and action checks its own permission here first
   (`users.*`, `roles.*`, `invitations.*`, `audit.view`), then `auth` checks it again and applies its rules: nobody gives or takes
-  away what they do not hold, the last owner stays, and some actions on an own account are refused. Each refusal has a sentence, and
-  the form keeps what was typed.
+  away what they do not hold, the last owner stays, and a person changes their own address and credentials only at `auth`. Each refusal
+  has a sentence, and the form keeps what was typed.
 - **No credentials pass through here.** An administrator makes a set-up link or an invitation; the person chooses at `auth`. The link
   is shown once, in the answer to the form: never in an address, a log or a later page.
 - **Types:** `store` asks for an `Editor`, a `Publisher` or a `Restorer`, and only a person with the right can become one.
