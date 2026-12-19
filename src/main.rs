@@ -10,6 +10,7 @@ use cms::{
     auth::{self, Owner, Role},
     config::Config,
     log::JsonLines,
+    push::Pusher,
 };
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use tokio::{
@@ -19,7 +20,7 @@ use tokio::{
     time::sleep,
 };
 
-const USAGE: &str = "usage: cms | cms import | cms user create --login <name> --role owner|editor | \
+const USAGE: &str = "usage: cms | cms import | cms push | cms user create --login <name> --role owner|editor | \
     cms user passphrase --login <name>; the bundle or the passphrase comes from stdin";
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -37,6 +38,7 @@ async fn main() -> ExitCode {
     let result = match arguments[..] {
         [] => serve(config).await,
         ["import"] => import(config).await,
+        ["push"] => push(config).await,
         ["user", "create", "--login", login, "--role", role] => {
             create_user(config, login, role).await
         }
@@ -94,6 +96,14 @@ async fn import(config: Result<Config, &'static str>) -> Result<(), Box<dyn Erro
     let pool = open_database(&config).await?;
     let release = cms::store::import(&pool, &bundle, &Owner::of_the_command_line()).await?;
     tracing::info!(release, "imported");
+    Ok(())
+}
+
+/// Commits the latest release to the `web` repo now.
+async fn push(config: Result<Config, &'static str>) -> Result<(), Box<dyn Error>> {
+    let config = config?;
+    let pusher = Pusher::new(&config).ok_or("CMS_GITHUB_KEY is not set, so nothing was pushed")?;
+    pusher.push(&open_database(&config).await?).await?;
     Ok(())
 }
 

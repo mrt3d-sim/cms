@@ -274,6 +274,32 @@ pub async fn release(db: impl PgExecutor<'_>, id: i32) -> Result<Option<Bundle>,
         .await
 }
 
+/// The latest release and whether `record_push` was called for it.
+pub async fn latest_push(pool: &PgPool) -> Result<Option<(i32, bool)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT id, EXISTS (SELECT FROM cms.pushes WHERE release_id = id) FROM cms.releases
+         ORDER BY id DESC LIMIT 1",
+    )
+    .fetch_optional(pool)
+    .await
+}
+
+/// The release is in `web`; without a commit when the same bytes were there already.
+pub async fn record_push(
+    pool: &PgPool,
+    release: i32,
+    commit: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO cms.pushes (release_id, commit_sha) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    )
+    .bind(release)
+    .bind(commit)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 /// Writers wait for each other, readers do not. So nothing changes between a check and the write that needs it,
 /// and release numbers have no gaps.
 async fn begin_write(pool: &PgPool) -> Result<Transaction<'static, Postgres>, sqlx::Error> {

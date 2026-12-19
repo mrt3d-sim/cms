@@ -1,4 +1,4 @@
-//! Finds the station description of another page, pasted into a text (decision 208). That text must not be in this repo, so
+//! Finds the station description of the source page, pasted into a text (decision 208). That text must not be in this repo, so
 //! `copied.sha256` holds only the hashes of its shingles: every run of `SIZE` words.
 //!
 //! New hashes: `CMS_DENY_SOURCE=<file> cargo test --lib print_hashes -- --ignored --nocapture | grep -oE '[0-9a-f]{64}'`

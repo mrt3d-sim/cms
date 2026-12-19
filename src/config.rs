@@ -4,7 +4,7 @@ use axum::http::Uri;
 use sqlx::postgres::PgConnectOptions;
 
 /// Not `Debug` on purpose: the connection options hold the DSN, which must never reach a log.
-/// The same is true of the preview key.
+/// The same is true of the preview key and the GitHub key.
 pub struct Config {
     pub postgres: PgConnectOptions,
     pub addr: SocketAddr,
@@ -15,6 +15,10 @@ pub struct Config {
     pub public_origin: String,
     /// Holds the folder `pkg` with the styles, the fonts and the WASM.
     pub site_dir: String,
+    /// May write to the `web` repo. Without it releases are only stored.
+    pub github_key: Option<String>,
+    /// Another one than GitHub's only in tests.
+    pub github_api_url: String,
 }
 
 impl Config {
@@ -41,6 +45,17 @@ impl Config {
         if !is_origin(&public_origin) {
             return Err("CMS_PUBLIC_ORIGIN must be an origin like http://localhost:8082");
         }
+        let github_key = value("CMS_GITHUB_KEY");
+        if !github_key
+            .iter()
+            .all(|key| key.bytes().all(|b| b.is_ascii_graphic()))
+        {
+            return Err("CMS_GITHUB_KEY must be ASCII text without spaces or line ends");
+        }
+        let github_api_url = or("CMS_GITHUB_API_URL", "https://api.github.com");
+        if !is_origin(&github_api_url) {
+            return Err("CMS_GITHUB_API_URL must be an origin like https://api.github.com");
+        }
         Ok(Self {
             postgres: dsn
                 .parse()
@@ -52,6 +67,8 @@ impl Config {
             cors_origins,
             public_origin,
             site_dir: or("CMS_SITE_DIR", "target/site"),
+            github_key,
+            github_api_url,
         })
     }
 }
@@ -109,6 +126,8 @@ mod tests {
             ("CMS_CORS_ALLOWED_ORIGINS", ""),
             ("CMS_PUBLIC_ORIGIN", ""),
             ("CMS_SITE_DIR", ""),
+            ("CMS_GITHUB_KEY", ""),
+            ("CMS_GITHUB_API_URL", ""),
         ];
         for variables in [&[][..], &empty] {
             let config = config(variables).ok().unwrap();
@@ -117,11 +136,29 @@ mod tests {
             assert_eq!(config.cors_origins, ["http://localhost:4322"]);
             assert_eq!(config.public_origin, "http://localhost:8082");
             assert_eq!(config.site_dir, "target/site");
+            assert_eq!(config.github_key, None);
+            assert_eq!(config.github_api_url, "https://api.github.com");
         }
         assert_eq!(
             Config::new(|_| None).err(),
             Some("CMS_POSTGRES_DSN is not set")
         );
+    }
+
+    /// `Debug` would put the keys and the DSN into a log one day.
+    #[test]
+    fn what_holds_a_key_is_not_debug() {
+        trait Fallback {
+            const DEBUG: bool = false;
+        }
+        impl<T> Fallback for T {}
+        struct Is<T>(std::marker::PhantomData<T>);
+        impl<T: std::fmt::Debug> Is<T> {
+            const DEBUG: bool = true;
+        }
+        const { assert!(Is::<String>::DEBUG) };
+        const { assert!(!Is::<Config>::DEBUG) };
+        const { assert!(!Is::<crate::push::Pusher>::DEBUG) };
     }
 
     #[test]
@@ -160,6 +197,11 @@ mod tests {
                 &["8082", ":8082", "localhost:8082", "0.0.0.0:99999"],
             ),
             ("CMS_PUBLIC_ORIGIN", &["*", "http://localhost:8082/admin"]),
+            ("CMS_GITHUB_KEY", &["a b", "a\n", "é"]),
+            (
+                "CMS_GITHUB_API_URL",
+                &["api.github.com", "https://api.github.com/"],
+            ),
             (
                 "CMS_CORS_ALLOWED_ORIGINS",
                 &[

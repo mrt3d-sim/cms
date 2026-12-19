@@ -29,6 +29,7 @@ use crate::{
     i18n::{moment, t, tr},
     icons::Icon,
     islands::both,
+    push,
     store::{self, Error, Release, Seen},
     validate::{Problem, today},
 };
@@ -156,6 +157,7 @@ pub async fn publish(
     match attempt(store::publish(&app.pool, Some(&seen), &owner)).await {
         Some(Ok(id)) => {
             tracing::info!(release = id, login = owner.user().login(), "published");
+            push::start(&app, id);
             Redirect::to(&format!("/admin/releases?published={id}")).into_response()
         }
         // `Invalid` too: the drafts were valid when the button was there.
@@ -471,6 +473,7 @@ pub async fn restore(
         Some(Ok(new)) => {
             let login = owner.user().login();
             tracing::info!(release = new, restored = number, login, "restored");
+            push::start(&app, new);
             Redirect::to(&format!("/admin/releases?restored={new}")).into_response()
         }
         Some(Err(refused)) => {

@@ -59,7 +59,7 @@ async fn migrations_continue_from_m1_and_leave_other_schemas_alone() {
             .fetch_one(&pool)
             .await
             .unwrap();
-        assert_eq!(applied, 3);
+        assert_eq!(applied, 4);
     }
     store::import(&pool, SEED, &Owner::of_the_command_line())
         .await
@@ -240,7 +240,7 @@ async fn a_release_cannot_be_changed_in_the_database() {
         "UPDATE cms.releases SET author = 'x'",
         "UPDATE cms.releases SET bundle = ''",
         "DELETE FROM cms.releases",
-        "TRUNCATE cms.releases",
+        "TRUNCATE cms.releases CASCADE",
     ] {
         let error = sqlx::query(sql).execute(&pool).await.unwrap_err();
         assert!(

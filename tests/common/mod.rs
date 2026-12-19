@@ -2,7 +2,9 @@
 
 use std::{
     env,
+    io::Write,
     process::{Command, Stdio},
+    sync::{Arc, Mutex},
 };
 
 use axum::http::{HeaderMap, header::COOKIE};
@@ -11,6 +13,7 @@ use cms::{
     config::Config,
 };
 
+use serde_json::Value;
 use sqlx::{AssertSqlSafe, PgPool, postgres::PgConnectOptions};
 
 /// Today's landing page as a bundle.
@@ -107,12 +110,52 @@ pub async fn owner(pool: &PgPool, login: &str) -> Owner {
     user(pool, login, "owner").await.into_owner().unwrap()
 }
 
+/// What was logged. No line may have the text "hunter2".
+#[derive(Clone, Default)]
+pub struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().write(bytes)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Log {
+    /// Receives the log of this thread until the guard is dropped.
+    pub fn start() -> (Self, tracing::subscriber::DefaultGuard) {
+        let log = Self::default();
+        let writer = log.clone();
+        let guard = tracing::subscriber::set_default(
+            tracing_subscriber::fmt()
+                .event_format(cms::log::JsonLines)
+                .with_writer(move || writer.clone())
+                .finish(),
+        );
+        (log, guard)
+    }
+
+    /// The lines written since the last call.
+    pub fn take(&self) -> Vec<Value> {
+        let bytes = std::mem::take(&mut *self.0.lock().unwrap());
+        let text = String::from_utf8(bytes).unwrap();
+        assert!(!text.contains("hunter2"), "{text}");
+        text.lines()
+            .map(|line| serde_json::from_str(line).expect("a log line is JSON"))
+            .collect()
+    }
+}
+
 /// The real program, listening on a free port.
 pub fn cms(dsn: &str) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_cms"));
     command
         .env("CMS_POSTGRES_DSN", dsn)
         .env("CMS_ADDR", "127.0.0.1:0")
+        // A test must never push with the key of the person who runs it.
+        .env_remove("CMS_GITHUB_KEY")
         .stdout(Stdio::piped());
     command
 }

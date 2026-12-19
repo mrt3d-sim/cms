@@ -2,53 +2,11 @@
 
 mod common;
 
-use std::{
-    io::Write,
-    sync::{Arc, Mutex},
-};
-
 use axum::{body::Body, http::Request};
 use cms::auth::{Role, create_user};
-use serde_json::Value;
+use common::Log;
 use sqlx::PgPool;
 use tower::ServiceExt;
-
-#[derive(Clone, Default)]
-struct Log(Arc<Mutex<Vec<u8>>>);
-
-impl Write for Log {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().write(bytes)
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl Log {
-    /// Receives the log of this thread until the guard is dropped.
-    fn start() -> (Self, tracing::subscriber::DefaultGuard) {
-        let log = Self::default();
-        let writer = log.clone();
-        let guard = tracing::subscriber::set_default(
-            tracing_subscriber::fmt()
-                .event_format(cms::log::JsonLines)
-                .with_writer(move || writer.clone())
-                .finish(),
-        );
-        (log, guard)
-    }
-
-    /// The lines written since the last call.
-    fn take(&self) -> Vec<Value> {
-        let bytes = std::mem::take(&mut *self.0.lock().unwrap());
-        let text = String::from_utf8(bytes).unwrap();
-        assert!(!text.contains("hunter2"), "{text}");
-        text.lines()
-            .map(|line| serde_json::from_str(line).expect("a log line is JSON"))
-            .collect()
-    }
-}
 
 #[tokio::test]
 async fn lines_have_the_shared_fields_and_the_request_id() {

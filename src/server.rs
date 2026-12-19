@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use sqlx::{PgPool, migrate::MigrateError};
 use tokio::time::timeout;
 
-use crate::{admin, auth, config::Config, delivery, log, store};
+use crate::{admin, auth, config::Config, delivery, log, push::Pusher, store};
 
 /// A request never waits longer for the database.
 pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(2);
@@ -32,6 +32,8 @@ pub struct App {
     pub pool: PgPool,
     pub config: Arc<Config>,
     pub limiter: Arc<auth::Limiter>,
+    /// `None` without a key: releases are only stored.
+    pub pusher: Option<Arc<Pusher>>,
 }
 
 pub fn router(pool: PgPool, config: Config) -> Router {
@@ -40,6 +42,7 @@ pub fn router(pool: PgPool, config: Config) -> Router {
     let assets = admin::assets(&config.site_dir);
     let app = App {
         pool,
+        pusher: Pusher::new(&config),
         config: Arc::new(config),
         limiter: Arc::new(auth::Limiter::new()),
     };
