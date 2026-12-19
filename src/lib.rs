@@ -4,6 +4,7 @@
 pub mod config;
 pub mod content;
 pub mod log;
+pub mod store;
 pub mod validate;
 
 use std::time::Duration;

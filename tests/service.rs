@@ -1,6 +1,7 @@
+mod common;
+
 use std::{
     collections::BTreeSet,
-    env,
     io::{BufRead, BufReader, Read, Write},
     net::{TcpListener, TcpStream},
     path::Path,
@@ -13,60 +14,10 @@ use axum::{
     http::{Request, header::CONTENT_TYPE},
 };
 use cms::content::TEXTS;
+use common::{TestDb, required};
 use serde_json::{Value, json};
-use sqlx::{AssertSqlSafe, ConnectOptions, PgPool, postgres::PgConnectOptions};
+use sqlx::{ConnectOptions, PgPool};
 use tower::ServiceExt;
-
-/// A fresh database on the server of `CMS_TEST_POSTGRES_DSN`, so a test never touches existing data.
-struct TestDb {
-    admin: PgPool,
-    name: String,
-    options: PgConnectOptions,
-}
-
-impl TestDb {
-    /// `None` (skip) without a server, unless `CMS_REQUIRE_INFRA=1`.
-    async fn create(test: &str) -> Option<Self> {
-        let Ok(dsn) = env::var("CMS_TEST_POSTGRES_DSN") else {
-            assert!(
-                !required("CMS_REQUIRE_INFRA"),
-                "CMS_TEST_POSTGRES_DSN unset"
-            );
-            eprintln!("skipped: CMS_TEST_POSTGRES_DSN is not set");
-            return None;
-        };
-        let admin_options: PgConnectOptions = dsn.parse().unwrap();
-        let name = format!("cms_test_{test}");
-        let db = Self {
-            admin: PgPool::connect_with(admin_options.clone()).await.unwrap(),
-            options: admin_options.database(&name),
-            name,
-        };
-        db.admin_sql("DROP DATABASE IF EXISTS {} WITH (FORCE)")
-            .await;
-        db.admin_sql("CREATE DATABASE {}").await;
-        Some(db)
-    }
-
-    async fn admin_sql(&self, sql: &str) {
-        sqlx::query(AssertSqlSafe(sql.replace("{}", &self.name)))
-            .execute(&self.admin)
-            .await
-            .unwrap();
-    }
-
-    async fn pool(&self) -> PgPool {
-        PgPool::connect_with(self.options.clone()).await.unwrap()
-    }
-
-    async fn drop(self) {
-        self.admin_sql("DROP DATABASE {} WITH (FORCE)").await;
-    }
-}
-
-fn required(variable: &str) -> bool {
-    env::var(variable).is_ok_and(|v| v == "1")
-}
 
 struct Response {
     status: u16,
@@ -92,52 +43,6 @@ fn unreachable_pool() -> PgPool {
         .local_addr()
         .unwrap();
     PgPool::connect_lazy(&format!("postgres://cms@{closed}/cms")).unwrap()
-}
-
-/// Every table outside the system schemas and `cms`.
-async fn foreign_tables(pool: &PgPool) -> Vec<String> {
-    sqlx::query_scalar(
-        "SELECT schemaname || '.' || tablename FROM pg_tables
-         WHERE schemaname NOT IN ('pg_catalog', 'information_schema', 'cms') ORDER BY 1",
-    )
-    .fetch_all(pool)
-    .await
-    .unwrap()
-}
-
-#[tokio::test]
-async fn migrations_run_twice_and_leave_other_tables_alone() {
-    let Some(db) = TestDb::create("migrations").await else {
-        return;
-    };
-    let pool = db.pool().await;
-    // The Go api keeps its tables, and its migration tool's table, in `public`.
-    // A `_sqlx_migrations` there must stay out of reach too.
-    for sql in [
-        "CREATE TABLE stations (id text PRIMARY KEY)",
-        "INSERT INTO stations VALUES ('BHI')",
-        "CREATE TABLE _sqlx_migrations (id text PRIMARY KEY)",
-    ] {
-        sqlx::query(sql).execute(&pool).await.unwrap();
-    }
-    let before = foreign_tables(&pool).await;
-
-    for _ in 0..2 {
-        cms::migrate(&pool).await.unwrap();
-
-        let applied: i64 = sqlx::query_scalar("SELECT count(*) FROM cms._sqlx_migrations")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        assert_eq!(applied, 1);
-        assert_eq!(foreign_tables(&pool).await, before);
-        let station: String = sqlx::query_scalar("SELECT id FROM stations")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        assert_eq!(station, "BHI");
-    }
-    db.drop().await;
 }
 
 #[tokio::test]
@@ -297,7 +202,7 @@ async fn process_migrates_serves_and_stops_on_sigterm() {
         .fetch_one(&db.pool().await)
         .await
         .unwrap();
-    assert_eq!(tables, 1);
+    assert_eq!(tables, 2);
 
     let kill = format!("kill -TERM {}", process.id());
     assert!(

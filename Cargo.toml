@@ -10,9 +10,9 @@ publish = false
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
-sqlx = { version = "=0.9.1", default-features = false, features = ["macros", "migrate", "postgres", "runtime-tokio"] }
+sqlx = { version = "=0.9.1", default-features = false, features = ["macros", "migrate", "postgres", "runtime-tokio", "time"] }
 time = { version = "=0.3.55", default-features = false, features = ["formatting", "parsing", "std"] }
-tokio = { version = "=1.54.2", features = ["macros", "net", "rt-multi-thread", "signal", "sync"] }
+tokio = { version = "=1.54.2", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tracing = "=0.1.45"
 tracing-subscriber = { version = "=0.3.24", default-features = false, features = ["fmt"] }
 

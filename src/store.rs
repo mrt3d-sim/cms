@@ -1,0 +1,267 @@
+//! Drafts, revisions and releases. Every function that writes takes the name of the author.
+
+use std::{collections::HashMap, fmt};
+
+use sqlx::{PgConnection, PgExecutor, PgPool, Postgres, Transaction};
+use time::OffsetDateTime;
+
+use crate::{
+    content::{Body, DOCUMENTS, from_bundle, to_bundle},
+    validate::{Problem, today},
+};
+
+pub struct Draft {
+    pub document: &'static str,
+    /// Grows by one with every save; 0 before the first one.
+    pub rev: i32,
+    pub body: Body,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+pub struct Revision {
+    pub rev: i32,
+    pub saved_at: OffsetDateTime,
+    pub author: String,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+pub struct Release {
+    pub id: i32,
+    pub sha256: String,
+    pub published_at: OffsetDateTime,
+    pub author: String,
+}
+
+/// The exact bytes of a release, with their sha256.
+#[derive(sqlx::FromRow)]
+pub struct Bundle {
+    pub id: i32,
+    pub sha256: String,
+    pub bundle: Vec<u8>,
+}
+
+#[derive(Debug)]
+pub enum Error {
+    /// The draft has another revision by now.
+    Conflict {
+        current: i32,
+    },
+    Invalid(Vec<Problem>),
+    /// Not a bundle of this version of the contract.
+    Bundle(String),
+    NoRelease(i32),
+    /// An import only fills an empty cms.
+    NotEmpty,
+    Database(sqlx::Error),
+}
+
+impl From<sqlx::Error> for Error {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Database(error)
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::Conflict { current } => write!(f, "the draft is at revision {current}"),
+            Self::Invalid(problems) => {
+                let problems: Vec<_> = problems.iter().map(Problem::to_string).collect();
+                f.write_str(&problems.join("; "))
+            }
+            Self::Bundle(message) => f.write_str(message),
+            Self::NoRelease(id) => write!(f, "release {id} does not exist"),
+            Self::NotEmpty => f.write_str("there is a release or a draft already"),
+            Self::Database(error) => error.fmt(f),
+        }
+    }
+}
+
+/// All documents in the order of `DOCUMENTS`, also those without a save.
+pub async fn load_drafts(db: impl PgExecutor<'_>) -> Result<Vec<Draft>, sqlx::Error> {
+    let rows: Vec<(String, i32, String)> =
+        sqlx::query_as("SELECT document, rev, body::text FROM cms.drafts")
+            .fetch_all(db)
+            .await?;
+    let mut saved: HashMap<_, _> = rows
+        .into_iter()
+        .map(|(document, rev, body)| (document, (rev, body)))
+        .collect();
+    DOCUMENTS
+        .into_iter()
+        .map(|document| {
+            let (rev, body) = match saved.remove(document) {
+                Some((rev, body)) => (
+                    rev,
+                    Body::parse(document, &body)
+                        .map_err(|e| sqlx::Error::Decode(e.to_string().into()))?,
+                ),
+                None => (0, Body::empty(document)),
+            };
+            Ok(Draft {
+                document,
+                rev,
+                body,
+            })
+        })
+        .collect()
+}
+
+/// Saves a draft, which may be incomplete, and returns its new revision.
+pub async fn save_draft(
+    pool: &PgPool,
+    document: &str,
+    expected_rev: i32,
+    json: &str,
+    author: &str,
+) -> Result<i32, Error> {
+    let body = Body::parse(document, json).map_err(|problem| Error::Invalid(vec![problem]))?;
+    let mut tx = begin_write(pool).await?;
+    let current: Option<i32> = sqlx::query_scalar("SELECT rev FROM cms.drafts WHERE document = $1")
+        .bind(document)
+        .fetch_optional(&mut *tx)
+        .await?;
+    let current = current.unwrap_or(0);
+    if current != expected_rev {
+        return Err(Error::Conflict { current });
+    }
+    let rev = write_draft(&mut tx, document, &body, author).await?;
+    tx.commit().await?;
+    Ok(rev)
+}
+
+/// Newest first.
+pub async fn list_revisions(pool: &PgPool, document: &str) -> Result<Vec<Revision>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT rev, saved_at, author FROM cms.revisions WHERE document = $1 ORDER BY rev DESC",
+    )
+    .bind(document)
+    .fetch_all(pool)
+    .await
+}
+
+/// Validates all drafts and makes them the next release.
+pub async fn publish(pool: &PgPool, author: &str) -> Result<i32, Error> {
+    let mut tx = begin_write(pool).await?;
+    let bundle = draft_bundle(&mut *tx).await?;
+    let id = insert_release(&mut tx, &bundle, author).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// The drafts as the bundle that publishing them now would give.
+pub async fn draft_bundle(db: impl PgExecutor<'_>) -> Result<Vec<u8>, Error> {
+    let drafts = load_drafts(db).await?;
+    let documents: Vec<_> = drafts.into_iter().map(|d| (d.document, d.body)).collect();
+    to_bundle(&documents, today()).map_err(Error::Invalid)
+}
+
+/// Publishes the bytes of an old release again and resets every draft to them.
+pub async fn restore(pool: &PgPool, id: i32, author: &str) -> Result<i32, Error> {
+    let mut tx = begin_write(pool).await?;
+    let old = release(&mut *tx, id).await?.ok_or(Error::NoRelease(id))?;
+    let documents = from_bundle(&old.bundle).map_err(Error::Bundle)?;
+    // The rules can be stricter today than they were then.
+    to_bundle(&documents, today()).map_err(Error::Invalid)?;
+    for (document, body) in &documents {
+        write_draft(&mut tx, document, body, author).await?;
+    }
+    let id = insert_release(&mut tx, &old.bundle, author).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// Fills an empty cms with a bundle and publishes it as release 1.
+pub async fn import(pool: &PgPool, json: &[u8], author: &str) -> Result<i32, Error> {
+    let documents = from_bundle(json).map_err(Error::Bundle)?;
+    let bundle = to_bundle(&documents, today()).map_err(Error::Invalid)?;
+    let mut tx = begin_write(pool).await?;
+    let used: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM cms.drafts) OR EXISTS (SELECT FROM cms.releases)",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if used {
+        return Err(Error::NotEmpty);
+    }
+    for (document, body) in &documents {
+        write_draft(&mut tx, document, body, author).await?;
+    }
+    let id = insert_release(&mut tx, &bundle, author).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// Newest first.
+pub async fn list_releases(pool: &PgPool) -> Result<Vec<Release>, sqlx::Error> {
+    sqlx::query_as("SELECT id, sha256, published_at, author FROM cms.releases ORDER BY id DESC")
+        .fetch_all(pool)
+        .await
+}
+
+pub async fn latest_release(db: impl PgExecutor<'_>) -> Result<Option<Bundle>, sqlx::Error> {
+    sqlx::query_as("SELECT id, sha256, bundle FROM cms.releases ORDER BY id DESC LIMIT 1")
+        .fetch_optional(db)
+        .await
+}
+
+pub async fn release(db: impl PgExecutor<'_>, id: i32) -> Result<Option<Bundle>, sqlx::Error> {
+    sqlx::query_as("SELECT id, sha256, bundle FROM cms.releases WHERE id = $1")
+        .bind(id)
+        .fetch_optional(db)
+        .await
+}
+
+/// Writers wait for each other, readers do not. So nothing changes between a check and the write that needs it,
+/// and release numbers have no gaps.
+async fn begin_write(pool: &PgPool) -> Result<Transaction<'static, Postgres>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("LOCK TABLE cms.drafts IN EXCLUSIVE MODE")
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
+}
+
+/// Needs the lock of `begin_write`. One statement, so there is no save without its revision.
+async fn write_draft(
+    db: &mut PgConnection,
+    document: &str,
+    body: &Body,
+    author: &str,
+) -> Result<i32, sqlx::Error> {
+    let body = serde_json::to_string(body).map_err(|e| sqlx::Error::Encode(e.into()))?;
+    sqlx::query_scalar(
+        "WITH saved AS (
+             INSERT INTO cms.drafts AS d (document, rev, body) VALUES ($1, 1, $2::json)
+             ON CONFLICT (document) DO UPDATE SET rev = d.rev + 1, body = excluded.body
+             RETURNING document, rev, body
+         )
+         INSERT INTO cms.revisions (document, rev, body, author)
+         SELECT document, rev, body, $3 FROM saved
+         RETURNING rev",
+    )
+    .bind(document)
+    .bind(body)
+    .bind(author)
+    .fetch_one(db)
+    .await
+}
+
+/// Needs the lock of `begin_write`.
+async fn insert_release(
+    db: &mut PgConnection,
+    bundle: &[u8],
+    author: &str,
+) -> Result<i32, sqlx::Error> {
+    sqlx::query_scalar(
+        "INSERT INTO cms.releases (id, bundle, author)
+         SELECT coalesce(max(id), 0) + 1, $1, $2 FROM cms.releases
+         RETURNING id",
+    )
+    .bind(bundle)
+    .bind(author)
+    .fetch_one(db)
+    .await
+}
