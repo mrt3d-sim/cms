@@ -141,7 +141,7 @@ mod tests {
     fn reasons() {
         let proto = include_str!("../../proto/mrt3d/auth/v1/auth.proto");
         let (_, list) = proto.split_once("in the trailer `x-reason`").unwrap();
-        let (list, _) = list.split_once("//   The message text").unwrap();
+        let (list, _) = list.split_once("//   UNAVAILABLE").unwrap();
         let words = list.split(|c: char| !c.is_ascii_lowercase() && c != '_');
         let names: Vec<_> = words
             .filter(|w| w.len() > 5 && *w != "snake_case")
