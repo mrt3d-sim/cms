@@ -40,14 +40,15 @@ wasm-bindgen --target web --no-typescript --out-dir target/site/pkg --out-name c
   target/wasm32-unknown-unknown/browser/cms.wasm
 ```
 
-Fill it with today's landing page, once (same DSN; it refuses when there is content):
+Fill it with the sample content, once (same DSN; it refuses when there is content). The content of today's landing page is
+`../web/src/content/bundle.json`; import that one if this cms will push to `web`:
 
 ```bash
 CMS_POSTGRES_DSN='postgres://mrt3d@127.0.0.1:55434/mrt3d?sslmode=disable' cargo run -- import < seed/bundle.json
 curl localhost:8082/api/v1/releases/latest
 ```
 
-In the compose stack of `platform`: `docker compose exec -T cms /cms import < ../cms/seed/bundle.json`.
+In the compose stack of `platform`: `docker compose exec -T cms /cms import < ../web/src/content/bundle.json`.
 
 Create an account. `read -rs` keeps the passphrase (at least 15 characters) off the screen and out of the shell history:
 
@@ -70,6 +71,7 @@ The variables are read from the process environment only; nothing loads `.env` b
 | `CMS_TEST_POSTGRES_DSN` | PostgreSQL server for the integration tests; each test creates and drops its own database `cms_test_*` |
 | `CMS_REQUIRE_INFRA=1` | fail instead of skip when the variable above is unset |
 | `CMS_REQUIRE_PLATFORM=1` | fail instead of skip when `../platform` (contract) is missing |
+| `CMS_REQUIRE_WEB=1` | end-to-end tests: fail instead of skip when `../web` (content file) is missing |
 
 With Rust and the database of section 2:
 
@@ -106,14 +108,14 @@ pnpm sync:upstream --check     # tokens.css and the mark are those of platform a
 
 Clean up: `docker rm -f -v cms-testdb && docker volume rm cms-cargo cms-target`.
 
-## 4. Compare the content with `web` (until M6)
+## 4. Push releases to `web` (owner only)
 
-Needs Node 24 or newer and the `web` repo next to this one:
+Without a key everything works, but a release is only stored. To let the cms commit to the `web` repo:
 
-```bash
-curl -s localhost:8082/api/v1/releases/1 | node seed/check.mjs   # 0 differences
-node seed/build.mjs > seed/bundle.json                           # only when the texts in web changed
-```
+1. On GitHub: Settings, Developer settings, Personal access tokens, Fine-grained tokens. Resource owner `mrt3d-sim`, only the
+   repository `web`, permission Contents: Read and write, with an end date.
+2. Put it in the untracked `.env` as `CMS_GITHUB_KEY` (for the compose stack in the `.env` of `platform`) and start the cms again.
+3. `cargo run -- push` (image: `/cms push`) sends the latest release at once. Use it also after a push that failed.
 
 ## 5. Before each commit (members)
 

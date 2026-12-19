@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Content service for the landing page texts and station facts (ADR 0011). Publishing stores a release; from M6 it also commits that content bundle to the `web` repo; `web` never calls this service. It takes no part in the live simulation. A portfolio service: a git-based CMS would be the pragmatic choice for one page.
+Content service for the landing page texts and station facts (ADR 0011). Publishing stores a release and commits that content bundle to the `web` repo; `web` never calls this service. It takes no part in the live simulation. A portfolio service: a git-based CMS would be the pragmatic choice for one page.
 
 ## Stack
 
@@ -14,10 +14,11 @@ Content service for the landing page texts and station facts (ADR 0011). Publish
 
 ## Commands
 
-Status: M4 (CMS-01 to CMS-09): content, validation, drafts, releases, delivery API, import, accounts, sign-in and the admin interface. No pictures (M5), nothing written to `web` (M6).
+Status: M6 (CMS-01 to CMS-10): content, validation, drafts, releases, delivery API, import, accounts, sign-in, the admin interface, and pushing a release to `web`. No pictures: M5 is skipped (decision 206).
 
-- `cargo run` — run on port 8082; needs `CMS_POSTGRES_DSN`; `CMS_PREVIEW_KEY` opens the preview
+- `cargo run` — run on port 8082; needs `CMS_POSTGRES_DSN`; `CMS_PREVIEW_KEY` opens the preview, `CMS_GITHUB_KEY` lets it push to `web`
 - `cargo run -- import < seed/bundle.json` — fill an empty database with release 1
+- `cargo run -- push` — commit the latest release to `web` now; needs `CMS_GITHUB_KEY`
 - `cargo run -- user create --login <name> --role owner|editor`, `cargo run -- user passphrase --login <name>` — passphrase from stdin
 - `cargo fmt --check` and `cargo clippy --locked --all-targets -- -D warnings` — lint
 - the same clippy with `--lib --target wasm32-unknown-unknown --no-default-features --features hydrate` instead of `--all-targets` — lint of the code for the browser
@@ -56,14 +57,14 @@ Platform docs (same private repo): `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/
 - View functions return `AnyView`: the nested types of Leptos otherwise exhaust the linker.
 - Logs: `ts`, `level`, `service`, `msg`, `request_id` (ADR 0012); every 5xx logs its cause.
 - No internal MRT hosts or databases. Station facts only from public MRT Jakarta sites, each with its source.
-- Any UI or doc surface shows: "Concept/demo — not an official MRT Jakarta product; data simulated."
+- Disclaimer: the admin shows the disclaimer bar (NFR-10, text unchanged); README and other docs carry "Concept/demo — not an official MRT Jakarta product. All operational data is simulated." (decision 204).
 - Actions in CI are pinned by commit SHA with a version comment.
 - Conventional Commits (`feat(scope):`, `fix:`, `chore:`, `docs:`), subject under 72 characters, one logical change per commit, no `Co-Authored-By`.
 - Public repo; no deploy, no hosting.
 
 ## Requirements
 
-Owned (PRD `CMS-*`); CMS-01 to CMS-09 are done:
+Owned (PRD `CMS-*`); CMS-01 to CMS-10 are done:
 
 - CMS-01 service on port 8082 with `/healthz` and `/readyz`; migrations at start in schema `cms` (M1)
 - CMS-02 delivery API and bundle follow the contract (M2)

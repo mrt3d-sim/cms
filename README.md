@@ -19,7 +19,7 @@ choice. This one exists to show a contract-first Rust service.
 
 How it fits:
 
-- Publishing will commit one content file to the [web](https://github.com/mrt3d-sim/web) repo. `web`
+- Publishing commits one content file to the [web](https://github.com/mrt3d-sim/web) repo. `web`
   never calls this service, so the landing page builds and runs without it.
 - It shares a PostgreSQL database with the [api](https://github.com/mrt3d-sim/api), but keeps everything,
   including its migration table, in its own schema `cms`.
@@ -27,16 +27,15 @@ How it fits:
 
 ## Status
 
-Milestone M4: content, checks, releases, the delivery API, sign-in and the admin interface. Until M6 the landing
-page does not use the cms.
+Milestone M6: all planned parts work. Pictures (M5) are skipped, because the landing page has none that an editor would
+change.
 
-| Works now | Not there yet |
-|---|---|
-| Admin interface at `/admin`: edit, review, publish, compare and restore | Pictures (M5) |
-| `cms import`: today's landing page as release 1 | Publishing to `web` (M6) |
-| `GET /api/v1/releases/latest`, `/api/v1/releases/{id}`, `/api/v1/preview` | |
-| Accounts (`owner`, `editor`), `POST /sign-in`, `POST /sign-out` | |
-| `GET /healthz`, `GET /readyz`, JSON logs, clean stop on SIGTERM | |
+- Admin interface at `/admin`: edit, review, publish, compare and restore
+- Publishing to `web`: one commit per changed release, and `cms push` to repeat one
+- `cms import`: a content file as release 1
+- `GET /api/v1/releases/latest`, `/api/v1/releases/{id}`, `/api/v1/preview`
+- Accounts (`owner`, `editor`), `POST /sign-in`, `POST /sign-out`
+- `GET /healthz`, `GET /readyz`, JSON logs, clean stop on SIGTERM
 
 ## Run it
 
@@ -80,6 +79,8 @@ The full stack (simulator, api, web and the others) starts with `make up` in the
 | `CMS_PREVIEW_KEY` | none | Key for `GET /api/v1/preview`, sent as `Authorization: Bearer <key>`. Without it the answer is always 401 |
 | `CMS_PUBLIC_ORIGIN` | `http://localhost:8082` | Origin of this service in the browser. A request that is not GET or HEAD must send it as `Origin` |
 | `CMS_SITE_DIR` | `target/site` (image: `/site`) | Folder whose `pkg` holds the styles, fonts and WASM of the admin interface |
+| `CMS_GITHUB_KEY` | none | Fine-grained GitHub key that may write the contents of the repo `web`. Never logged. Without it a release is only stored |
+| `CMS_GITHUB_API_URL` | `https://api.github.com` | Address of the GitHub API; the key is sent there, so another one is only for tests |
 | `CMS_CORS_ALLOWED_ORIGINS` | `http://localhost:4322` | Origins, separated by commas, whose pages may read the health and release endpoints. `*` is refused |
 
 A missing DSN or an invalid value stops the process with exit code 1 and one log line that names the variable.
@@ -98,15 +99,32 @@ The content types are code (`src/content.rs`), there is no schema builder. Each 
 
 - **Save:** needs the current revision number, so two editors cannot overwrite each other. A draft may be
   incomplete, but not of another shape.
-- **Publish:** checks all documents and stores one bundle as the next release, also when nothing changed.
-- **Restore:** publishes the bytes of an old release again and resets every draft to them.
+- **Publish:** checks all documents and stores one bundle as the next release, also when nothing changed, then pushes it.
+- **Restore:** publishes the bytes of an old release again, resets every draft to them, then pushes.
 - **Checks** (`src/validate.rs`): both languages, a maximum length per text, plain text, no word about being
   official, facts with an existing source on a public MRT Jakarta site and a real access date. All problems are
   returned, each with its document, field and language.
+- **Copied text:** the description on the public page about this station must not be used. The repo holds only SHA-256
+  hashes of every eight words in a row of it (`src/copied.sha256`); a text with eight of them in a row is refused.
 
-`seed/bundle.json` is the landing page of December 2026. `seed/build.mjs` made it from
-[web](https://github.com/mrt3d-sim/web) and `seed/check.mjs` compares a bundle with `web` in both directions;
-both go when the bundle becomes the source (M6).
+`seed/bundle.json` is the landing page of December 2026, a sample to run the cms alone and for the tests. The content in
+use is `src/content/bundle.json` in [web](https://github.com/mrt3d-sim/web).
+
+## Publishing to `web`
+
+After a publish or a restore, the cms commits the exact bytes of the latest release to `src/content/bundle.json` on `main` of
+[web](https://github.com/mrt3d-sim/web), with the message `chore(content): release N`. It uses two calls of GitHub's contents API.
+
+- It happens in the background: the page does not wait, and a failure never undoes the release.
+- Always the latest release goes, one push at a time, so an old text cannot replace a newer one.
+- When `web` has the same bytes already, nothing is committed.
+- The release overwrites an edit of that file by hand; git keeps what was there.
+- An import never pushes.
+- Network errors, 409, 5xx and rate limits are tried three more times. Every push that fails in the end is one `ERROR` line with the
+  release, the status and what to do.
+- `cms push` sends the latest release now and exits with 0 or 1. Use it after a failure, a stop during a push, or a new key. It does
+  nothing for a release that was pushed before.
+- The table `cms.pushes` notes each release that reached `web`, with its commit; the admin interface does not show it yet.
 
 ## Admin interface
 
@@ -160,7 +178,8 @@ and the role, and every type that may publish comes from it.
 | Database hangs | `/readyz` and the content endpoints answer 503 after 2 s |
 | `cms import` on a cms with a draft or a release | Refuses with exit code 1 and changes nothing |
 | A statement changes or deletes a release | The database refuses it (trigger) |
-| SIGTERM or SIGINT | Finishes open requests for up to 5 s, then exits with code 0 |
+| GitHub is away or refuses | The release is stored and the page answers as always; the log has the error |
+| SIGTERM or SIGINT | Finishes open requests for up to 5 s, then exits with code 0. A push is cut off; `cms push` repeats it |
 
 Logs are one JSON object per line on stdout with `ts`, `level`, `service` and `msg`. Every response has an
 `X-Request-ID`, taken from the request when it is valid; log lines of that request carry it as `request_id`.
@@ -170,7 +189,7 @@ Logs are one JSON object per line on stdout with `ts`, `level`, `service` and `m
 
 ## Tests
 
-`cargo test` runs everything; tests that need PostgreSQL or the contract are skipped when those are
+`cargo test` runs everything; tests that need PostgreSQL, the contract or `web` are skipped when those are
 missing. [SETUP.md](SETUP.md) has the commands, also without a Rust installation.
 
 - Migrations run from the M1 state, twice, next to tables of another service, which stay untouched.
@@ -182,8 +201,11 @@ missing. [SETUP.md](SETUP.md) has the commands, also without a Rust installation
   roles, and no secret in the log.
 - Every endpoint and status code of the OpenAPI contract is validated with a real response.
 - The pages: who may open and send what, headers, escaping, a refused save that keeps the text, a stale review.
+- Pushing against a small GitHub made in the test: no change and no commit, the exact bytes, conflicts, faults, refusals, two
+  quick publishes, no key in any log line, `cms push`.
 - `e2e/` runs the real image in Chromium at three sizes: every operation, also without JavaScript and by keyboard, and
   axe on every page in both themes.
+- With `web` next to this repo, `e2e/` also publishes its content file: no commit without an edit, one commit with one.
 - The real process serves, logs JSON without the DSN, and stops on SIGTERM.
 
 ## Licence
