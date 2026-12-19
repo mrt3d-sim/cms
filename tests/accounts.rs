@@ -44,7 +44,11 @@ const NEEDS: &[(&str, &str, &[&str])] = &[
         "/admin/users/new",
         &["users.create", "users.assign_roles"],
     ),
-    ("POST", "/admin/users/new", &["users.create"]),
+    (
+        "POST",
+        "/admin/users/new",
+        &["users.create", "users.assign_roles"],
+    ),
     ("GET", "/admin/users/edi", &["users.view"]),
     ("GET", "/admin/users/edi/edit", &["users.view"]),
     ("POST", "/admin/users/edi/edit", &["users.update"]),
