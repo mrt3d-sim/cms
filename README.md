@@ -23,15 +23,17 @@ How it fits:
 
 ## Status
 
-Milestone M2: content, checks, releases and the delivery API. There is **no way to edit over HTTP yet**: the
-functions exist and are tested, but they wait for accounts. Until then the landing page does not use the cms.
+Milestone M3: content, checks, releases, the delivery API and sign-in. There is **no way to edit over HTTP yet**:
+the functions exist and are tested, but they wait for the admin interface. Until M6 the landing page does not use
+the cms.
 
 | Works now | Not there yet |
 |---|---|
-| Drafts with a revision for every save; publish and restore (as library functions) | Sign-in (M3) |
-| `cms import`: today's landing page as release 1 | Admin interface (M4) |
+| Drafts with a revision for every save; publish and restore (as library functions) | Admin interface (M4), so the sign-in has no page yet |
+| `cms import`: today's landing page as release 1 | Publishing to `web` (M6) |
 | `GET /api/v1/releases/latest`, `/api/v1/releases/{id}`, `/api/v1/preview` | Pictures (M5) |
-| `GET /healthz`, `GET /readyz`, JSON logs, clean stop on SIGTERM | Publishing to `web` (M6) |
+| Accounts (`owner`, `editor`), `POST /sign-in`, `POST /sign-out` | |
+| `GET /healthz`, `GET /readyz`, JSON logs, clean stop on SIGTERM | |
 
 ## Run it
 
@@ -50,6 +52,8 @@ curl localhost:8082/readyz        # {"checks":{"postgres":"ok"},"status":"ready"
 docker exec -i cms-demo /cms import < seed/bundle.json
 curl -i localhost:8082/api/v1/releases/latest
 curl -H 'Authorization: Bearer local-demo' localhost:8082/api/v1/preview
+read -rs P     # a passphrase of at least 15 characters; nothing is shown
+printf '%s' "$P" | docker exec -i cms-demo /cms user create --login me --role owner; unset P
 docker logs cms-demo
 ```
 
@@ -69,6 +73,7 @@ The full stack (simulator, api, web and the others) starts with `make up` in the
 | `CMS_POSTGRES_DSN` | none, required | PostgreSQL URL. Never logged; an invalid value is reported without the value |
 | `CMS_ADDR` | `0.0.0.0:8082` | IP address and port to listen on |
 | `CMS_PREVIEW_KEY` | none | Key for `GET /api/v1/preview`, sent as `Authorization: Bearer <key>`. Without it the answer is always 401 |
+| `CMS_PUBLIC_ORIGIN` | `http://localhost:8082` | Origin of this service in the browser. A request that is not GET or HEAD must send it as `Origin` |
 | `CMS_CORS_ALLOWED_ORIGINS` | `http://localhost:4322` | Origins, separated by commas, whose pages may read the health and release endpoints. `*` is refused |
 
 A missing DSN or an invalid value stops the process with exit code 1 and one log line that names the variable.
@@ -97,6 +102,26 @@ The content types are code (`src/content.rs`), there is no schema builder. Each 
 [web](https://github.com/mrt3d-sim/web) and `seed/check.mjs` compares a bundle with `web` in both directions;
 both go when the bundle becomes the source (M6).
 
+## Accounts and sign-in
+
+- **Accounts** are made on the command line; the passphrase comes from stdin, never from a flag or a variable.
+  `cms user create --login <name> --role owner|editor` refuses an existing login. `cms user passphrase --login <name>`
+  replaces a lost passphrase and ends all sessions of that user. Stored is an argon2id hash (64 MiB, 3 rounds).
+- **Roles:** an editor may save drafts and see the preview; only an owner may publish and restore. The functions ask
+  for an `Owner` value, which comes only from a live owner session or from the command line.
+- **Sign-in:** a form post of `login` and `passphrase` to `/sign-in`; works without JavaScript. It answers 303 to `/admin`,
+  or back to `/sign-in?problem=credentials` or `?problem=limit`. `POST /sign-out` ends the session.
+- **Sessions** are rows in the database that hold only a hash of the token. The cookie `cms_session` is `HttpOnly`,
+  `Secure` and `SameSite=Strict`. It ends after 12 hours without a request and in any case after 7 days. Safari does not
+  keep a `Secure` cookie from `http://localhost`; Chrome and Firefox do.
+- **Limit:** per login 5 attempts and then one per minute, over all logins 30 and then one per 5 seconds. Client addresses do
+  not count, because behind Docker's proxy they are all the same. A browser that signed in before carries the cookie
+  `cms_device` and has its own 5 attempts, so a flood of guesses does not lock its user out. A new browser has to wait until
+  the flood ends. A restart of the service clears the limit.
+
+The session code is about 100 lines here instead of the crate tower-sessions: one query checks the token, both lifetimes
+and the role, and every type that may publish comes from it.
+
 ## Behaviour
 
 | Situation | What happens |
@@ -124,6 +149,8 @@ missing. [SETUP.md](SETUP.md) has the commands, also without a Rust installation
 - Parallel saves, publishes and restores; the database refuses to change a release.
 - The import gives release 1 with exactly the bytes of `seed/bundle.json`.
 - `/readyz` follows a database that goes away and comes back, and one that never answers.
+- Sign-in over the real router: cookies, both lifetimes, changed and ended sessions, origin, limit under a parallel burst,
+  roles, and no secret in the log.
 - Every endpoint and status code of the OpenAPI contract is validated with a real response.
 - The real process serves, logs JSON without the DSN, and stops on SIGTERM.
 

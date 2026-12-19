@@ -37,6 +37,17 @@ curl localhost:8082/api/v1/releases/latest
 
 In the compose stack of `platform`: `docker compose exec -T cms /cms import < ../cms/seed/bundle.json`.
 
+Create an account. `read -rs` keeps the passphrase (at least 15 characters) off the screen and out of the shell history:
+
+```bash
+export CMS_POSTGRES_DSN='postgres://mrt3d@127.0.0.1:55434/mrt3d?sslmode=disable'
+read -rs P
+printf '%s' "$P" | cargo run -- user create --login me --role owner; unset P
+```
+
+Lost it? The same with `user passphrase --login me`; that also ends all sessions of the account. In the compose stack:
+`printf '%s' "$P" | docker compose exec -T cms /cms user create --login me --role owner`.
+
 The variables are read from the process environment only; nothing loads `.env` by itself. To use one:
 `cp .env.example .env`, fill it in (never commit it), then `set -a; . ./.env; set +a`.
 
