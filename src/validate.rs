@@ -22,19 +22,16 @@ const CLAIMS: [&str; 5] = [
     "unofficially",
 ];
 
-/// Words of the Lebak Bulus text and of the Metromini entries that stand on the Bundaran HI source page by mistake.
+/// Parts of the Lebak Bulus text and of the Metromini entries that stand on the Bundaran HI source page by mistake.
+/// Only what no true text about the line would say: "depo" or "layang" alone are fine.
 /// "12 45 m" is the platform height "12,45 m"; see `words`.
-const DENIED: [&str; 10] = [
+const DENIED: [&str; 6] = [
     "metromini",
     "b85",
     "s72",
     "12 45 m",
     "12 45 meter",
     "12 45 metres",
-    "depo",
-    "depot",
-    "layang",
-    "elevated",
 ];
 
 /// One broken rule at one field.
@@ -375,12 +372,15 @@ mod tests {
             ("rute B85", "b85"),
             ("12,45 m", "12 45 m"),
             ("12.45 meter", "12 45 meter"),
-            ("Stasiun layang", "layang"),
-            ("An elevated station", "elevated"),
         ] {
             assert_eq!(rules(text), [Rule::Denied(phrase)], "{text}");
         }
-        for text in ["at 12.45", "deposit", "melayang"] {
+        for text in [
+            "at 12.45",
+            "Depo Lebak Bulus",
+            "Stasiun layang",
+            "An elevated station",
+        ] {
             assert_eq!(rules(text), [], "{text}");
         }
     }
