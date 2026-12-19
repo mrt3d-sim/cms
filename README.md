@@ -112,8 +112,8 @@ both go when the bundle becomes the source (M6).
 - **Sign-in:** a form post of `login` and `passphrase` to `/sign-in`; works without JavaScript. It answers 303 to `/admin`,
   or back to `/sign-in?problem=credentials` or `?problem=limit`. `POST /sign-out` ends the session.
 - **Sessions** are rows in the database that hold only a hash of the token. The cookie `cms_session` is `HttpOnly`,
-  `Secure` and `SameSite=Strict`. It ends after 12 hours without a request and in any case after 7 days. Safari does not
-  keep a `Secure` cookie from `http://localhost`; Chrome and Firefox do.
+  `Secure` and `SameSite=Strict`. It ends after 12 hours without a request and in any case after 7 days. Chrome
+  accepts a `Secure` cookie from `http://localhost`; another browser may refuse it.
 - **Limit:** per login 5 attempts and then one per minute, over all logins 30 and then one per 5 seconds. Client addresses do
   not count, because behind Docker's proxy they are all the same. A browser that signed in before carries the cookie
   `cms_device` and has its own 5 attempts, so a flood of guesses does not lock its user out. A new browser has to wait until
