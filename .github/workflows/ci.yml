@@ -1,0 +1,66 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cms
+    services:
+      postgres:
+        image: postgres:18.1-alpine
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_USER: mrt3d
+          POSTGRES_DB: mrt3d
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U mrt3d"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: cms
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: mrt3d-sim/platform
+          path: platform
+          token: ${{ secrets.PLATFORM_READ_TOKEN }}
+          persist-credentials: false
+      - name: check-secrets
+        env:
+          CHECK_SECRETS_EXTRA: ${{ secrets.CHECK_SECRETS_EXTRA }}
+        run: bash ../platform/scripts/check-secrets.sh .
+      - name: rust toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: cms
+      - name: rustfmt
+        run: cargo fmt --check
+      - name: clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: test
+        env:
+          CMS_REQUIRE_INFRA: "1"
+          CMS_REQUIRE_PLATFORM: "1"
+          CMS_TEST_POSTGRES_DSN: postgres://mrt3d@localhost:5432/mrt3d?sslmode=disable
+        run: cargo test --locked
+      - name: cargo deny
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          manifest-path: cms/Cargo.toml
+      - name: docker build
+        run: docker build -t cms .
