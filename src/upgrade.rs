@@ -295,6 +295,7 @@ mod tests {
         assert_eq!(
             differs,
             [
+                "hero.still.alt",
                 "hero.runGuide",
                 "story.dashboard.body",
                 "story.dashboard.alt",
