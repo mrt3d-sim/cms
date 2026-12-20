@@ -1,5 +1,5 @@
 import { type BrowserContextOptions, type Locator, type Page, test as base, expect } from '@playwright/test';
-import { AUTH_IMAGE, BROKER, CMS_IMAGE, DATABASE, MAIL, NETWORK, TEMPLATE, docker, dsn } from './docker.ts';
+import { AUTH_IMAGE, BROKER, CMS_IMAGE, DATABASE, MAIL, NETWORK, PORT, TEMPLATE, docker, dsn } from './docker.ts';
 
 export { expect };
 
@@ -40,7 +40,7 @@ export const test = base.extend<{ cms: Cms } & Options>({
   variables: async ({}, use) => use([]),
   connected: [false, { option: true }],
   cms: [async ({ browser, viewport, template, variables, connected }, use, info) => {
-    const port = 18200 + info.parallelIndex;
+    const port = PORT + info.parallelIndex;
     const origin = `http://localhost:${port}`;
     const database = `test_${info.parallelIndex}`;
     const name = `${NETWORK}-${info.parallelIndex}`;

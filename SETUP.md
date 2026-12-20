@@ -83,6 +83,7 @@ The variables are read from the process environment only; nothing loads `.env` b
 | `CMS_REQUIRE_PLATFORM=1` | fail instead of skip when `../platform` (contract) is missing |
 | `CMS_REQUIRE_WEB=1` | end-to-end tests: fail instead of skip when `../web` (content file) is missing |
 | `CMS_IMAGE`, `AUTH_IMAGE`, `CMS_E2E_NAME` | end-to-end tests: other images than `cms` and `auth`, and another prefix than `cms-e2e` for the containers |
+| `CMS_E2E_PORT` | end-to-end tests: the first of their ports, default 18200 |
 
 With Rust, the database of section 2 and a broker
 (`docker run -d --name cms-testmq -p 127.0.0.1:55673:5672 rabbitmq:4.2.1-management-alpine`):

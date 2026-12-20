@@ -7,7 +7,9 @@ export const DATABASE = `${NETWORK}-db`;
 export const BROKER = `${NETWORK}-mq`;
 /** Takes the messages of `auth`; none leaves this machine. */
 export const MAIL = `${NETWORK}-mail`;
-export const MAILPIT = 'http://localhost:18290';
+/** The first of the ports on this machine: the services take up to 80 from here, Mailpit the 90th. */
+export const PORT = Number(process.env['CMS_E2E_PORT'] ?? 18200);
+export const MAILPIT = `http://localhost:${PORT + 90}`;
 export const CMS_IMAGE = process.env['CMS_IMAGE'] ?? 'cms';
 /** The service that people sign in at. CI builds it from the commit in `.github/workflows/ci.yml`. */
 export const AUTH_IMAGE = process.env['AUTH_IMAGE'] ?? 'auth';
