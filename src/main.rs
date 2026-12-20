@@ -15,7 +15,8 @@ use tokio::{
     time::sleep,
 };
 
-const USAGE: &str = "usage: cms | cms seed | cms import | cms push; the bundle comes from stdin";
+const USAGE: &str =
+    "usage: cms | cms seed | cms import | cms push; seed and import read the bundle from stdin";
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[tokio::main]
