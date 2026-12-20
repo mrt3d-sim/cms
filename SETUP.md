@@ -29,7 +29,7 @@ curl localhost:8082/readyz        # in a second terminal
 ```
 
 The admin interface at <http://localhost:8082/admin> also needs its files in `target/site/pkg`. Without them the pages work but
-have no style. Once, and again after a change in `public/` or in `src/islands.rs` and what it uses:
+have no style. Once, and again after a change in `public/` or in `src/islands.rs`, `src/islands/` and what they use:
 
 ```bash
 cargo install wasm-bindgen-cli --version 0.2.130 --locked     # the same version as in Cargo.toml

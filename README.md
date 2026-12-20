@@ -127,6 +127,11 @@ The content types are code (`src/content.rs`), there is no schema builder. Each 
 - **Checks** (`src/validate.rs`): both languages, a maximum length per text, plain text, no word about being
   official, the target and the number of links, facts with an existing source on a public MRT Jakarta site and a real access date. All problems are
   returned, each with its document, field and language.
+- **The same rules as the tests of `web`**, because those run on the bundle and a release that breaks them stops its CI: no claim of live
+  data, no space before a punctuation mark, "selang antar keberangkatan" and not "headway" in Indonesian, at most 60 characters in the shown
+  labels of the navbar together, and at least one navbar link and one card that are shown.
+- **Some facts are pinned** by the decisions 87 to 89 of the project (the size and the depths of the station, its stairs, escalators and lifts). There is no check for them
+  here: changing one needs a new decision and a change of `test/station-facts.test.ts` in `web`, or the CI of `web` fails.
 - **Copied text:** the description on the public page about this station must not be used. The repo holds only SHA-256
   hashes of every eight words in a row of it (`src/copied.sha256`); a text with eight of them in a row is refused.
 
@@ -163,7 +168,7 @@ sees only the items, buttons and pages that the rights of the account allow.
 | `/admin/content` | The ten documents of the landing page: complete or how many problems, changed since the latest release, last save and author |
 | `/admin/station-facts` | The same for the stations, with the number of facts and sources |
 | `/admin/content/{document}`, `/admin/station-facts/{station}` | What the draft says, its state and its last five revisions |
-| the same with `/edit` | Both languages of every text side by side; links, cards and facts in lists with add, remove, up and down |
+| the same with `/edit` | Both languages of every text side by side; links, cards, groups and facts in one kind of list: show or hide, add, remove, and move by dragging or with the arrows |
 | `/admin/releases`, `/admin/releases/{id}` | All releases and whether each reached `web`; one compared with the one before it or with the drafts |
 | `/admin/publish` | Every change against the latest release, or every problem that blocks it; who may publish does it here |
 | `/admin/releases/{id}/restore` | What a restore would replace, then the button for who may do it |
@@ -178,14 +183,17 @@ sees only the items, buttons and pages that the rights of the account allow.
 
 - **One table** (`src/admin/table.rs`) for all lists. Sort, filters, page and size are the query string, so a reload, the back button and
   a shared link keep them. A sort value from an address only picks one of a fixed list; it never reaches the SQL.
-- **It works without JavaScript.** Every action is a form or a link. The WASM (about 200 kB, 90 kB compressed) only adds live
-  counters, the warning about unsaved text, and the language and theme menus; without it a page is in Indonesian and
-  follows the theme of the system.
+- **One set of controls** (`src/admin/ui.rs`, `public/app.css`): page head with breadcrumbs, buttons, fields, switches, cards, menus,
+  chips and toasts. No page builds its own.
+- **It works without JavaScript.** Every action is a form or a link. The WASM (about 285 kB, 122 kB compressed) only adds comfort: live counters,
+  the warning about unsaved text, the language and theme menus, a listbox in the place of each native select, moving rows without a round
+  trip, questions in a dialog instead of on a page of their own, toasts that go away, and the keys of a menu. Without it a page is in
+  Indonesian and follows the theme of the system.
 - **No text gets lost.** A save that fails answers with the same form and what was typed: when somebody else saved first
   (with a comparison), when the session has ended, when the right is missing, and when the database or `auth` does not answer.
 - **Only what was reviewed is published.** The form carries the hash of the bundle on the page; if a draft changed in the
   meantime, nothing is published and the page shows the new state.
-- **Islands instead of a single-page app.** Leptos hydrates five small components, not whole pages. Its server functions are
+- **Islands instead of a single-page app.** Leptos hydrates a few small components (`src/islands/`), not whole pages. Its server functions are
   not used: without WASM they answer a form with a redirect, and the text of a refused save would be gone.
 - **Headers:** a content security policy with a nonce and no inline scripts or styles, no framing, `no-store`, and no CORS.
 
