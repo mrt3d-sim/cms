@@ -573,6 +573,35 @@ async fn a_form_stays_when_auth_is_away_or_the_session_ended() {
     }
 }
 
+/// `auth` waits for the mail server in these three calls, and in no other.
+#[tokio::test]
+async fn only_a_call_that_sends_mail_may_take_long() {
+    let (auth, app, owner) = site().await;
+    auth.state().accounts.slow = &[
+        "create_user",
+        "create_setup_link",
+        "create_invitation",
+        "list_users",
+    ];
+    let user = fields(&[
+        ("login", "zed"),
+        ("email", "zed@example.com"),
+        ("role", "viewer"),
+    ]);
+    let (user, invitation, link, list) = tokio::join!(
+        post(&app, "/admin/users/new", &owner, &user),
+        post(&app, "/admin/invitations/new", &owner, &user),
+        post(&app, "/admin/users/edi/setup-link", &owner, &[]),
+        get(&app, "/admin/users", &owner),
+    );
+    for page in [user, invitation, link] {
+        assert_eq!(page.status, 200);
+        assert!(page.has(LINK_CODE));
+    }
+    assert_eq!(list.status, 503);
+    shown(&list, "Coba lagi", "Try again");
+}
+
 #[tokio::test]
 async fn a_link_is_in_one_answer_and_nowhere_else() {
     let (auth, app, owner) = site().await;

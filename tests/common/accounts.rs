@@ -1,13 +1,14 @@
 //! The services of the fake `auth` behind the pages about accounts. They keep no rules: a test says what is refused, and
 //! looks at what was asked.
 
-use std::fmt::Debug;
+use std::{fmt::Debug, time::Duration};
 
 use cms::auth::proto::{
     audit_service_server::AuditService, invitation_service_server::InvitationService,
     role_service_server::RoleService, user_service_server::UserService, *,
 };
 use prost_types::Timestamp;
+use tokio::time::sleep;
 use tonic::{Code, Request, Response, Status};
 
 use super::auth::{FakeAuth, permissions, refusal};
@@ -25,6 +26,8 @@ pub struct Accounts {
     pub email_sent: bool,
     /// The call to refuse, and why. `unavailable` for an answer without a reason.
     pub refuse: Option<(&'static str, &'static str)>,
+    /// The calls that take 3 s.
+    pub slow: &'static [&'static str],
     /// What was asked, without its metadata.
     pub calls: Vec<(&'static str, String)>,
 }
@@ -77,6 +80,7 @@ impl Accounts {
             total: None,
             email_sent: true,
             refuse: None,
+            slow: &[],
             calls: Vec::new(),
         }
     }
@@ -168,6 +172,10 @@ macro_rules! service {
                     &self,
                     request: Request<$request>,
                 ) -> Result<Response<$answer>, Status> {
+                    let is_slow = self.state().accounts.slow.contains(&stringify!($call));
+                    if is_slow {
+                        sleep(Duration::from_secs(3)).await;
+                    }
                     self.answer(stringify!($call), request, $how)
                 }
             )*

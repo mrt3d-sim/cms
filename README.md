@@ -239,7 +239,7 @@ of `auth`.
 | Database hangs | `/readyz` and the content endpoints answer 503 after 2 s |
 | `cms seed` on a cms with a draft or a release | Says so, changes nothing and exits with code 0; `cms import` exits with code 1 |
 | A statement changes or deletes a release | The database refuses it (trigger) |
-| `auth` is away | Open sessions go on for up to ten minutes, the life of a token. Publishing and restoring answer 503 after 2 s and change nothing. The pages for users, roles, invitations and the audit log say so and offer to try again |
+| `auth` is away | Open sessions go on for up to ten minutes, the life of a token. Publishing and restoring answer 503 after 2 s and change nothing. The pages for users, roles, invitations and the audit log say so after 2 s and offer to try again. Creating a user, a set-up link or an invitation waits up to 12 s, because `auth` sends the mail before it answers |
 | RabbitMQ is away | One warning in the log; tried again every 5 s |
 | GitHub is away or refuses | The release is stored and the page answers as always; the log has the error |
 | SIGTERM or SIGINT | Finishes open requests for up to 5 s, then exits with code 0. A push is cut off; `cms push` repeats it |

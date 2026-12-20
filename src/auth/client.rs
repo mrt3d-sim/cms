@@ -1,5 +1,7 @@
 //! Calls to `auth` in the name of a signed-in person, over gRPC. `auth` decides; this only carries the question.
 
+use std::time::Duration;
+
 use tokio::time::timeout;
 use tonic::{
     Code, Request, Response, Status,
@@ -112,6 +114,7 @@ impl Client {
         &self,
         user: &User,
         message: T,
+        limit: Duration,
         send: impl AsyncFnOnce(Channel, Request<T>) -> Result<Response<R>, Status>,
     ) -> Result<R, Reason> {
         let mut request = Request::new(message);
@@ -122,10 +125,10 @@ impl Client {
         if let Some(Ok(id)) = log::current_request_id().map(|id| id.parse()) {
             request.metadata_mut().insert("x-request-id", id);
         }
-        let status = match timeout(ANSWER_TIMEOUT, send(self.channel.clone(), request)).await {
+        let status = match timeout(limit, send(self.channel.clone(), request)).await {
             Ok(Ok(response)) => return Ok(response.into_inner()),
             Ok(Err(status)) => status,
-            Err(_) => Status::deadline_exceeded(format!("no answer within {ANSWER_TIMEOUT:?}")),
+            Err(_) => Status::deadline_exceeded(format!("no answer within {limit:?}")),
         };
         let reason = Reason::of(&status);
         if reason == Reason::Unavailable {

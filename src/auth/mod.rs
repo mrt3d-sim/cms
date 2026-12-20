@@ -14,7 +14,7 @@ use std::{hint::black_box, sync::Arc};
 
 use axum::http::{HeaderMap, header::COOKIE};
 
-use crate::config::Config;
+use crate::{ANSWER_TIMEOUT, config::Config};
 use client::Client;
 use keys::Tokens;
 
@@ -89,7 +89,10 @@ impl Auth {
             let mut access = proto::access_service_client::AccessServiceClient::new(channel);
             access.check_permission(request).await
         };
-        let answer = self.client.call(user, question, ask).await?;
+        let answer = self
+            .client
+            .call(user, question, ANSWER_TIMEOUT, ask)
+            .await?;
         self.tokens.raise_floor(&user.id, answer.security_version);
         if answer.allowed {
             Ok(())
