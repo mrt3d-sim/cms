@@ -4,8 +4,10 @@ use std::collections::HashMap;
 
 use axum::{
     Form,
-    extract::{FromRequestParts, Path, Query, RawQuery, State, rejection::FormRejection},
-    http::{HeaderMap, StatusCode, request::Parts},
+    extract::{
+        DefaultBodyLimit, FromRequest, FromRequestParts, Path, Query, RawQuery, Request, State,
+    },
+    http::{StatusCode, request::Parts},
     response::{IntoResponse, Redirect, Response},
 };
 use leptos::prelude::*;
@@ -18,7 +20,7 @@ use super::{
     failed,
     form::{self, Submitted},
     page,
-    page::no_access,
+    page::{no_access, signed_out},
     rail::with_query,
     revisions,
     table::{List, ListState, Sort, column, list, menu_column, when, who},
@@ -420,17 +422,27 @@ pub async fn edit(
     editor::show(StatusCode::OK, Some(&user), draft, notice).await
 }
 
+/// For somebody who is not signed in. Enough for every document of today with room to spare, and no work for a script.
+const UNKNOWN_SENDER_LIMIT: usize = 128 * 1024;
+
 /// Saves the form. Whatever goes wrong, the answer is the same form with the text that was sent.
 pub async fn save(
     State(app): State<App>,
     Document(document): Document,
-    headers: HeaderMap,
-    sent: Result<Form<Vec<(String, String)>>, FormRejection>,
+    mut request: Request,
 ) -> Response {
-    let sent = match sent {
+    let user = app.auth.user(request.headers()).await;
+    if user.is_err() {
+        DefaultBodyLimit::max(UNKNOWN_SENDER_LIMIT).apply(&mut request);
+    }
+    let sent = match Form::<Vec<(String, String)>>::from_request(request, &app).await {
         Ok(Form(pairs)) => form::read(document, pairs),
         Err(error) if error.status() == StatusCode::PAYLOAD_TOO_LARGE => {
-            return failed("too_large").await;
+            return match user {
+                Ok(_) => failed("too_large").await,
+                Err(NoUser::SignedOut) => signed_out().await,
+                Err(NoUser::Unavailable) => failed("auth").await,
+            };
         }
         Err(_) => None,
     };
@@ -455,7 +467,7 @@ pub async fn save(
     };
 
     // Nothing from the database goes into these three pages, only what the form held.
-    let user = match app.auth.user(&headers).await {
+    let user = match user {
         Ok(user) => user,
         Err(NoUser::SignedOut) => {
             let status = StatusCode::UNAUTHORIZED;

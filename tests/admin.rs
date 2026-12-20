@@ -190,6 +190,11 @@ async fn a_text_is_saved_or_comes_back() {
     assert!(over.has(r#"value="Typed""#) && over.has("Your session ended"));
     assert!(!over.has("by edi") && !over.has("alert("));
     assert!(over.has(&resume("/admin")) && over.has(r#"target="_blank""#));
+    // But a large form of nobody is not even read.
+    let long = hero(2, &"x".repeat(50_000));
+    let over = post(app, HERO, &HeaderMap::new(), &long).await;
+    assert_eq!(over.status, 401);
+    assert!(!over.has("xxx") && over.has("/sign-in?return_to="));
     // The same for an account without the right.
     let viewer = session("vi", "viewer");
     let refused = post(app, HERO, &viewer, &hero(2, "Typed")).await;
