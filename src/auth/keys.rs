@@ -19,6 +19,8 @@ const TYPE: &str = "at+jwt";
 
 /// After this the keys are fetched again, so that a key that was taken away stops counting.
 const MAX_AGE: Duration = Duration::from_secs(5 * 60);
+/// After this without an answer of `auth` the keys do not count any more: one of them may have been taken away.
+const KEYS_LIFE: Duration = Duration::from_secs(15 * 60);
 /// Between two fetches, whatever key ids people make up.
 const PAUSE: Duration = Duration::from_secs(60);
 /// The same until the first keys are there, when `auth` started later than this service.
@@ -167,7 +169,7 @@ impl Tokens {
         wanted && over(cached.tried_at, pause)
     }
 
-    /// Keeps the old keys when `auth` does not answer.
+    /// Keeps the old keys when `auth` does not answer, until `KEYS_LIFE` is over.
     async fn fetch(&self) {
         let (agent, url) = (self.agent.clone(), self.url.clone());
         let keys = spawn_blocking(move || -> Result<JwkSet, String> {
@@ -189,6 +191,39 @@ impl Tokens {
     }
 
     fn cached(&self) -> MutexGuard<'_, Cached> {
-        self.cached.lock().unwrap_or_else(PoisonError::into_inner)
+        let mut cached = self.cached.lock().unwrap_or_else(PoisonError::into_inner);
+        let is_over = |at: Instant| at.elapsed() >= KEYS_LIFE;
+        if cached.fetched_at.is_some_and(is_over) {
+            cached.keys.keys.clear();
+            cached.fetched_at = None;
+        }
+        cached
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn old_keys_do_not_count_without_an_end() {
+        let config = Config::new(|name| match name {
+            "CMS_POSTGRES_DSN" => Some("postgres://cms@unused/cms".into()),
+            // Port 1 refuses every connection.
+            "CMS_AUTH_JWKS_URL" => Some("http://127.0.0.1:1".into()),
+            _ => None,
+        });
+        let tokens = Tokens::new(&config.ok().unwrap());
+        // The base point of P-256: a public key for a key id.
+        let keys = r#"{"keys":[{"kty":"EC","crv":"P-256","alg":"ES256","kid":"a",
+            "x":"axfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpY","y":"T-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU"}]}"#;
+        for (minutes, found) in [(14, None), (15, Some(NoUser::Unavailable))] {
+            *tokens.cached.lock().unwrap() = Cached {
+                keys: serde_json::from_str(keys).unwrap(),
+                fetched_at: Instant::now().checked_sub(Duration::from_secs(minutes * 60)),
+                tried_at: None,
+            };
+            assert_eq!(tokens.key("a").await.err(), found, "{minutes}");
+        }
     }
 }
