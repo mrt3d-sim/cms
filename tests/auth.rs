@@ -338,7 +338,9 @@ async fn every_account_event_ends_older_tokens() {
     });
     let events: Vec<_> = examples.map(|example| example["payload"].clone()).collect();
     let kinds: Vec<_> = events.iter().filter_map(|e| e["type"].as_str()).collect();
-    assert!(kinds.contains(&"user.credentials_changed"), "{kinds:?}");
+    for kind in ["user.credentials_changed", "user.sessions_ended"] {
+        assert!(kinds.contains(&kind), "{kinds:?}");
+    }
     assert_eq!(kinds.len(), events.len());
 
     let fake = FakeAuth::start().await;

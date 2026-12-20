@@ -21,12 +21,17 @@ use sqlx::{AssertSqlSafe, PgPool, postgres::PgConnectOptions};
 /// Today's landing page as a bundle.
 pub const SEED: &[u8] = include_bytes!("../../seed/bundle.json");
 
-pub const PREVIEW_KEY: &str = "preview-key";
+/// As short as a key may be.
+pub const PREVIEW_KEY: &str = "0123456789-preview-key-of-a-test";
 
-/// The defaults, with or without a preview key. The DSN in it is not used.
+/// Port 1 refuses every connection. The defaults for `auth` are the ports of a stack that may run on this machine.
+pub const NOWHERE: &str = "http://127.0.0.1:1";
+
+/// The defaults without an `auth`, with or without a preview key. The DSN in it is not used.
 pub fn config(preview_key: Option<&str>) -> Config {
     Config::new(|name| match name {
         "CMS_POSTGRES_DSN" => Some("postgres://cms@unused/cms".into()),
+        "CMS_AUTH_JWKS_URL" | "CMS_AUTH_GRPC_URL" => Some(NOWHERE.into()),
         "CMS_PREVIEW_KEY" => preview_key.map(Into::into),
         _ => None,
     })
@@ -202,6 +207,9 @@ pub fn cms(dsn: &str) -> Command {
     command
         .env("CMS_POSTGRES_DSN", dsn)
         .env("CMS_ADDR", "127.0.0.1:0")
+        .env("CMS_AUTH_JWKS_URL", NOWHERE)
+        .env("CMS_AUTH_GRPC_URL", NOWHERE)
+        .env_remove("CMS_AMQP_URL")
         // A test must never push with the key of the person who runs it.
         .env_remove("CMS_GITHUB_KEY")
         .stdout(Stdio::piped());

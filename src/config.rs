@@ -86,6 +86,11 @@ impl Config {
             }
             Some(_) => return Err("CMS_AMQP_URL must be an address like amqp://localhost:5672/"),
         };
+        let preview_key = value("CMS_PREVIEW_KEY");
+        // It opens all drafts, and nothing limits the tries.
+        if preview_key.as_ref().is_some_and(|key| key.len() < 32) {
+            return Err("CMS_PREVIEW_KEY must have at least 32 characters");
+        }
         let github_key = value("CMS_GITHUB_KEY");
         if !github_key
             .iter()
@@ -104,7 +109,7 @@ impl Config {
             addr: or("CMS_ADDR", "0.0.0.0:8082")
                 .parse()
                 .map_err(|_| "CMS_ADDR must be an IP address and a port, like 0.0.0.0:8082")?,
-            preview_key: value("CMS_PREVIEW_KEY"),
+            preview_key,
             cors_origins,
             public_origin,
             landing_url,
@@ -300,6 +305,7 @@ mod tests {
                 "CMS_AMQP_URL",
                 &["localhost:5672", "http://localhost:5672/", "amqps://mq/"],
             ),
+            ("CMS_PREVIEW_KEY", &["0123456789012345678901234567890"]),
             ("CMS_GITHUB_KEY", &["a b", "a\n", "é"]),
             (
                 "CMS_GITHUB_API_URL",

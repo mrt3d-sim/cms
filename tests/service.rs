@@ -226,13 +226,13 @@ async fn responses_match_the_contract() {
 
     for (authorization, status) in [
         (key.as_str(), 200),
-        ("bearer preview-key", 200),
+        (&format!("bearer {PREVIEW_KEY}"), 200),
         ("", 401),
         ("Bearer", 401),
         ("Bearer ", 401),
-        ("Bearer preview-kez", 401),
-        ("Bearer preview-key ", 401),
-        ("Basic preview-key", 401),
+        (&key.replace("test", "tesu"), 401),
+        (&format!("{key} "), 401),
+        (&key.replace("Bearer", "Basic"), 401),
         (PREVIEW_KEY, 401),
     ] {
         let response = get_as(&up, PREVIEW, authorization).await;
