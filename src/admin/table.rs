@@ -8,11 +8,12 @@ use form_urlencoded::Serializer;
 use leptos::prelude::*;
 use time::OffsetDateTime;
 
+use super::ui::{Item, Kind, button, empty, hidden, link_button, more_menu};
 use crate::{
     content::Localized,
     i18n::{author, moment, number, t, tr},
     icons::{Icon, icon},
-    islands::both,
+    islands::{Select, both},
     store::Slice,
 };
 
@@ -151,51 +152,42 @@ impl<S: Sort> ListState<S> {
         .into_any()
     }
 
-    /// A filter with a choice; the empty one comes first. An option holds only plain text, so it has both languages.
+    /// A filter with a choice; the empty one comes first.
     pub fn select(
         &self,
         name: &'static str,
         label: Localized,
         options: impl IntoIterator<Item = (String, Localized)>,
     ) -> AnyView {
-        let option = |(value, text): (String, Localized)| {
-            let selected = value == self.filter(name);
-            let text = match text.id == text.en {
-                true => text.id,
-                false => format!("{} / {}", text.id, text.en),
-            };
-            view! { <option value=value selected=selected>{text}</option> }
-        };
         let all = (String::new(), t("list.all"));
-        let options = [all].into_iter().chain(options).map(option);
+        let options: Vec<_> = [all].into_iter().chain(options).collect();
+        let (id, value) = (format!("filter-{name}"), self.filter(name).to_owned());
         view! {
             <div class="filter">
-                <label for=format!("filter-{name}")>{both(label)}</label>
-                <select class="input" id=format!("filter-{name}") name=name>{options.collect_view()}</select>
+                <label for=id.clone()>{both(label)}</label>
+                <Select id=id name=name.into() value=value options=options wrong=false described_by=None />
             </div>
         }
         .into_any()
     }
 
     fn filter_form(&self, fields: AnyView) -> AnyView {
-        let hidden = self.hidden(self.size, self.order);
-        let hidden = hidden
-            .into_iter()
-            .map(|(name, value)| view! { <input type="hidden" name=name value=value /> });
         view! {
             <form class="filters" method="get" action=self.path.clone() role="search">
-                {hidden.collect_view()}
+                {hidden(self.hidden(self.size, self.order))}
                 {fields}
-                <button class="btn">{tr("list.apply")}</button>
-                {self.reset()}
+                <div class="actions">
+                    {button(Kind::Secondary, None, t("list.apply"))}
+                    {self.reset()}
+                </div>
             </form>
         }
         .into_any()
     }
 
     fn reset(&self) -> Option<AnyView> {
-        let reset = || view! { <a class="btn" href=self.path.clone()>{tr("list.reset")}</a> };
-        (!self.filters.is_empty()).then(|| reset().into_any())
+        let reset = || link_button(Kind::Secondary, self.path.clone(), None, t("list.reset"));
+        (!self.filters.is_empty()).then(reset)
     }
 
     /// Not there while the smallest page has room for everything.
@@ -204,10 +196,15 @@ impl<S: Sort> ListState<S> {
             return None;
         }
         let pages = self.pages(total);
-        let step = |page: i32, rel: &'static str, text: AnyView| {
+        let step = |page: i32, rel: &'static str, shape: Icon, text: AnyView| {
             let there = (1..=pages).contains(&page);
             let href = there.then(|| self.href(page, self.size, self.order));
-            view! { <a class="btn" rel=rel href=href aria-disabled=(!there).then_some("true")>{text}</a> }
+            view! {
+                <a class="icon-btn" rel=rel role=(!there).then_some("link") href=href aria-disabled=(!there).then_some("true")>
+                    {icon(shape, 18, "")}
+                    <span class="tip">{text}</span>
+                </a>
+            }
         };
         let size = |size: i32| {
             let current = (size == self.size).then_some("true");
@@ -221,9 +218,9 @@ impl<S: Sort> ListState<S> {
             view! {
                 <nav class="pager" aria-labelledby="pager-name">
                     <span class="sr-only" id="pager-name">{tr("list.pager")}</span>
-                    {step(self.page - 1, "prev", tr("list.previous"))}
-                    {step(self.page + 1, "next", tr("list.next"))}
+                    {step(self.page - 1, "prev", Icon::Previous, tr("list.previous"))}
                     <p class="num">{both(place)}</p>
+                    {step(self.page + 1, "next", Icon::Next, tr("list.next"))}
                     <p class="sizes num">{tr("list.size")} {SIZES.map(size).collect_view()}</p>
                 </nav>
             }
@@ -237,6 +234,7 @@ pub struct Column<'a, R> {
     /// The address for this order, and whether the list is descending by this column now.
     sort: Option<(String, Option<bool>)>,
     numeric: bool,
+    is_menu: bool,
     cell: Box<dyn Fn(&R) -> AnyView + 'a>,
 }
 
@@ -245,7 +243,23 @@ pub fn column<'a, R>(name: Localized, cell: impl Fn(&R) -> AnyView + 'a) -> Colu
         name,
         sort: None,
         numeric: false,
+        is_menu: false,
         cell: Box::new(cell),
+    }
+}
+
+/// The menu at the end of a row: what can be done with it besides opening it.
+pub fn menu_column<'a, R>(
+    name: impl Fn(&R) -> Localized + 'a,
+    items: impl Fn(&R) -> Vec<Item> + 'a,
+) -> Column<'a, R> {
+    let menu = move |row: &R| {
+        let name = t("list.more").with("item", name(row));
+        more_menu(name, items(row)).into_any()
+    };
+    Column {
+        is_menu: true,
+        ..column(t("list.actions"), menu)
     }
 }
 
@@ -273,6 +287,10 @@ impl<R> Column<'_, R> {
             }
             None => name,
         };
+        if self.is_menu {
+            return view! { <th scope="col" class="more"><span class="sr-only">{name}</span></th> }
+                .into_any();
+        }
         view! { <th scope="col" class:num=self.numeric aria-sort=order>{name}</th> }.into_any()
     }
 }
@@ -284,18 +302,40 @@ pub fn table<R>(
     columns: &[Column<R>],
     rows: &[R],
 ) -> AnyView {
+    grouped(id, caption, columns, &[(None, rows)])
+}
+
+/// A table whose rows stand below the heading of their group.
+pub fn grouped<R>(
+    id: &'static str,
+    caption: Localized,
+    columns: &[Column<R>],
+    groups: &[(Option<Localized>, &[R])],
+) -> AnyView {
     let cells = |row: &R| {
         let cell = |(i, column): (usize, &Column<R>)| {
             let content = (column.cell)(row);
             if i == 0 {
                 view! { <th scope="row">{content}</th> }.into_any()
+            } else if column.is_menu {
+                view! { <td class="more">{content}</td> }.into_any()
             } else {
                 view! { <td class:num=column.numeric>{content}</td> }.into_any()
             }
         };
         columns.iter().enumerate().map(cell).collect_view()
     };
-    let rows = rows.iter().map(|row| view! { <tr>{cells(row)}</tr> });
+    let group = |(name, rows): &(Option<Localized>, &[R])| {
+        let heading = name.clone().map(|name| {
+            view! {
+                <tr class="module">
+                    <th scope="rowgroup" colspan=columns.len()><span>{both(name)}</span></th>
+                </tr>
+            }
+        });
+        let rows = rows.iter().map(|row| view! { <tr>{cells(row)}</tr> });
+        view! { <tbody>{heading} {rows.collect_view()}</tbody> }
+    };
     view! {
         // It can be wider than the page, and then the keyboard has to scroll it.
         <div class="table-scroll" role="region" aria-labelledby=id tabindex="0">
@@ -304,7 +344,7 @@ pub fn table<R>(
                 <thead>
                     <tr>{columns.iter().map(Column::header).collect_view()}</tr>
                 </thead>
-                <tbody>{rows.collect_view()}</tbody>
+                {groups.iter().map(group).collect_view()}
             </table>
         </div>
     }
@@ -322,6 +362,8 @@ pub struct List<'a, R> {
     pub filters: Option<AnyView>,
     /// What will appear here, and when.
     pub empty: Localized,
+    /// What makes the first row.
+    pub first: Option<AnyView>,
 }
 
 /// A moment in a cell.
@@ -339,9 +381,9 @@ pub fn list<S: Sort, R>(state: &ListState<S>, list: List<R>) -> AnyView {
     let filtered = !state.filters.is_empty();
     let filters = list.filters.filter(|_| list.total > 0 || filtered);
     let content = match (list.total, filtered) {
-        (0, false) => view! { <p class="panel">{both(list.empty)}</p> }.into_any(),
+        (0, false) => empty(list.empty, list.first),
         (0, true) => view! {
-            <div class="panel no-match">
+            <div class="card empty">
                 <p role="status">{tr("list.no_match")}</p>
                 {state.reset()}
             </div>
@@ -398,6 +440,7 @@ mod tests {
             total,
             filters,
             empty: same("Nothing yet"),
+            first: None,
         };
         list(&state, all).to_html()
     }

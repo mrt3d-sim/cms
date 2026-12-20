@@ -15,9 +15,10 @@ use super::{
     Page,
     changes::{Changes, changes_view, compare},
     documents::{path_of, saved_by},
-    failed, notice, page,
+    failed, page,
     page::no_access,
     table::{Column, List, ListState, Sort, column, list, when, who},
+    ui::{Header, Kind, empty, header, link_button, notice},
 };
 use crate::{
     App, answer,
@@ -31,7 +32,7 @@ use crate::{
 };
 
 pub const PATH: &str = "/admin/revisions";
-const PERMISSION: &str = "revisions.view";
+pub const PERMISSION: &str = "revisions.view";
 
 impl Sort for RevisionSort {
     const ALL: &'static [(&'static str, Self)] = &[
@@ -151,14 +152,15 @@ fn index_view(
         total,
         filters: Some(filters.into_any()),
         empty: t("revisions.none"),
+        first: None,
+    };
+    let head = Header {
+        title: t("title.revisions"),
+        lead: Some(tr("revisions.intro")),
+        ..Default::default()
     };
     view! {
-        <div class="title-row">
-            <div>
-                <h1>{tr("title.revisions")}</h1>
-                <p class="muted">{tr("revisions.intro")}</p>
-            </div>
-        </div>
+        {header(head)}
         {list(state, all)}
     }
     .into_any()
@@ -224,32 +226,33 @@ fn show_view(
     };
     let first = previous
         .is_none()
-        .then(|| view! { <p class="muted">{tr("revisions.first")}</p> });
+        .then(|| view! { <p>{tr("revisions.first")}</p> });
     let changes = match changes {
-        Ok(changes) if changes.is_empty() => {
-            view! { <p class="panel">{tr("releases.no_changes")}</p> }.into_any()
-        }
+        Ok(changes) if changes.is_empty() => empty(t("releases.no_changes"), None),
         Ok(changes) => changes_view(changes, before, name(revision.rev)),
         Err(_) => notice("warn", t("revisions.other_shape"), ()),
     };
     let older = previous.is_some().then(|| {
         let href = format!("{PATH}/{document}/{}", revision.rev - 1);
         let text = t("revisions.older").with("n", revision.rev - 1);
-        view! { <a class="btn" href=href>{both(text)}</a> }
+        link_button(Kind::Secondary, href, None, text)
     });
+    let open = link_button(
+        Kind::Secondary,
+        path_of(document),
+        None,
+        t("revisions.document"),
+    );
+    let lead = view! { <p class="num">{saved_by(Some(revision))}</p> {first} };
+    let head = Header {
+        above: vec![(PATH.into(), t("title.revisions"))],
+        title: title_of(document, revision.rev),
+        lead: Some(lead.into_any()),
+        actions: Some(view! { {older} {open} }.into_any()),
+        ..Default::default()
+    };
     view! {
-        <p class="back"><a href=PATH>{tr("back.revisions")}</a></p>
-        <div class="title-row">
-            <div>
-                <h1>{both(title_of(document, revision.rev))}</h1>
-                <p class="muted num">{saved_by(Some(revision))}</p>
-                {first}
-            </div>
-            <div class="actions">
-                {older}
-                <a class="btn" href=path_of(document)>{tr("revisions.document")}</a>
-            </div>
-        </div>
+        {header(head)}
         {changes}
     }
     .into_any()

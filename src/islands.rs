@@ -1,5 +1,9 @@
 //! The parts of the pages that run in the browser. Everything else is plain HTML from the server, and every page works
-//! without these: they only count, warn and switch the theme and the language.
+//! without these: they count, warn, switch the theme and the language, and save somebody a page or a round trip.
+
+mod enhance;
+mod rows;
+mod select;
 
 use std::time::Duration;
 
@@ -9,8 +13,8 @@ use leptos::{
     prelude::*,
     wasm_bindgen::{JsCast, JsValue, closure::Closure},
     web_sys::{
-        self, BeforeUnloadEvent, Element, Event, HtmlElement, HtmlInputElement, KeyboardEvent,
-        RequestCredentials, RequestInit, js_sys,
+        self, BeforeUnloadEvent, Element, Event, EventInit, HtmlElement, HtmlInputElement,
+        KeyboardEvent, RequestCredentials, RequestInit, js_sys,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -20,6 +24,9 @@ use crate::{
     icons::{Icon, flag, icon},
     validate::length,
 };
+
+#[cfg(feature = "ssr")]
+pub use {enhance::Enhance, select::Select};
 
 /// A text in both languages; the style sheet shows the one of `<html lang>`, so a switch needs no request.
 pub fn both(text: Localized) -> AnyView {
@@ -42,10 +49,15 @@ pub fn Counter(max: usize, count: usize, over: Localized, children: Children) ->
             count.set(length(&text_of(&field)));
         }
     });
+    let level = move || match count.get() {
+        n if n > max => "over",
+        n if n * 10 >= max * 9 => "near",
+        _ => "",
+    };
     view! {
         <div class="counted" node_ref=root on:input=move |ev| count.set(length(&event_target_value(&ev)))>
             {children()}
-            <span class="count num" data-over=move || (count.get() > max).to_string()>
+            <span class="count num" data-level=level>
                 {move || count.get()} " / " {max}
                 <span class="count-over">" · " {both(over)}</span>
             </span>
@@ -90,10 +102,8 @@ pub fn Unsaved(unsaved: bool, children: Children) -> impl IntoView {
     let unsaved = RwSignal::new(unsaved);
     Effect::new(move |_| {
         let saving = StoredValue::new(false);
-        let is_editor = |ev: &Event| {
-            let target = ev.target().and_then(|t| t.dyn_into::<Element>().ok());
-            target.is_some_and(|t| matches!(t.closest("#editor"), Ok(Some(_))))
-        };
+        let is_editor =
+            |ev: &Event| target(ev).is_some_and(|t| matches!(t.closest("#editor"), Ok(Some(_))));
         window_event_listener(ev::input, move |ev| {
             if is_editor(&ev) {
                 unsaved.set(true);
@@ -119,7 +129,7 @@ pub fn Unsaved(unsaved: bool, children: Children) -> impl IntoView {
 pub fn Session(refresh: String, age: f64) -> impl IntoView {
     Effect::new(move |_| {
         // By the clock: a timer stands still while the computer sleeps.
-        let seconds = || js_sys::Date::now() / 1000.0;
+        let seconds = || now() / 1000.0;
         let last = StoredValue::new(seconds() - age);
         let renew = {
             let refresh = refresh.clone();
@@ -165,7 +175,7 @@ impl Pref {
 
     /// What the head script has applied.
     fn current(self) -> String {
-        let html = html();
+        let html = root();
         match self {
             Self::Lang => html.lang(),
             Self::Theme => html
@@ -178,7 +188,7 @@ impl Pref {
         if let Ok(Some(storage)) = window().local_storage() {
             let _ = storage.set_item(self.name(), value);
         }
-        let html = html();
+        let html = root();
         match self {
             Self::Lang => {
                 html.set_lang(value);
@@ -355,9 +365,28 @@ pub fn PrefMenu(
     }
 }
 
-fn html() -> HtmlElement {
-    let html = document().document_element();
-    html.expect("a page has a root").unchecked_into()
+fn root() -> HtmlElement {
+    let root = document().document_element();
+    root.expect("a page has a root").unchecked_into()
+}
+
+fn target(ev: &Event) -> Option<Element> {
+    ev.target().and_then(|target| target.dyn_into().ok())
+}
+
+fn now() -> f64 {
+    js_sys::Date::now()
+}
+
+/// Tells the rest of the page that a script changed a field.
+fn changed(field: &Element) {
+    for name in ["input", "change"] {
+        let init = EventInit::new();
+        init.set_bubbles(true);
+        if let Ok(event) = Event::new_with_event_init_dict(name, &init) {
+            let _ = field.dispatch_event(&event);
+        }
+    }
 }
 
 fn query(root: &Element, selector: &str) -> Option<HtmlElement> {

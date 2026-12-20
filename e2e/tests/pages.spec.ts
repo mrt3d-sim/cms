@@ -45,7 +45,7 @@ async function everyPage(page: Page, cms: Cms, look: (name: string) => Promise<v
   await page.goto('/admin/publish');
   await look('blocked');
   await page.goto(HERO);
-  await page.locator('summary').click();
+  await page.locator('main summary').click();
   await look('a document with problems');
   await page.goto(`${STATION}/edit`);
   await page.locator('button[value="add sources"]').click();
@@ -70,7 +70,7 @@ async function everyPage(page: Page, cms: Cms, look: (name: string) => Promise<v
   await look('a link that is shown once');
   await page.locator('.actions a').first().click();
   await look('an invitation');
-  await page.locator('.actions a').first().click();
+  await page.goto(`${page.url()}/revoke`);
   await look('revoke an invitation');
   await page.goto('/admin/roles/matrix');
   await page.locator('input[value="owner users.view"]').scrollIntoViewIfNeeded();
@@ -114,7 +114,12 @@ for (const theme of ['light', 'dark'] as const) {
     await page.addInitScript((t) => localStorage.setItem('theme', t), theme);
     const check = async (name: string): Promise<void> => {
       // A menu that fades in has too little contrast for a moment.
-      await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished)));
+      const endless = await page.evaluate(async () => {
+        const [all, forever] = [document.getAnimations(), (one: Animation) => one.effect?.getTiming().iterations === Infinity];
+        await Promise.all(all.filter((one) => !forever(one)).map((one) => one.finished));
+        return all.filter(forever).length;
+      });
+      expect(endless, name).toBe(0);
       const { violations } = await new AxeBuilder({ page }).analyze();
       const serious = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
       const found = serious.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
@@ -126,6 +131,18 @@ for (const theme of ['light', 'dark'] as const) {
     await openTools(page);
     await page.locator('.theme-button').click();
     await check('open menu');
+    await page.goto('/admin/users');
+    await hydrated(page);
+    await page.locator('.account-button').click();
+    await check('open account menu');
+    await page.locator('.more-menu > summary').first().click();
+    await check('open menu of a row');
+    await page.getByRole('menuitem').last().click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await check('open dialog');
+    await page.keyboard.press('Escape');
+    await page.getByRole('combobox').first().click();
+    await check('open listbox');
   });
 }
 
@@ -133,7 +150,7 @@ test('language and theme: menus, addresses from the other apps, and no flash', a
   const page = await cms.signIn('editor');
   await page.goto(`${HERO}/edit?theme=dark&lang=en&saved=1`);
   await expect(page).toHaveURL(/\/hero\/edit\?saved=1$/);
-  await expect(page).toHaveTitle('Hero · MRT3D Sim');
+  await expect(page).toHaveTitle('Edit: Hero · MRT3D Sim');
   await expect(page.locator('.notice')).toContainText('Saved as revision 1.');
   await expect(page.getByRole('button', { name: 'Save draft' })).toBeVisible();
   const html = page.locator('html');
@@ -213,7 +230,7 @@ test('keyboard only: sign in, save, change the theme, publish', async ({ page, c
   await press('ControlOrMeta+a');
   await page.keyboard.type('Judul papan ketik');
   await press('Enter');
-  await expect(page.getByText('Tersimpan sebagai revisi 2.')).toBeVisible();
+  await expect(page.locator('.toast')).toContainText('Tersimpan sebagai revisi 2.');
   await hydrated(page);
 
   if (await page.locator('.header-toggle').isVisible()) {
@@ -230,10 +247,13 @@ test('keyboard only: sign in, save, change the theme, publish', async ({ page, c
   await expect(page.locator('.theme-button')).toHaveAttribute('aria-expanded', 'false');
 
   await page.goto('/admin/publish');
-  await tabTo('input[name=confirmed]');
-  await press('Space');
+  await hydrated(page);
   await tabTo('.confirm .btn-primary');
   await press('Enter');
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Batal' })).toBeFocused();
+  await press('Escape');
+  await expect(page.locator('.confirm .btn-primary')).toBeFocused();
+  await press('Enter', 'Tab', 'Enter');
   await page.waitForURL('**/admin/releases?published=2');
   expect(cms.sql('SELECT max(id) FROM cms.releases')).toBe('2');
 });

@@ -6,12 +6,11 @@ use crate::{
     content::{Body, Localized, TEXTS},
     diff::{Change, diff},
     i18n::{join, t, tr},
-    icons::{Icon, icon},
     islands::both,
     validate::{Problem, Rule},
 };
 
-use super::form::split_index;
+use super::{form::split_index, ui::shown_chip};
 
 /// What to do about a problem.
 pub fn advice(rule: &Rule) -> Localized {
@@ -112,7 +111,7 @@ pub fn compare(old: &[(&'static str, Body)], new: &[(&'static str, Body)]) -> Ch
 pub fn changes_view(changes: Changes, old: Localized, new: Localized) -> AnyView {
     let of_document = |(document, changes): (&'static str, Vec<Change>)| {
         view! {
-            <section class="panel" data-document=document>
+            <section class="card" data-document=document>
                 <h3>{tr(&format!("document.{document}"))}</h3>
                 {list(changes, &old, &new)}
             </section>
@@ -120,7 +119,7 @@ pub fn changes_view(changes: Changes, old: Localized, new: Localized) -> AnyView
     };
     let count: usize = changes.iter().map(|(_, changes)| changes.len()).sum();
     view! {
-        <p class="muted">{both(t("diff.count").with("n", count))}</p>
+        <p class="muted count-line">{both(t("diff.count").with("n", count))}</p>
         {changes.into_iter().map(of_document).collect_view()}
     }
     .into_any()
@@ -147,8 +146,7 @@ pub fn list(changes: Vec<Change>, old: &Localized, new: &Localized) -> AnyView {
             Some(text) if text.is_empty() => {
                 view! { <p class="muted">{tr("diff.empty")}</p> }.into_any()
             }
-            Some(text) if is_visible && text == "yes" => tr("visible.yes"),
-            Some(_) if is_visible => tr("visible.no"),
+            Some(text) if is_visible => shown_chip(text == "yes"),
             Some(text) => view! { <p lang=language>{text}</p> }.into_any(),
         };
         let language = language.map(|l| view! { " · " {l.to_uppercase()} });
@@ -187,14 +185,6 @@ fn name_of_change(field: &str) -> Localized {
     t(&format!("diff.of.{list}"))
         .with("key", key)
         .with("part", t(&format!("part.{part}")))
-}
-
-/// The problems under a field, with the id its input points to.
-pub fn advice_list(problems: &[&Problem], id: String) -> Option<AnyView> {
-    let line = |problem: &&Problem| view! { <p>{icon(Icon::Alert, 14, "")} <span>{both(advice(&problem.rule))}</span></p> };
-    let lines = problems.iter().map(line).collect_view();
-    let advice = || view! { <div class="advice" id=id>{lines}</div> }.into_any();
-    (!problems.is_empty()).then(advice)
 }
 
 #[cfg(test)]

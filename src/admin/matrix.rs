@@ -17,10 +17,11 @@ use super::{
         Sent, acting, all_permissions, all_roles, not_held_note, permission_name, refusal, refused,
         status_of, unanswered,
     },
-    failed, notice, page,
+    failed, page,
     page::{no_access, send_again},
     roles::{self, UPDATE, VIEW, locked_chip},
     table::{column, table},
+    ui::{Header, Kind, button, header, hidden, link_button, notice, toast},
 };
 use crate::{
     App,
@@ -113,8 +114,8 @@ fn matrix_view(matrix: &Matrix, user: &User, note: Note) -> AnyView {
     let note = match note {
         Note::None => None,
         Note::Saved(count) => {
-            let people = view! { <p>{both(t("matrix.reached").with("n", number(count)))}</p> };
-            Some(notice("ok", t("matrix.saved"), people))
+            let people = t("matrix.reached").with("n", number(count));
+            Some(toast(join(&[t("matrix.saved"), people], " ")))
         }
         Note::Same => Some(notice("info", t("matrix.same"), ())),
         Note::Refused(reason) => Some(refusal(reason)),
@@ -179,17 +180,16 @@ fn matrix_view(matrix: &Matrix, user: &User, note: Note) -> AnyView {
         .iter()
         .any(|permission| !user.can(&permission.code));
     let unlocked = roles.iter().filter(|role| !role.locked);
-    let save = may_update
-        .then(|| view! { <button class="btn btn-primary">{tr("matrix.review")}</button> });
+    let head = Header {
+        above: vec![roles::index_crumb()],
+        title: t("matrix.title"),
+        lead: Some(tr("matrix.intro")),
+        actions: may_update.then(|| button(Kind::Primary, None, t("matrix.review"))),
+        ..Default::default()
+    };
     view! {
         <form method="post" action=PATH autocomplete="off">
-            <div class="title-row">
-                <div>
-                    <h1>{tr("matrix.title")}</h1>
-                    <p class="muted">{tr("matrix.intro")}</p>
-                </div>
-                {save}
-            </div>
+            {header(head)}
             {note}
             {roles::tabs(PATH)}
             <div class="matrix-notes">
@@ -363,30 +363,31 @@ fn review_view(
         };
         notice("warn", t("matrix.own.title"), names)
     });
-    let hidden = |change: &RolePermissionChange| {
-        let role = change.role_code.clone();
-        let field = move |name: &'static str, codes: &[String]| {
-            let one = |code: &String| {
-                view! { <input type="hidden" name=name value=format!("{role} {code}") /> }
-            };
-            codes.iter().map(one).collect_view()
-        };
-        view! {
-            {field("add", &change.add_permission_codes)}
-            {field("remove", &change.remove_permission_codes)}
-        }
+    let field = |name: &'static str, role: &str, codes: &[String]| {
+        let one = |code: &String| (name, format!("{role} {code}"));
+        codes.iter().map(one).collect::<Vec<_>>()
+    };
+    let fields = changes.iter().flat_map(|change| {
+        let role = &change.role_code;
+        let mut fields = field("add", role, &change.add_permission_codes);
+        fields.extend(field("remove", role, &change.remove_permission_codes));
+        fields
+    });
+    let head = Header {
+        above: vec![roles::index_crumb(), (PATH.into(), t("matrix.title"))],
+        title: t("matrix.confirm.title"),
+        lead: Some(tr("matrix.confirm.intro")),
+        ..Default::default()
     };
     view! {
-        <p class="back"><a href=PATH>{tr("back.matrix")}</a></p>
-        <h1>{tr("matrix.confirm.title")}</h1>
-        <p class="muted">{tr("matrix.confirm.intro")}</p>
+        {header(head)}
         {reason.map(refusal)}
         {warning}
-        <div class="more">{table("differences", t("matrix.confirm.title"), &columns, changes)}</div>
-        <form class="confirm more" method="post" action=APPLY>
-            {changes.iter().map(hidden).collect_view()}
-            <button class="btn btn-primary">{tr("matrix.confirm.submit")}</button>
-            <a class="btn" href=PATH>{tr("form.cancel")}</a>
+        {table("differences", t("matrix.confirm.title"), &columns, changes)}
+        <form class="actions below" method="post" action=APPLY>
+            {hidden(fields)}
+            {button(Kind::Primary, None, t("matrix.confirm.submit"))}
+            {link_button(Kind::Secondary, PATH, None, t("form.cancel"))}
         </form>
     }
     .into_any()

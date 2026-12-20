@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { type Cms, HERO, expect, field, test as base } from '../cms.ts';
+import { type Cms, HERO, expect, field, publish, test as base } from '../cms.ts';
 import { WEB_FILE, WEB_TEMPLATE } from '../docker.ts';
 import { type GitHub, KEY, startGitHub } from '../github.ts';
 
@@ -42,9 +42,8 @@ test('publishing the content of web commits nothing, an edit is one commit with 
   await field(page, 'hero.title', 'en').fill('A new title');
   await page.getByRole('button', { name: 'Simpan draf' }).click();
   await page.goto('/admin/publish');
-  await page.getByRole('checkbox').check();
-  await page.getByRole('button', { name: 'Terbitkan rilis 3' }).click();
-  await expect(page.getByText('Rilis 3 sudah terbit.')).toBeVisible();
+  await publish(page, 3);
+  await expect(page.locator('.toast')).toContainText('Rilis 3 sudah terbit.');
   await expect.poll(() => pushes(cms)).toBe('2|f\n3|t');
   expect(github.commits).toHaveLength(1);
   await page.goto('/admin/releases');

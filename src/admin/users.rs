@@ -17,9 +17,10 @@ use super::{
         listed, permissions_view, question_view, refusal, refused, role_boxes, status_of,
         unanswered, when_or,
     },
-    failed, notice, page,
-    page::{chip, forbidden, no_access, own_account, send_again},
-    table::{Column, List, ListState, Sort, column, list, table},
+    failed, page,
+    page::{forbidden, no_access, own_account, send_again},
+    table::{Column, List, ListState, Sort, column, list, menu_column, table},
+    ui::{Header, Item, Kind, button, chip, empty, header, link_button, more_menu, notice, toast},
 };
 use crate::{
     App,
@@ -61,6 +62,12 @@ const STATUSES: [(&str, UserStatus); 3] = [
 
 fn path_of(id: &str) -> String {
     format!("{PATH}/{id}")
+}
+
+/// The pages above the one about this account, and the account itself.
+fn above(target: &proto::User) -> Vec<(String, Localized)> {
+    let account = (path_of(&target.id), same(&target.login));
+    vec![(PATH.into(), t("title.users")), account]
 }
 
 pub async fn index(
@@ -116,11 +123,8 @@ pub async fn index(
         section: PATH,
         user: Some(&user),
     };
-    let may_create = user.can("users.create") && user.can(ASSIGN);
-    page(of, move || {
-        index_view(&state, rows, total, &roles, may_create)
-    })
-    .await
+    let actor = user.clone();
+    page(of, move || index_view(&state, rows, total, &roles, &actor)).await
 }
 
 fn status_chip(status: UserStatus) -> AnyView {
@@ -164,7 +168,7 @@ fn index_view(
     rows: Vec<proto::User>,
     total: i32,
     roles: &[Role],
-    may_create: bool,
+    user: &User,
 ) -> AnyView {
     let status = STATUSES.map(|(name, _)| (name.into(), t(&format!("user_status.{name}"))));
     let role = |role: &Role| (role.code.clone(), same(&role.code));
@@ -192,22 +196,36 @@ fn index_view(
                 UserSort::LastSignInAt,
                 |user: &proto::User| when_or(user.last_sign_in_at, t("users.never")),
             ),
+            menu_column(
+                |target: &proto::User| same(&target.login),
+                |target| {
+                    let edit = may_edit(target, user).then(|| Item {
+                        href: format!("{}/edit", path_of(&target.id)),
+                        shape: Icon::Edit,
+                        label: t("form.edit"),
+                        asks: false,
+                        danger: false,
+                    });
+                    edit.into_iter().chain(actions(target, user)).collect()
+                },
+            ),
         ],
         rows,
         total,
         filters: Some(filters.into_any()),
         empty: t("users.none"),
+        first: None,
     };
-    let create =
-        || view! { <a class="btn btn-primary" href=format!("{PATH}/new")>{tr("users.new")}</a> };
+    let may_create = user.can("users.create") && user.can(ASSIGN);
+    let create = || link_button(Kind::Primary, CREATE, Some(Icon::Add), t("users.new"));
+    let head = Header {
+        title: t("title.users"),
+        lead: Some(tr("users.intro")),
+        actions: may_create.then(create),
+        ..Default::default()
+    };
     view! {
-        <div class="title-row">
-            <div>
-                <h1>{tr("title.users")}</h1>
-                <p class="muted">{tr("users.intro")}</p>
-            </div>
-            {may_create.then(create)}
-        </div>
+        {header(head)}
         {list(state, all)}
     }
     .into_any()
@@ -224,32 +242,56 @@ struct Action {
     /// The end of its address, and of its texts.
     name: &'static str,
     permission: &'static str,
+    shape: Icon,
 }
 
 const ACTIONS: [Action; 5] = [
     Action {
         name: "setup-link",
         permission: UPDATE,
+        shape: Icon::Key,
     },
     Action {
         name: "end-sessions",
         permission: UPDATE,
+        shape: Icon::SignOut,
     },
     Action {
         name: "disable",
         permission: UPDATE,
+        shape: Icon::Minus,
     },
     Action {
         name: "enable",
         permission: UPDATE,
+        shape: Icon::Ok,
     },
     Action {
         name: "delete",
         permission: "users.delete",
+        shape: Icon::Remove,
     },
 ];
 
+/// What this person can do with the account, as lines of a menu.
+fn actions(target: &proto::User, user: &User) -> impl Iterator<Item = Item> {
+    let fitting = ACTIONS.iter().filter(|action| action.fits(target, user));
+    let path = path_of(&target.id);
+    let item = move |action: &Action| Item {
+        href: format!("{path}/{}", action.name),
+        shape: action.shape,
+        label: t(&format!("action_name.{}", action.name)),
+        asks: true,
+        danger: action.takes_away(),
+    };
+    fitting.map(item).collect::<Vec<_>>().into_iter()
+}
+
 impl Action {
+    fn takes_away(&self) -> bool {
+        matches!(self.name, "delete" | "disable")
+    }
+
     /// Why `auth` would refuse it, as far as that can be seen here. It saves a useless button; `auth` decides.
     fn obstacle(&self, target: &proto::User, user: &User) -> Option<Reason> {
         if target.status() == UserStatus::Deleted {
@@ -343,7 +385,7 @@ fn method(session: &Session) -> Localized {
 
 fn sessions_view(sessions: &[Session]) -> AnyView {
     if sessions.is_empty() {
-        return view! { <p class="panel">{tr("sessions.none")}</p> }.into_any();
+        return empty(t("sessions.none"), None);
     }
     let columns = [
         column(t("column.method"), |session: &Session| {
@@ -384,14 +426,11 @@ fn show_view(
     let path = path_of(&target.id);
     let own = (target.id == user.id()).then(|| own_note(account));
     let edit = may_edit(target, user).then(|| {
-        view! { <a class="btn btn-primary" href=format!("{path}/edit")>{tr("form.edit")}</a> }
+        let href = format!("{path}/edit");
+        link_button(Kind::Primary, href, Some(Icon::Edit), t("form.edit"))
     });
-    let action = |action: &Action| {
-        let href = format!("{path}/{}", action.name);
-        view! { <a class="btn" href=href>{tr(&format!("action_name.{}", action.name))}</a> }
-    };
-    let actions = ACTIONS.iter().filter(|action| action.fits(target, user));
-    let actions = actions.map(action).collect_view();
+    let name = t("list.more").with("item", target.login.as_str());
+    let more = more_menu(name, actions(target, user).collect());
     let manages = user.can(UPDATE) || user.can(ASSIGN) || user.can("users.delete");
     let out_of_reach = manages && !holds_all(user, &target.permission_codes);
     let out_of_reach = out_of_reach.then(|| notice("info", t("reason.target_holds_more"), ()));
@@ -421,16 +460,18 @@ fn show_view(
             when_or(target.last_sign_in_at, t("users.never")),
         ),
     ];
+    let mut above = above(target);
+    above.pop();
+    let head = Header {
+        above,
+        title: same(&target.login),
+        badge: Some(state_of(target)),
+        actions: Some(view! { {edit} {more} }.into_any()),
+        ..Default::default()
+    };
     view! {
-        <p class="back"><a href=PATH>{tr("back.users")}</a></p>
-        <div class="title-row">
-            <div>
-                <h1>{target.login.clone()}</h1>
-                <p class="state">{state_of(target)}</p>
-            </div>
-            <div class="actions">{edit} {actions}</div>
-        </div>
-        {done.map(|done| notice("ok", done, ()))}
+        {header(head)}
+        {done.map(toast)}
         {out_of_reach}
         {own}
         {facts(of_account)}
@@ -543,20 +584,24 @@ async fn new_page(user: &User, roles: Vec<Role>, typed: Typed, reason: Option<Re
             kind: "text",
             value: typed.login.clone(),
         };
+        let head = Header {
+            above: vec![(PATH.into(), t("title.users"))],
+            title: t("users.new"),
+            lead: Some(tr("users.new.intro")),
+            ..Default::default()
+        };
         view! {
-            <p class="back"><a href=PATH>{tr("back.users")}</a></p>
-            <h1>{tr("users.new")}</h1>
-            <p class="muted">{tr("users.new.intro")}</p>
+            {header(head)}
             {reason.map(refusal)}
-            <form class="panel form" method="post" action=CREATE novalidate>
+            <form class="card form" method="post" action=CREATE novalidate>
                 {field(login, reason)}
                 {typed.name_field(reason)}
                 {typed.email_field(reason)}
                 {role_boxes(&roles, &typed.roles, &actor, reason)}
-                <p class="actions">
-                    <button class="btn btn-primary">{tr("users.new")}</button>
-                    <a class="btn" href=PATH>{tr("form.cancel")}</a>
-                </p>
+                <div class="actions">
+                    {button(Kind::Primary, None, t("users.new"))}
+                    {link_button(Kind::Secondary, PATH, None, t("form.cancel"))}
+                </div>
             </form>
         }
     })
@@ -611,6 +656,7 @@ async fn link_page(
         false => Vec::new(),
     };
     let handover = Handover {
+        above: vec![(PATH.into(), t("title.users"))],
         title: title.clone(),
         url: link.url,
         expires_at: link.expires_at,
@@ -717,33 +763,37 @@ fn edit_view(
         false => Some(Reason::TargetHoldsMore),
     };
     let save = match is_own {
-        true => tr("users.edit.save_name"),
-        false => tr("users.edit.save"),
+        true => t("users.edit.save_name"),
+        false => t("users.edit.save"),
     };
     let of_account = (user.can(UPDATE) && obstacle.is_none()).then(|| {
         view! {
-            <form class="panel form" method="post" action=format!("{path}/edit") novalidate>
+            <form class="card form" method="post" action=format!("{path}/edit") novalidate>
                 {(!is_own).then(|| view! { <h2>{tr("users.edit.account")}</h2> })}
                 {typed.name_field(reason)}
                 {email}
-                <p class="actions"><button class="btn btn-primary">{save}</button></p>
+                <div class="actions">{button(Kind::Primary, None, save)}</div>
             </form>
         }
     });
     let own =
         (target.id == user.id()).then(|| view! { <p class="hint">{tr("users.edit.own")}</p> });
+    let second = if of_account.is_some() {
+        Kind::Secondary
+    } else {
+        Kind::Primary
+    };
     let of_roles = (user.can(ASSIGN) && obstacle.is_none()).then(|| {
         view! {
-            <form class="panel form" method="post" action=format!("{path}/roles") novalidate>
+            <form class="card form" method="post" action=format!("{path}/roles") novalidate>
                 {role_boxes(roles, &typed.roles, user, reason)}
                 {own}
-                <p class="actions"><button class="btn btn-primary">{tr("users.edit.save_roles")}</button></p>
+                <div class="actions">{button(second, None, t("users.edit.save_roles"))}</div>
             </form>
         }
     });
     view! {
-        <p class="back"><a href=path>{tr("back.user")}</a></p>
-        <h1>{both(title)}</h1>
+        {header(Header { above: above(target), title, ..Default::default() })}
         {reason.or(obstacle).map(refusal)}
         <div class="forms">{of_account} {of_roles}</div>
     }
@@ -860,10 +910,10 @@ async fn confirm_page(
         body: t(&format!("question.{name}.body")),
         submit: t(&format!("question.{name}.submit")),
         action: format!("{path}/{name}"),
-        about: path,
-        back: t("back.user"),
+        above: above(&target),
         reason: reason.or(obstacle),
         may_try: obstacle.is_none(),
+        danger: action.takes_away(),
     };
     let of = Page {
         status: status_of(reason),

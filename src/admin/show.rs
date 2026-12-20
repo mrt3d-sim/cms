@@ -6,11 +6,12 @@ use leptos::prelude::*;
 use super::{
     Page,
     changes::problem_links,
-    documents::{Document, FACTS, Site, path_of, saved_by, section_of},
+    documents::{Document, Site, index_crumb, path_of, saved_by, section_of},
     failed, page,
     page::no_access,
     revisions,
-    table::{Column, column, table},
+    table::{Column, column, grouped, table},
+    ui::{Header, Kind, empty, header, link_button, section_head, shown_chip},
 };
 use crate::{
     App, answer,
@@ -20,6 +21,7 @@ use crate::{
         TEXTS, Texts,
     },
     i18n::{day, t, tr},
+    icons::Icon,
     islands::both,
     store::{self, Revision, RevisionFilter, RevisionSort, Slice},
     validate::date,
@@ -82,16 +84,11 @@ fn view(
     saves: Vec<Revision>,
     may: &May,
 ) -> AnyView {
-    let section = section_of(document);
     let path = path_of(document);
-    let back = match section {
-        FACTS => tr("back.facts"),
-        _ => tr("back.content"),
-    };
     let problems = site.problems_of(document);
     let problems = (!problems.is_empty()).then(|| {
         view! {
-            <details class="panel">
+            <details class="card">
                 <summary>{both(t("problems.title").with("n", problems.len()))}</summary>
                 {problem_links(&problems, &format!("{path}/edit"))}
             </details>
@@ -100,31 +97,31 @@ fn view(
     let content = match body {
         Body::Texts(texts) => texts_view(document, texts),
         Body::Links(links) if document == "app_links" => cards_view(links),
-        Body::Links(links) => {
-            link_table("links", t("entry.links"), &link_columns(|link| link), links)
-        }
+        Body::Links(links) => link_table("links", t("entry.links"), links),
         Body::Order(chapters) => story_view(chapters),
         Body::Footer(footer) => footer_view(footer),
         Body::Station(station) => station_view(station),
     };
-    let edit = if may.edit {
-        view! { <a class="btn btn-primary" href=format!("{path}/edit")>{tr("show.edit")}</a> }
-            .into_any()
-    } else {
-        view! { <p class="muted">{tr("editor.read_only")}</p> }.into_any()
+    let edit = may.edit.then(|| {
+        let href = format!("{path}/edit");
+        link_button(Kind::Primary, href, Some(Icon::Edit), t("show.edit"))
+    });
+    let lead = view! {
+        <p>{tr(&format!("where.{document}"))}</p>
+        <p class="num">{saved_by(saves.first())}</p>
+        {(!may.edit).then(|| view! { <p>{tr("editor.read_only")}</p> })}
     };
-    let last = saved_by(saves.first());
     let recent = may.see_revisions.then(|| recent_view(document, saves));
+    let head = Header {
+        above: vec![index_crumb(document)],
+        title: t(&format!("document.{document}")),
+        badge: Some(site.state_of(document)),
+        lead: Some(lead.into_any()),
+        actions: edit,
+        ..Default::default()
+    };
     view! {
-        <p class="back"><a href=section>{back}</a></p>
-        <div class="title-row">
-            <div>
-                <h1>{tr(&format!("document.{document}"))}</h1>
-                <p class="muted">{tr(&format!("where.{document}"))}</p>
-                <p class="state">{site.state_of(document)} <span class="muted num">{last}</span></p>
-            </div>
-            {edit}
-        </div>
+        {header(head)}
         {problems}
         {content}
         {recent}
@@ -134,7 +131,7 @@ fn view(
 
 fn recent_view(document: &str, saves: Vec<Revision>) -> AnyView {
     let content = if saves.is_empty() {
-        view! { <p class="panel">{tr("show.no_revisions")}</p> }.into_any()
+        empty(t("show.no_revisions"), None)
     } else {
         table("recent", t("show.recent"), &revisions::columns(), &saves)
     };
@@ -180,7 +177,7 @@ fn texts_view(document: &str, texts: &Texts) -> AnyView {
             }
         };
         view! {
-            <section class="field">
+            <section class="text-row">
                 <div>
                     <h3>{tr(&format!("field.{key}"))}</h3>
                     <code>{key.to_owned()}</code>
@@ -191,7 +188,8 @@ fn texts_view(document: &str, texts: &Texts) -> AnyView {
         }
     };
     let fields = TEXTS.iter().filter(|field| field.document == document);
-    view! { <div class="fields">{fields.map(|of| field(of.key)).collect_view()}</div> }.into_any()
+    view! { <div class="texts card">{fields.map(|of| field(of.key)).collect_view()}</div> }
+        .into_any()
 }
 
 /// The address of a draft can be any text, so only an `https` one becomes a link.
@@ -211,58 +209,96 @@ fn target(link: &Link) -> AnyView {
     self::link(&href, view! { <code>{href.clone()}</code> }.into_any())
 }
 
-fn shown(visible: bool) -> AnyView {
-    match visible {
-        true => tr("visible.yes"),
-        false => view! { <span class="muted">{tr("visible.no")}</span> }.into_any(),
-    }
-}
-
-/// Label, target and whether it is shown, of the link in a row.
-fn link_columns<'a, R: 'a>(of: impl Fn(&R) -> &Link + Copy + 'a) -> Vec<Column<'a, R>> {
-    vec![
-        column(t("part.label"), move |row| text_or_empty(&of(row).label)),
-        column(t("part.app"), move |row| target(of(row))),
-        column(t("part.visible"), move |row| shown(of(row).visible)),
+fn link_columns() -> [Column<'static, Link>; 3] {
+    [
+        column(t("part.label"), |link: &Link| text_or_empty(&link.label)),
+        column(t("part.app"), target),
+        column(t("part.visible"), |link: &Link| shown_chip(link.visible)),
     ]
 }
 
-fn link_table<R>(id: &'static str, name: Localized, columns: &[Column<R>], rows: &[R]) -> AnyView {
+fn no_entries() -> AnyView {
+    empty(t("rule.entries"), None)
+}
+
+fn link_table(id: &'static str, name: Localized, rows: &[Link]) -> AnyView {
     match rows {
-        [] => view! { <p class="panel">{tr("rule.entries")}</p> }.into_any(),
-        rows => table(id, name, columns, rows),
+        [] => no_entries(),
+        rows => table(id, name, &link_columns(), rows),
     }
 }
 
+/// As on the landing page: one card for each app.
 fn cards_view(cards: &[Link]) -> AnyView {
-    let mut columns = link_columns(|card| card);
-    let description = column(t("part.description"), |card: &Link| {
-        text_or_empty(&card.description.clone().unwrap_or_default())
-    });
-    columns.insert(1, description);
-    link_table("cards", t("entry.cards"), &columns, cards)
+    if cards.is_empty() {
+        return no_entries();
+    }
+    let card = |card: &Link| {
+        let description = card.description.clone().unwrap_or_default();
+        view! {
+            <li class="card">
+                <div class="section-head">
+                    <h2>{text_or_empty(&card.label)}</h2>
+                    {shown_chip(card.visible)}
+                </div>
+                <p>{text_or_empty(&description)}</p>
+                <p class="muted">{tr("part.app")} ": " {target(card)}</p>
+            </li>
+        }
+    };
+    view! { <ol class="card-grid">{cards.iter().map(card).collect_view()}</ol> }.into_any()
 }
 
 fn story_view(chapters: &[String]) -> AnyView {
     let chapter = |chapter: &String| view! { <li>{tr(&format!("chapter.{chapter}"))}</li> };
-    view! { <ol class="panel steps">{chapters.iter().map(chapter).collect_view()}</ol> }.into_any()
+    view! { <ol class="card steps">{chapters.iter().map(chapter).collect_view()}</ol> }.into_any()
 }
 
+/// As on the landing page: one block for each group, with its links below its title.
 fn footer_view(footer: &Footer) -> AnyView {
-    let groups = footer.groups.iter();
-    let rows: Vec<_> = groups
-        .flat_map(|group| group.links.iter().map(move |link| (group, link)))
-        .collect();
-    let mut columns = link_columns(|(_, link): &(&FooterGroup, &Link)| link);
-    let group = column(t("column.group"), |(group, _): &(&FooterGroup, &Link)| {
-        let hidden = (!group.visible).then(|| view! { " (" {tr("visible.no")} ")" });
-        view! { {text_or_empty(&group.title)} {hidden} }.into_any()
-    });
-    columns.insert(1, group);
+    let link = |link: &Link| {
+        let hidden = (!link.visible).then(|| shown_chip(false));
+        view! {
+            <li>
+                <b>{text_or_empty(&link.label)}</b>
+                <span class="muted">{target(link)}</span>
+                {hidden}
+            </li>
+        }
+    };
+    let group = |group: &FooterGroup| {
+        let links = match group.links.is_empty() {
+            true => view! { <p class="muted">{tr("rule.entries")}</p> }.into_any(),
+            false => {
+                view! { <ul class="link-list">{group.links.iter().map(link).collect_view()}</ul> }
+                    .into_any()
+            }
+        };
+        view! {
+            <li class="card">
+                <div class="section-head">
+                    <h3>{text_or_empty(&group.title)}</h3>
+                    {shown_chip(group.visible)}
+                </div>
+                {links}
+            </li>
+        }
+    };
+    let groups = match footer.groups.is_empty() {
+        true => no_entries(),
+        false => {
+            let groups = footer.groups.iter().map(group);
+            view! { <ol class="card-grid">{groups.collect_view()}</ol> }.into_any()
+        }
+    };
     view! {
-        <p class="panel">{text_or_empty(&footer.note)}</p>
-        <h2>{tr("entry.groups")}</h2>
-        {link_table("links", t("entry.links"), &columns, &rows)}
+        <p class="card">
+            <span class="muted">{tr("field.footer.note")}</span>
+            <br />
+            {text_or_empty(&footer.note)}
+        </p>
+        {section_head(t("entry.groups"), None, None)}
+        {groups}
     }
     .into_any()
 }
@@ -273,25 +309,20 @@ fn station_view(station: &StationFacts) -> AnyView {
         Some(source) => link(&source.url, text_or_empty(&source.label)),
         None => view! { <span class="muted">{key.to_owned()}</span> }.into_any(),
     };
-    let rows: Vec<_> = station
+    let facts = station
         .groups
         .iter()
-        .flat_map(|group| group.facts.iter().map(move |fact| (&group.title, fact)))
+        .filter(|group| !group.facts.is_empty());
+    let facts: Vec<_> = facts
+        .map(|group| (Some(group.title.clone()), &group.facts[..]))
         .collect();
     let of_facts = [
-        column(t("part.label"), |(_, fact): &(&Localized, &Fact)| {
-            text_or_empty(&fact.label)
-        }),
-        column(t("part.value"), |(_, fact): &(&Localized, &Fact)| {
+        column(t("part.label"), |fact: &Fact| text_or_empty(&fact.label)),
+        column(t("part.value"), |fact: &Fact| {
             view! { <span class="value">{text_or_empty(&fact.value)}</span> }.into_any()
         }),
-        column(t("column.group"), |(group, _): &(&Localized, &Fact)| {
-            text_or_empty(group)
-        }),
-        column(t("part.source"), |(_, fact): &(&Localized, &Fact)| {
-            source(&fact.source)
-        }),
-        column(t("column.note"), |(_, fact): &(&Localized, &Fact)| {
+        column(t("part.source"), |fact: &Fact| source(&fact.source)),
+        column(t("column.note"), |fact: &Fact| {
             let note = fact.note.clone().map(both);
             note.map(|note| view! { <span class="note">{note}</span> })
                 .into_any()
@@ -314,12 +345,17 @@ fn station_view(station: &StationFacts) -> AnyView {
             }
         }),
     ];
-    let none = || view! { <p class="panel">{tr("rule.entries")}</p> }.into_any();
     view! {
-        <h2>{tr("column.facts")}</h2>
-        {if rows.is_empty() { none() } else { table("facts", t("column.facts"), &of_facts, &rows) }}
-        <h2>{tr("station.sources")}</h2>
-        {if sources.is_empty() { none() } else { table("sources", t("station.sources"), &of_sources, sources) }}
+        {section_head(t("column.facts"), None, None)}
+        {match facts.is_empty() {
+            true => no_entries(),
+            false => grouped("facts", t("column.facts"), &of_facts, &facts),
+        }}
+        {section_head(t("station.sources"), None, None)}
+        {match sources.is_empty() {
+            true => no_entries(),
+            false => table("sources", t("station.sources"), &of_sources, sources),
+        }}
     }
     .into_any()
 }

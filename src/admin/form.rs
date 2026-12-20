@@ -216,8 +216,9 @@ impl<T: Default> List for Vec<T> {
                 self.remove(i);
                 return Some(None);
             }
-            "up" => i.checked_sub(1)?,
-            "down" => Some(i + 1).filter(|&to| to < self.len())?,
+            // At the end of the list these two are there, but do nothing.
+            "up" => i.saturating_sub(1),
+            "down" => (i + 1).min(self.len() - 1),
             _ => return None,
         };
         self.swap(i, to);
@@ -353,8 +354,8 @@ mod tests {
             ("add groups[0].facts", Some("groups[0].facts[1]"), "|2,0"),
             ("down groups[0]", Some("groups[1]"), "|0,2"),
             ("up groups[1]", Some("groups[0]"), "|2,0"),
-            ("up groups[0]", None, "|2,0"),
-            ("down groups[1]", None, "|2,0"),
+            ("up groups[0]", Some("groups[0]"), "|2,0"),
+            ("down groups[1]", Some("groups[1]"), "|2,0"),
             (
                 "down groups[0].facts[0]",
                 Some("groups[0].facts[1]"),
@@ -412,7 +413,7 @@ mod tests {
         );
         let order = ["clock", "view", "incident", "dashboard"].map(String::from);
         assert_eq!(story, Body::Order(order.into()));
-        for action in ["remove chapters[0]", "add chapters", "up chapters[0]"] {
+        for action in ["remove chapters[0]", "add chapters", "up chapters[4]"] {
             assert_eq!(change(&mut story, action), None, "{action}");
         }
     }

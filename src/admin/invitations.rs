@@ -15,9 +15,10 @@ use super::{
         Field, Handover, Question, Sent, acting, all_roles, facts, field, handover_view, listed,
         question_view, refusal, refused, role_boxes, status_of, time_of, unanswered, when_or,
     },
-    notice, page,
-    page::{chip, no_access, send_again},
-    table::{List, ListState, Sort, column, list, who},
+    page,
+    page::{no_access, send_again},
+    table::{List, ListState, Sort, column, list, menu_column, who},
+    ui::{Header, Item, Kind, asking_link, button, chip, header, link_button, toast},
     users::role_links,
 };
 use crate::{
@@ -33,7 +34,6 @@ use crate::{
     content::Localized,
     i18n::{same, t, tr},
     icons::Icon,
-    islands::both,
 };
 
 pub const PATH: &str = "/admin/invitations";
@@ -61,6 +61,10 @@ const STATUSES: [(&str, InvitationStatus); 4] = [
 
 fn path_of(id: &str) -> String {
     format!("{PATH}/{id}")
+}
+
+fn above() -> Vec<(String, Localized)> {
+    vec![(PATH.into(), t("title.invitations"))]
 }
 
 fn is_open(invitation: &Invitation) -> bool {
@@ -106,8 +110,8 @@ pub async fn index(
         section: PATH,
         user: Some(&user),
     };
-    let may_invite = user.can(INVITE);
-    page(of, move || index_view(&state, rows, total, may_invite)).await
+    let may = (user.can(INVITE), user.can(REVOKE));
+    page(of, move || index_view(&state, rows, total, may)).await
 }
 
 fn status_chip(status: InvitationStatus) -> AnyView {
@@ -131,7 +135,7 @@ fn index_view(
     state: &ListState<InvitationSort>,
     rows: Vec<Invitation>,
     total: i32,
-    may_invite: bool,
+    (may_invite, may_revoke): (bool, bool),
 ) -> AnyView {
     let status = STATUSES.map(|(name, _)| (name.into(), t(&format!("invitation_status.{name}"))));
     let filters = view! {
@@ -168,21 +172,35 @@ fn index_view(
                 InvitationSort::ExpiresAt,
                 |invitation: &Invitation| when_or(invitation.expires_at, t("diff.none")),
             ),
+            menu_column(
+                |invitation: &Invitation| same(&invitation.login),
+                |invitation| {
+                    let revoke = (may_revoke && is_open(invitation)).then(|| Item {
+                        href: format!("{}/revoke", path_of(&invitation.id)),
+                        shape: Icon::Remove,
+                        label: t("invitations.revoke"),
+                        asks: true,
+                        danger: true,
+                    });
+                    revoke.into_iter().collect()
+                },
+            ),
         ],
         rows,
         total,
         filters: Some(filters.into_any()),
         empty: t("invitations.none"),
+        first: may_invite.then(|| link_button(Kind::Secondary, CREATE, None, t("invitations.new"))),
     };
-    let invite = || view! { <a class="btn btn-primary" href=CREATE>{tr("invitations.new")}</a> };
+    let invite = || link_button(Kind::Primary, CREATE, Some(Icon::Add), t("invitations.new"));
+    let head = Header {
+        title: t("title.invitations"),
+        lead: Some(tr("invitations.intro")),
+        actions: may_invite.then(invite),
+        ..Default::default()
+    };
     view! {
-        <div class="title-row">
-            <div>
-                <h1>{tr("title.invitations")}</h1>
-                <p class="muted">{tr("invitations.intro")}</p>
-            </div>
-            {may_invite.then(invite)}
-        </div>
+        {header(head)}
         {list(state, all)}
     }
     .into_any()
@@ -229,7 +247,7 @@ fn title_of(invitation: &Invitation) -> Localized {
 fn show_view(invitation: &Invitation, user: &User, revoked: bool) -> AnyView {
     let revoke = (is_open(invitation) && user.can(REVOKE)).then(|| {
         let href = format!("{}/revoke", path_of(&invitation.id));
-        view! { <a class="btn" href=href>{tr("invitations.revoke")}</a> }
+        asking_link(Kind::Danger, href, t("invitations.revoke"))
     });
     let mut rows = vec![
         (t("column.email"), invitation.email.clone().into_any()),
@@ -251,16 +269,16 @@ fn show_view(invitation: &Invitation, user: &User, revoked: bool) -> AnyView {
             when_or(invitation.accepted_at, t("diff.none")),
         ));
     }
+    let head = Header {
+        above: above(),
+        title: title_of(invitation),
+        badge: Some(status_chip(invitation.status())),
+        actions: revoke,
+        ..Default::default()
+    };
     view! {
-        <p class="back"><a href=PATH>{tr("back.invitations")}</a></p>
-        <div class="title-row">
-            <div>
-                <h1>{both(title_of(invitation))}</h1>
-                <p class="state">{status_chip(invitation.status())}</p>
-            </div>
-            <div class="actions">{revoke}</div>
-        </div>
-        {revoked.then(|| notice("ok", t("invitations.done.revoked"), ()))}
+        {header(head)}
+        {revoked.then(|| toast(t("invitations.done.revoked")))}
         {facts(rows)}
     }
     .into_any()
@@ -299,19 +317,23 @@ async fn new_page(user: &User, roles: Vec<Role>, sent: &Sent, reason: Option<Rea
     };
     let (actor, chosen) = (user.clone(), sent.all("role"));
     page(of, move || {
+        let head = Header {
+            above: above(),
+            title: t("invitations.new"),
+            lead: Some(tr("invitations.new.intro")),
+            ..Default::default()
+        };
         view! {
-            <p class="back"><a href=PATH>{tr("back.invitations")}</a></p>
-            <h1>{tr("invitations.new")}</h1>
-            <p class="muted">{tr("invitations.new.intro")}</p>
+            {header(head)}
             {reason.map(refusal)}
-            <form class="panel form" method="post" action=CREATE novalidate>
+            <form class="card form" method="post" action=CREATE novalidate>
                 {field(email, reason)}
                 {field(login, reason)}
                 {role_boxes(&roles, &chosen, &actor, reason)}
-                <p class="actions">
-                    <button class="btn btn-primary">{tr("invitations.submit")}</button>
-                    <a class="btn" href=PATH>{tr("form.cancel")}</a>
-                </p>
+                <div class="actions">
+                    {button(Kind::Primary, None, t("invitations.submit"))}
+                    {link_button(Kind::Secondary, PATH, None, t("form.cancel"))}
+                </div>
             </form>
         }
     })
@@ -354,6 +376,7 @@ async fn link_page(user: &User, answer: CreateInvitationResponse) -> Response {
     };
     let title = t("invitations.created").with("login", invitation.login.as_str());
     let handover = Handover {
+        above: above(),
         title: title.clone(),
         url: answer.accept_url,
         expires_at: invitation.expires_at,
@@ -396,15 +419,17 @@ async fn confirm_page(
     let invitation = get(app, user, id).await?;
     let obstacle = (!is_open(&invitation)).then_some(Reason::NotActive);
     let path = path_of(&invitation.id);
+    let mut above = above();
+    above.push((path.clone(), title_of(&invitation)));
     let question = Question {
         title: t("question.invitation.title").with("login", invitation.login.as_str()),
         body: t("question.invitation.body").with("email", same(&invitation.email)),
         submit: t("question.invitation.submit"),
         action: format!("{path}/revoke"),
-        about: path,
-        back: t("back.invitation"),
+        above,
         reason: reason.or(obstacle),
         may_try: obstacle.is_none(),
+        danger: true,
     };
     let of = Page {
         status: status_of(reason),

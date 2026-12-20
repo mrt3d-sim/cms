@@ -17,11 +17,13 @@ use time::Date;
 
 use super::{
     Page,
+    accounts::question,
     changes::{Changes, changes_view, compare, problem_links},
     documents::{Site, from_release, path_of, review_link},
-    failed, notice, page,
-    page::{chip, forbidden, no_access, send_again, sender},
-    table::{List, ListState, Sort, column, list as list_of, when, who},
+    failed, page,
+    page::{forbidden, no_access, send_again, sender},
+    table::{List, ListState, Sort, column, list as list_of, menu_column, when, who},
+    ui::{Header, Item, Kind, asking_link, button, chip, empty, header, hidden, notice, toast},
 };
 use crate::{
     App, answer, attempt,
@@ -51,6 +53,10 @@ impl Sort for ReleaseSort {
 
 fn release_path(id: i32) -> String {
     format!("{PATH}/{id}")
+}
+
+fn index_crumb() -> (String, Localized) {
+    (PATH.into(), t("title.releases"))
 }
 
 fn name(id: i32) -> Localized {
@@ -108,16 +114,28 @@ fn review_view(site: Site, may_publish: bool, status: StatusCode, today: Date) -
         (Ok(_), false) => notice("info", t("publish.not_allowed"), ()).into_any(),
         (Ok(bundle), true) => {
             let seen = Seen::new(latest, &bundle);
+            let submit = t("publish.submit").with("n", next);
             view! {
-                <form class="panel confirm" method="post" action="/admin/publish">
-                    <input type="hidden" name="latest" value=seen.latest />
-                    <input type="hidden" name="sha256" value=seen.sha256 />
-                    <label class="check">
+                <form class="card confirm" id="publish" method="post" action="/admin/publish">
+                    {hidden([("latest", seen.latest.to_string()), ("sha256", seen.sha256)])}
+                    <label class="check not-live">
                         <input type="checkbox" name="confirmed" value="yes" required />
                         <span>{tr("publish.confirm")}</span>
                     </label>
-                    <button class="btn btn-primary">{both(t("publish.submit").with("n", next))}</button>
+                    <p class="only-live">{tr("publish.check")}</p>
+                    <button class="btn btn-primary" data-dialog="publish-ask">{both(submit.clone())}</button>
                 </form>
+                // With scripts the button above only opens this one, and its button sends the form.
+                <dialog class="dialog" id="publish-ask" aria-labelledby="publish-title">
+                    <h2 id="publish-title">{both(t("publish.ask").with("n", next))}</h2>
+                    <p>{both(t("publish.intro").with("n", next))}</p>
+                    <div class="actions">
+                        <button type="button" class="btn" data-close="">{tr("form.cancel")}</button>
+                        <button class="btn btn-primary" form="publish" name="confirmed" value="yes" formnovalidate>
+                            {both(submit)}
+                        </button>
+                    </div>
+                </dialog>
             }
             .into_any()
         }
@@ -131,15 +149,17 @@ fn review_view(site: Site, may_publish: bool, status: StatusCode, today: Date) -
     };
     let changes = match site.changes {
         changes if !changes.is_empty() => Some(changes_view(changes, old, t("publish.draft"))),
-        _ if site.is_earlier => {
-            Some(view! { <p class="panel">{tr("releases.no_changes")}</p> }.into_any())
-        }
+        _ if site.is_earlier => Some(empty(t("releases.no_changes"), None)),
         _ => None,
     };
+    let head = Header {
+        above: vec![index_crumb()],
+        title: t("publish.title"),
+        lead: Some(both(t("publish.intro").with("n", next))),
+        ..Default::default()
+    };
     view! {
-        <p class="back"><a href=PATH>{tr("back.releases")}</a></p>
-        <h1>{tr("publish.title")}</h1>
-        <p class="muted">{both(t("publish.intro").with("n", next))}</p>
+        {header(head)}
         {moved}
         {earlier}
         {action}
@@ -246,8 +266,8 @@ pub async fn list(
     } else {
         None
     };
-    let pushes = app.pusher.is_some();
-    page(of, move || list_view(&state, rows, latest, pushes, done)).await
+    let may = (app.pusher.is_some(), user.can("releases.restore"));
+    page(of, move || list_view(&state, rows, latest, may, done)).await
 }
 
 /// Whether the release reached `web`. `pushes`: this cms has a key for that.
@@ -265,14 +285,12 @@ fn list_view(
     state: &ListState<ReleaseSort>,
     rows: Vec<Release>,
     latest: i32,
-    pushes: bool,
+    (pushes, may_restore): (bool, bool),
     done: Option<Localized>,
 ) -> AnyView {
     let on_the_way = pushes && rows.iter().any(|r| r.id == latest && r.pushed_at.is_none());
-    let done = done.map(|done| {
-        let wait = on_the_way.then(|| view! { <p>{tr("web.on_the_way")}</p> });
-        notice("ok", done, wait)
-    });
+    let wait = done.is_some() && on_the_way;
+    let wait = wait.then(|| notice("info", t("web.on_the_way"), ()));
     let intro = match pushes {
         true => tr("releases.intro"),
         false => tr("releases.intro_stored"),
@@ -310,6 +328,27 @@ fn list_view(
         column(t("column.sha256"), |release: &Release| {
             view! { <code title=release.sha256.clone()>{short(&release.sha256)}</code> }.into_any()
         }),
+        menu_column(
+            |release: &Release| name(release.id),
+            |release| {
+                let path = release_path(release.id);
+                let compare = Item {
+                    href: format!("{path}?against=drafts"),
+                    shape: Icon::Sort,
+                    label: t("releases.compare_drafts"),
+                    asks: false,
+                    danger: false,
+                };
+                let restore = may_restore.then(|| Item {
+                    href: format!("{path}/restore"),
+                    shape: Icon::History,
+                    label: t("restore.open"),
+                    asks: true,
+                    danger: false,
+                });
+                [compare].into_iter().chain(restore).collect()
+            },
+        ),
     ];
     let all = List {
         caption: t("title.releases"),
@@ -318,16 +357,18 @@ fn list_view(
         total: latest,
         filters: None,
         empty: t("releases.none"),
+        first: None,
+    };
+    let head = Header {
+        title: t("title.releases"),
+        lead: Some(intro),
+        actions: Some(review_link()),
+        ..Default::default()
     };
     view! {
-        <div class="title-row">
-            <div>
-                <h1>{tr("title.releases")}</h1>
-                <p class="muted">{intro}</p>
-            </div>
-            {review_link()}
-        </div>
-        {done}
+        {header(head)}
+        {done.map(toast)}
+        {wait}
         {list_of(state, all)}
     }
     .into_any()
@@ -455,11 +496,11 @@ fn show_view(
 ) -> AnyView {
     let id = one.release.id;
     let path = release_path(id);
-    let restore = if may_restore {
-        view! { <a class="btn" href=format!("{path}/restore")>{tr("restore.open")}</a> }.into_any()
-    } else {
-        view! { <p class="muted">{tr("restore.not_allowed")}</p> }.into_any()
-    };
+    let restore = may_restore.then(|| {
+        let href = format!("{path}/restore");
+        asking_link(Kind::Secondary, href, t("restore.open"))
+    });
+    let refused = (!may_restore).then(|| view! { <p>{tr("restore.not_allowed")}</p> });
     let (old, new) = match with_drafts {
         true => (name(id), t("publish.draft")),
         false => (name(one.previous), name(id)),
@@ -472,27 +513,24 @@ fn show_view(
         let text = t("releases.against_previous").with("n", name(one.previous));
         against(false, path.clone(), text)
     });
-    let meta = one.meta();
+    let lead = view! { <p class="num">{both(one.meta())}</p> {web} {refused} };
+    let head = Header {
+        above: vec![index_crumb()],
+        title: name(id),
+        lead: Some(lead.into_any()),
+        actions: restore,
+        ..Default::default()
+    };
     view! {
-        <p class="back"><a href=PATH>{tr("back.releases")}</a></p>
-        <div class="title-row">
-            <div>
-                <h1>{both(name(id))}</h1>
-                <p class="muted num">{both(meta)}</p>
-                {web}
-            </div>
-            {restore}
-        </div>
+        {header(head)}
         <nav class="against" aria-labelledby="against-name">
             <span id="against-name" class="muted">{tr("releases.against")}</span>
             {previous}
             {against(true, format!("{path}?against=drafts"), t("releases.against_drafts"))}
         </nav>
         {match changes {
-            None => view! { <p class="panel">{tr("releases.first")}</p> }.into_any(),
-            Some(changes) if changes.is_empty() => {
-                view! { <p class="panel">{tr("releases.no_changes")}</p> }.into_any()
-            }
+            None => empty(t("releases.first"), None),
+            Some(changes) if changes.is_empty() => empty(t("releases.no_changes"), None),
             Some(changes) => changes_view(changes, old, new).into_any(),
         }}
     }
@@ -549,21 +587,31 @@ fn restore_view(one: OneRelease, may_restore: bool, refused: Option<Error>) -> A
     let action = match may_restore {
         false => notice("info", t("restore.not_allowed"), ()).into_any(),
         true => {
+            let action = format!("{}/restore", release_path(id));
+            let text = view! {
+                <p>{both(warning)}</p>
+                {(!changes.is_empty()).then(|| view! {
+                    <p class="on-page">{tr("restore.below")}</p>
+                    <p class="in-dialog"><a href=action.clone()>{tr("restore.look")}</a></p>
+                })}
+            };
             let form = view! {
-                <form class="confirm" method="post" action=format!("{}/restore", release_path(id))>
-                    <input type="hidden" name="latest" value=one.latest />
-                    <button class="btn btn-primary">{both(t("restore.submit").with("next", next))}</button>
-                    <a class="btn" href=release_path(id)>{tr("restore.cancel")}</a>
+                <form method="post" action=action.clone()>
+                    {hidden([("latest", one.latest.to_string())])}
+                    {button(Kind::Primary, None, t("restore.submit").with("next", next))}
                 </form>
             };
-            notice("warn", warning, form).into_any()
+            question(text.into_any(), release_path(id), form.into_any())
         }
     };
-    let meta = one.meta();
+    let head = Header {
+        above: vec![index_crumb(), (release_path(id), name(id))],
+        title: t("restore.title").with("n", id),
+        lead: Some(view! { <p class="num">{both(one.meta())}</p> }.into_any()),
+        ..Default::default()
+    };
     view! {
-        <p class="back"><a href=PATH>{tr("back.releases")}</a></p>
-        <h1>{both(t("restore.title").with("n", id))}</h1>
-        <p class="muted num">{both(meta)}</p>
+        {header(head)}
         {refused}
         {action}
         {(!changes.is_empty()).then(|| changes_view(changes, t("publish.draft"), name(id)))}

@@ -661,7 +661,8 @@ async fn the_navbar_the_story_and_the_footer_are_edited_in_their_forms() {
     assert_eq!(saved.status, 303);
     let page = get(app, navbar, &site.editor).await;
     assert!(page.has("Use an https address, or an address on this site"));
-    assert!(page.has("evil (hidden)"));
+    assert!(page.has(r#"id="links[0].visible" name="links[0].visible" value="yes" checked"#));
+    assert!(page.has(r#"id="links[1].visible" name="links[1].visible" value="yes">"#));
     let page = get(app, "/admin/content/navbar", &site.editor).await;
     assert!(page.has("//example.org") && !page.has(r#"href="//example.org""#));
     let page = get(app, "/admin/revisions/navbar/2", &site.editor).await;

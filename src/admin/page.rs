@@ -17,15 +17,18 @@ use leptos::{nonce::use_nonce, prelude::*};
 use leptos_axum::ResponseOptions;
 use time::OffsetDateTime;
 
-use super::rail::rail;
+use super::{
+    rail::rail,
+    ui::{Kind, button, hidden, link_button},
+};
 use crate::{
     App,
     auth::{NoUser, User},
     config::Config,
     content::Localized,
-    i18n::{same, t, tr},
+    i18n::{join, same, t, tr, word},
     icons::{Icon, icon},
-    islands::{Choice, Pref, PrefMenu, Session, both},
+    islands::{Choice, Enhance, Pref, PrefMenu, Session, both},
 };
 
 tokio::task_local! {
@@ -126,7 +129,7 @@ pub async fn failed_with(
 ) -> Response {
     let body = body(t(&format!("error.{name}.body")));
     message(name, None, body, || {
-        view! { <p><a class="btn" href="/admin">{tr("error.back")}</a></p> }
+        link_button(Kind::Secondary, "/admin", None, t("error.back"))
     })
     .await
 }
@@ -136,7 +139,7 @@ pub async fn no_access(user: &User, permission: &str) -> Response {
     let config = CONFIG.with(Arc::clone);
     let body = t("error.no_access.body").with("permission", permission);
     message("no_access", Some(user), body, move || {
-        sign_out(&config, "btn")
+        sign_out(&config, "btn", None)
     })
     .await
 }
@@ -144,7 +147,7 @@ pub async fn no_access(user: &User, permission: &str) -> Response {
 /// For an action that this account may not do.
 pub async fn forbidden(user: &User) -> Response {
     message("forbidden", Some(user), t("error.forbidden.body"), || {
-        view! { <p><a class="btn" href="/admin">{tr("error.back")}</a></p> }
+        link_button(Kind::Secondary, "/admin", None, t("error.back"))
     })
     .await
 }
@@ -153,7 +156,7 @@ pub async fn forbidden(user: &User) -> Response {
 pub async fn signed_out() -> Response {
     let sign_in = CONFIG.with(|config| config.at_auth("/sign-in", "/admin"));
     message("signed_out", None, t("error.signed_out.body"), move || {
-        view! { <p><a class="btn btn-primary" href=sign_in>{tr("error.signed_out.link")}</a></p> }
+        link_button(Kind::Primary, sign_in, None, t("error.signed_out.link"))
     })
     .await
 }
@@ -185,14 +188,11 @@ pub async fn send_again<N: Into<String>>(
     let fields: Vec<(String, String)> = fields.collect();
     let sign_in = (name == "session").then(session_link);
     message(name, user, t(&format!("error.{name}.body")), move || {
-        let fields = fields
-            .into_iter()
-            .map(|(name, value)| view! { <input type="hidden" name=name value=value /> });
         view! {
             {sign_in}
             <form method="post" action=action>
-                {fields.collect_view()}
-                <button class="btn btn-primary">{tr("error.send_again")}</button>
+                {hidden(fields)}
+                {button(Kind::Primary, None, t("error.send_again"))}
             </form>
         }
     })
@@ -224,7 +224,7 @@ pub async fn away(user: &User, section: &'static str, again: String) -> Response
             <div class="narrow">
                 <h1>{tr("error.away.title")}</h1>
                 <p>{tr("error.away.body")}</p>
-                <p><a class="btn btn-primary" href=again>{tr("error.again")}</a></p>
+                {link_button(Kind::Primary, again, None, t("error.again"))}
             </div>
         }
     })
@@ -236,7 +236,7 @@ pub async fn away(user: &User, section: &'static str, again: String) -> Response
 pub async fn ended(back: &str) -> Response {
     let resume = CONFIG.with(|config| config.at_auth("/v1/session/resume", back));
     message("ended", None, t("error.ended.body"), move || {
-        view! { <p><a class="btn btn-primary" href=resume>{tr("error.signed_out.link")}</a></p> }
+        link_button(Kind::Primary, resume, None, t("error.signed_out.link"))
     })
     .await
 }
@@ -276,11 +276,12 @@ async fn message<V: IntoView + 'static>(
     .await
 }
 
-fn sign_out(config: &Config, class: &'static str) -> AnyView {
+fn sign_out(config: &Config, class: &'static str, shape: Option<Icon>) -> AnyView {
+    let shape = shape.map(|shape| icon(shape, 16, ""));
     view! {
         <form method="post" action=format!("{}/v1/session/sign-out", config.auth_url)>
             <input type="hidden" name="return_to" value=format!("{}/admin", config.public_origin) />
-            <button class=class>{tr("account.sign_out")}</button>
+            <button class=class>{shape} {tr("account.sign_out")}</button>
         </form>
     }
     .into_any()
@@ -298,14 +299,7 @@ fn shell(
     let account = user.map(|user| {
         let age = OffsetDateTime::now_utc().unix_timestamp() - user.issued_at();
         view! {
-            <div class="account">
-                <p>
-                    <span class="sr-only">{tr("account.signed_in")} " "</span>
-                    <b title=user.login().to_owned()>{user.login().to_owned()}</b>
-                </p>
-                <a class="header-control" href=config.at_auth("/account", "/admin")>{tr("account.own")}</a>
-                {sign_out(config, "header-control")}
-            </div>
+            {account_menu(&user, config)}
             <Session refresh=format!("{}/v1/session/refresh", config.auth_url) age=age.max(0) as f64 />
         }
     });
@@ -343,10 +337,11 @@ fn shell(
                         </button>
                         <div class="header-tools" id="header-tools" popover="auto">
                             {menus()}
-                            {account}
                         </div>
+                        {account}
                     </div>
                 </header>
+                <Enhance moved=t("entry.moved") />
                 <div class="shell">
                     {rail}
                     <main id="main" tabindex="-1">{body}</main>
@@ -359,6 +354,54 @@ fn shell(
             </body>
         </html>
     }.into_any()
+}
+
+/// The first letters of the first and the last word.
+fn initials(name: &str) -> String {
+    let mut words = name.split_whitespace();
+    let first = words.next().and_then(|word| word.chars().next());
+    let last = words.next_back().and_then(|word| word.chars().next());
+    first
+        .into_iter()
+        .chain(last)
+        .flat_map(char::to_uppercase)
+        .collect()
+}
+
+/// The same as at `auth` and in the dashboard (decision 252).
+fn account_menu(user: &User, config: &Config) -> AnyView {
+    let name = user.name().to_owned();
+    let roles: Vec<_> = user
+        .roles()
+        .iter()
+        .map(|code| word("role.", code))
+        .collect();
+    let admin = user.can_admin().then(|| {
+        view! { <a class="menu-item" href="/admin">{icon(Icon::Shield, 16, "")} {tr("account.admin")}</a> }
+    });
+    view! {
+        <details class="account" data-menu="account">
+            <summary class="header-control account-button">
+                <span class="avatar" aria-hidden="true">{initials(&name)}</span>
+                <span class="tip">{tr("account.menu")} " " {name.clone()}</span>
+            </summary>
+            <div class="menu account-menu">
+                <p class="account-who">
+                    <b>{name}</b>
+                    <span>{both(join(&roles, ", "))}</span>
+                </p>
+                <div data-items="">
+                    <a class="menu-item" href=config.at_auth("/account", "/admin") data-app="">
+                        {icon(Icon::User, 16, "")}
+                        {tr("account.own")}
+                    </a>
+                    {admin}
+                    {sign_out(config, "menu-item", Some(Icon::SignOut))}
+                </div>
+            </div>
+        </details>
+    }
+    .into_any()
 }
 
 /// Decision 156: language, then theme. Without JavaScript the style sheet hides them, because the choice is kept in
@@ -385,27 +428,19 @@ fn menus() -> AnyView {
     .into_any()
 }
 
-/// Status as icon, word and colour (NFR-22). `tone` is `ok`, `warn`, `crit` or `info`.
-pub fn chip(tone: &'static str, shape: Icon, text: Localized) -> AnyView {
-    view! { <span class="chip" data-tone=tone>{icon(shape, 14, "")} <span>{both(text)}</span></span> }.into_any()
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-/// A message above the content. `role="alert"` is read out at once, also right after the page has loaded.
-pub fn notice(tone: &'static str, title: Localized, body: impl IntoView) -> AnyView {
-    let shape = match tone {
-        "ok" => Icon::Ok,
-        "info" => Icon::Info,
-        _ => Icon::Alert,
-    };
-    let role = if tone == "crit" { "alert" } else { "status" };
-    view! {
-        <div class="notice" data-tone=tone role=role>
-            {icon(shape, 18, "")}
-            <div>
-                <p class="notice-title">{both(title)}</p>
-                {body.into_any()}
-            </div>
-        </div>
+    #[test]
+    fn initials_of_a_name() {
+        for (name, letters) in [
+            ("Dida Adnan Rahman", "DR"),
+            ("didi", "D"),
+            ("  élan  vital ", "ÉV"),
+            ("", ""),
+        ] {
+            assert_eq!(initials(name), letters, "{name}");
+        }
     }
-    .into_any()
 }

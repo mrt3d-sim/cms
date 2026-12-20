@@ -89,6 +89,19 @@ pub fn resume(back: &str) -> String {
     format!("{ISSUER}/v1/session/resume?return_to={back}")
 }
 
+/// The pages that the rail opens. Every other page has the way back to one of them.
+const INDEXES: [&str; 9] = [
+    "content",
+    "station-facts",
+    "releases",
+    "revisions",
+    "access",
+    "users",
+    "roles",
+    "invitations",
+    "audit",
+];
+
 pub fn check_page(page: &Answer, path: &str) {
     assert_eq!(page.header(header::CACHE_CONTROL), "no-store", "{path}");
     assert_eq!(page.header(header::X_CONTENT_TYPE_OPTIONS), "nosniff");
@@ -106,6 +119,21 @@ pub fn check_page(page: &Answer, path: &str) {
     let nonce = format!(r#"nonce="{}""#, nonce.split('\'').next().unwrap());
     for script in page.body.split("<script").skip(1) {
         assert!(script.split('>').next().unwrap().contains(&nonce), "{path}");
+    }
+    let name = path
+        .split('?')
+        .next()
+        .unwrap()
+        .trim_start_matches("/admin/");
+    let has_crumbs = page.has(r#"class="crumbs">"#);
+    // A page that only says what went wrong has a button instead.
+    let is_page = page.has(r#"<div class="page-head"#);
+    assert_eq!(has_crumbs, is_page && !INDEXES.contains(&name), "{path}");
+    if has_crumbs {
+        let last = page.body.split(r#"<span aria-current="page">"#).nth(1);
+        let title = page.body.split("<h1>").nth(1);
+        let text = |part: Option<&str>, end| part.unwrap().split(end).next().unwrap().to_owned();
+        assert_eq!(text(last, "</li>"), text(title, "</h1>") + "</span>");
     }
     assert!(page.has("bukan produk resmi MRT Jakarta; data disimulasikan."));
     assert!(page.has("not an official MRT Jakarta product; data simulated."));

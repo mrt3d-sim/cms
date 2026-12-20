@@ -1,4 +1,4 @@
-import { DISCLAIMER_EN, HERO, STATION, expect, field, fillSignIn, hydrated, openTools, test } from '../cms.ts';
+import { DISCLAIMER_EN, HERO, STATION, choose, expect, field, fillSignIn, hydrated, publish, test } from '../cms.ts';
 
 const EDIT = `${HERO}/edit`;
 
@@ -14,14 +14,14 @@ test('counts as the server does, shows every problem at its field and saves an i
   // Two UTF-16 units, one character.
   await id.fill('🚇'.repeat(60));
   await expect(counter(id)).toHaveText(/^60 \/ 60/);
-  await expect(counter(id)).toHaveAttribute('data-over', 'false');
+  await expect(counter(id)).toHaveAttribute('data-level', 'near');
   await expect(page.getByText('Belum disimpan')).toBeVisible();
   await id.fill('🚇'.repeat(61));
-  await expect(counter(id)).toHaveAttribute('data-over', 'true');
+  await expect(counter(id)).toHaveAttribute('data-level', 'over');
   await en.fill('');
   await page.getByRole('button', { name: 'Simpan draf' }).click();
 
-  await expect(page.getByText('Tersimpan sebagai revisi 2.')).toBeVisible();
+  await expect(page.locator('.toast')).toContainText('Tersimpan sebagai revisi 2.');
   await expect(page.getByText('Masalah yang menghalangi penerbitan: 2')).toBeVisible();
   await expect(id).toHaveAttribute('aria-invalid', 'true');
   await expect(id).toHaveAccessibleDescription(/Singkatkan menjadi paling banyak 60 karakter/);
@@ -49,7 +49,7 @@ test('asks before typed text is left behind', async ({ cms }) => {
   await hydrated(page);
   await field(page, 'hero.title', 'id').fill('Belum selesai');
   const asked = page.waitForEvent('dialog');
-  const left = page.getByRole('link', { name: 'Kembali ke dokumen' }).click({ noWaitAfter: true });
+  const left = page.locator('.crumbs').getByRole('link', { name: 'Hero' }).click({ noWaitAfter: true });
   const dialog = await asked;
   expect(dialog.type()).toBe('beforeunload');
   await dialog.dismiss();
@@ -64,7 +64,7 @@ test('a conflict keeps both texts and lets the second one decide', async ({ cms 
   await second.goto(EDIT);
   await field(first, 'hero.title', 'id').fill('Judul pertama');
   await first.getByRole('button', { name: 'Simpan draf' }).click();
-  await expect(first.getByText('Tersimpan sebagai revisi 2.')).toBeVisible();
+  await expect(first.locator('.toast')).toContainText('Tersimpan sebagai revisi 2.');
 
   await field(second, 'hero.title', 'id').fill('Judul kedua');
   await second.getByRole('button', { name: 'Simpan draf' }).click();
@@ -75,7 +75,7 @@ test('a conflict keeps both texts and lets the second one decide', async ({ cms 
   expect(cms.sql("SELECT rev FROM cms.drafts WHERE document = 'hero'")).toBe('2');
 
   await second.getByRole('button', { name: 'Simpan teks saya' }).click();
-  await expect(second.getByText('Tersimpan sebagai revisi 3.')).toBeVisible();
+  await expect(second.locator('.toast')).toContainText('Tersimpan sebagai revisi 3.');
   await expect(field(second, 'hero.title', 'id')).toHaveValue('Judul kedua');
 });
 
@@ -94,15 +94,15 @@ test('a session that ends does not cost the text', async ({ cms }) => {
   await fillSignIn(tab, 'editor');
   await tab.waitForURL(`${cms.origin}/admin/content`);
   await page.getByRole('button', { name: 'Simpan draf' }).click();
-  await expect(page.getByText('Tersimpan sebagai revisi 2.')).toBeVisible();
+  await expect(page.locator('.toast')).toContainText('Tersimpan sebagai revisi 2.');
   await expect(field(page, 'hero.title', 'id')).toHaveValue('Diketik lama');
 });
 
 test('station facts: add, fill, move, remove', async ({ cms }) => {
   const page = await cms.signIn('editor');
   await page.goto(`${STATION}/edit`);
-  const group = page.locator('.group').first();
-  const facts = group.locator('.entry');
+  const group = page.locator('.row.card').first();
+  const facts = group.locator('.row');
   const before = await facts.count();
 
   await group.getByRole('button', { name: 'Tambah fakta' }).click();
@@ -112,7 +112,7 @@ test('station facts: add, fill, move, remove', async ({ cms }) => {
   const plain = (part: string) => page.locator(`[id="${at}.${part}"]`);
   await expect(plain('key')).toBeFocused();
   await plain('key').fill('test-fact');
-  await plain('source').selectOption({ index: 1 });
+  await choose(page, plain('source'), 'station · Halaman stasiun');
   for (const language of ['id', 'en'] as const) {
     await field(page, `${at}.label`, language).fill(`Label ${language}`);
     await field(page, `${at}.value`, language).fill(`Nilai ${language}`);
@@ -123,13 +123,13 @@ test('station facts: add, fill, move, remove', async ({ cms }) => {
   await expect(page.locator(`[id="${moved}.key"]`)).toHaveValue('test-fact');
   await expect(page.locator(`[id="${moved}"]`).getByRole('button', { name: /^Naikkan/ })).toBeFocused();
   await page.getByRole('button', { name: 'Simpan draf' }).click();
-  await expect(page.getByText('Tersimpan sebagai revisi 2.')).toBeVisible();
+  await expect(page.locator('.toast')).toContainText('Tersimpan sebagai revisi 2.');
   await expect(page.getByText('Masalah yang menghalangi')).toHaveCount(0);
 
   await page.locator(`[id="${moved}"]`).getByRole('button', { name: /^Hapus/ }).click();
   await expect(facts).toHaveCount(before);
   await page.getByRole('button', { name: 'Simpan draf' }).click();
-  await expect(page.getByText('Tersimpan sebagai revisi 3.')).toBeVisible();
+  await expect(page.locator('.toast')).toContainText('Tersimpan sebagai revisi 3.');
 });
 
 test('everything works without JavaScript', async ({ cms }) => {
@@ -138,10 +138,10 @@ test('everything works without JavaScript', async ({ cms }) => {
   await page.goto(EDIT);
   await field(page, 'hero.title', 'id').fill('Tanpa skrip');
   await page.getByRole('button', { name: 'Simpan draf' }).click();
-  await expect(page.getByText('Tersimpan sebagai revisi 2.')).toBeVisible();
+  await expect(page.locator('.toast')).toContainText('Tersimpan sebagai revisi 2.');
 
   await page.goto(`${STATION}/edit`);
-  const entries = page.locator('.entry');
+  const entries = page.locator('.row .row');
   const before = await entries.count();
   await page.getByRole('button', { name: 'Tambah fakta' }).first().click();
   await expect(entries).toHaveCount(before + 1);
@@ -149,17 +149,16 @@ test('everything works without JavaScript', async ({ cms }) => {
   await expect(entries).toHaveCount(before);
 
   await page.goto('/admin/publish');
-  await page.getByRole('checkbox').check();
-  await page.getByRole('button', { name: 'Terbitkan rilis 2' }).click();
-  await expect(page.getByText('Rilis 2 sudah terbit.')).toBeVisible();
+  await publish(page, 2, false);
+  await expect(page.locator('.toast')).toContainText('Rilis 2 sudah terbit.');
   await page.getByRole('link', { name: 'Rilis 1', exact: true }).click();
   await page.getByRole('link', { name: 'Pulihkan rilis ini' }).click();
   await page.getByRole('button', { name: 'Ganti draf dan terbitkan rilis 3' }).click();
-  await expect(page.getByText('Rilis 3 sudah terbit dan semua draf kini sama dengannya.')).toBeVisible();
+  await expect(page.locator('.toast')).toContainText('Rilis 3 sudah terbit dan semua draf kini sama dengannya.');
 
-  // The popover of the header needs no script either.
-  await openTools(page);
+  // The menu of the account needs no script either.
   await expect(page.getByTestId('disclaimer')).not.toContainText(DISCLAIMER_EN, { useInnerText: true });
+  await page.locator('.account-button').click();
   await page.getByRole('button', { name: 'Keluar' }).click();
   await page.waitForURL(`${cms.auth}/signed-out?*`);
 });

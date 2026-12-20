@@ -127,6 +127,11 @@ impl User {
         self.permissions.iter().any(|p| p == permission)
     }
 
+    /// Has something to do here: `sim.control` alone is for the dashboard.
+    pub fn can_admin(&self) -> bool {
+        self.permissions.iter().any(|p| p != "sim.control")
+    }
+
     /// May read the drafts of this document.
     pub fn can_view(&self, document: &str) -> bool {
         self.can(&view_permission(document))

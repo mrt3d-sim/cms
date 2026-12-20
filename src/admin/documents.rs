@@ -18,9 +18,11 @@ use super::{
     failed,
     form::{self, Submitted},
     page,
-    page::{chip, no_access},
+    page::no_access,
     rail::with_query,
-    table::{List, ListState, Sort, column, list, when, who},
+    revisions,
+    table::{List, ListState, Sort, column, list, menu_column, when, who},
+    ui::{Header, Item, Kind, chip, header, link_button},
 };
 use crate::{
     App, answer, attempt,
@@ -44,6 +46,17 @@ pub fn section_of(document: &str) -> &'static str {
         Some(_) => FACTS,
         None => CONTENT,
     }
+}
+
+/// The index that a document is in, as the first step above its page.
+pub fn index_crumb(document: &str) -> (String, Localized) {
+    let section = section_of(document);
+    let title = if section == FACTS {
+        t("title.facts")
+    } else {
+        t("title.content")
+    };
+    (section.into(), title)
 }
 
 /// The page of a document; its form is at `/edit` below it.
@@ -246,9 +259,9 @@ async fn index(
         user: Some(user),
     };
     let state = ListState::read(section, &query, &[]);
-    let may_review = user.can("releases.view");
+    let actor = user.clone();
     page(of, move || {
-        index_view(title, documents, &site, &saves, state, may_review)
+        index_view(title, documents, &site, &saves, state, &actor)
     })
     .await
 }
@@ -259,7 +272,7 @@ fn index_view(
     site: &Site,
     saves: &HashMap<String, Revision>,
     mut state: ListState<By>,
-    may_review: bool,
+    user: &User,
 ) -> AnyView {
     let total = documents.len() as i32;
     let order = state.slice(total);
@@ -314,6 +327,26 @@ fn index_view(
             By::Author,
             last(|last| who(&last.author)),
         ),
+        menu_column(
+            |document: &&str| t(&format!("document.{document}")),
+            |document| {
+                let edit = user.editor(document).map(|_| Item {
+                    href: format!("{}/edit", path_of(document)),
+                    shape: Icon::Edit,
+                    label: t("show.edit"),
+                    asks: false,
+                    danger: false,
+                });
+                let history = user.can(revisions::PERMISSION).then(|| Item {
+                    href: format!("{}?document={document}", revisions::PATH),
+                    shape: Icon::History,
+                    label: t("title.revisions"),
+                    asks: false,
+                    danger: false,
+                });
+                edit.into_iter().chain(history).collect()
+            },
+        ),
     ]);
     let all = List {
         caption: title.clone(),
@@ -322,23 +355,23 @@ fn index_view(
         total,
         filters: None,
         empty: t("documents.no_release"),
+        first: None,
+    };
+    let head = Header {
+        title,
+        lead: Some(both(site.release_line())),
+        actions: user.can("releases.view").then(review_link),
+        ..Default::default()
     };
     view! {
-        <div class="title-row">
-            <div>
-                <h1>{both(title)}</h1>
-                <p class="muted">{both(site.release_line())}</p>
-            </div>
-            {may_review.then(review_link)}
-        </div>
+        {header(head)}
         {list(&state, all)}
     }
     .into_any()
 }
 
 pub fn review_link() -> AnyView {
-    view! { <a class="btn btn-primary" href="/admin/publish">{tr("documents.review")}</a> }
-        .into_any()
+    link_button(Kind::Primary, "/admin/publish", None, t("documents.review"))
 }
 
 /// "Revisi 3, 19 Desember 2026 14.05 WIB, oleh dida"

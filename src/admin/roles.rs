@@ -16,9 +16,10 @@ use super::{
         Field, Question, Sent, acting, all_permissions, facts, field, holds_all, listed,
         permission_boxes, permissions_view, question_view, refusal, refused, status_of, unanswered,
     },
-    matrix, notice, page,
-    page::{chip, no_access, send_again},
-    table::{List, ListState, Sort, column, list, table},
+    matrix, page,
+    page::{no_access, send_again},
+    table::{List, ListState, Sort, column, list, menu_column, table},
+    ui::{Header, Item, Kind, button, chip, empty, header, link_button, more_menu, toast},
     users,
 };
 use crate::{
@@ -52,6 +53,25 @@ impl Sort for RoleSort {
 
 fn path_of(code: &str) -> String {
     format!("{PATH}/{code}")
+}
+
+/// The pages above the one about this role, and the role itself.
+fn above(role: &Role) -> Vec<(String, Localized)> {
+    vec![index_crumb(), (path_of(&role.code), same(&role.code))]
+}
+
+pub fn index_crumb() -> (String, Localized) {
+    (PATH.into(), t("title.roles"))
+}
+
+fn delete_item(role: &Role) -> Item {
+    Item {
+        href: format!("{}/delete", path_of(&role.code)),
+        shape: Icon::Remove,
+        label: t("action_name.delete"),
+        asks: true,
+        danger: true,
+    }
 }
 
 /// The list and the matrix are two views of the same roles.
@@ -108,19 +128,26 @@ pub async fn index(
         section: PATH,
         user: Some(&user),
     };
-    let may_create = user.can("roles.create");
+    let may = May {
+        create: user.can("roles.create"),
+        update: user.can(UPDATE),
+        delete: user.can("roles.delete"),
+    };
     let deleted = query.get("done").is_some_and(|done| done == "delete");
-    page(of, move || {
-        index_view(&state, rows, total, may_create, deleted)
-    })
-    .await
+    page(of, move || index_view(&state, rows, total, &may, deleted)).await
+}
+
+struct May {
+    create: bool,
+    update: bool,
+    delete: bool,
 }
 
 fn index_view(
     state: &ListState<RoleSort>,
     rows: Vec<Role>,
     total: i32,
-    may_create: bool,
+    may: &May,
     deleted: bool,
 ) -> AnyView {
     let code = |role: &Role| {
@@ -148,22 +175,37 @@ fn index_view(
                 )
                 .numeric(),
             column(t("column.permissions"), permissions).numeric(),
+            menu_column(
+                |role: &Role| same(&role.code),
+                |role| {
+                    let edit = (may.update && !role.locked).then(|| Item {
+                        href: format!("{}/edit", path_of(&role.code)),
+                        shape: Icon::Edit,
+                        label: t("form.edit"),
+                        asks: false,
+                        danger: false,
+                    });
+                    let delete = (may.delete && !role.locked).then(|| delete_item(role));
+                    edit.into_iter().chain(delete).collect()
+                },
+            ),
         ],
         rows,
         total,
         filters: Some(state.input("q", t("roles.search"), "search")),
         empty: t("roles.none"),
+        first: None,
     };
-    let create = || view! { <a class="btn btn-primary" href=CREATE>{tr("roles.new")}</a> };
+    let create = || link_button(Kind::Primary, CREATE, Some(Icon::Add), t("roles.new"));
+    let head = Header {
+        title: t("title.roles"),
+        lead: Some(tr("roles.intro")),
+        actions: may.create.then(create),
+        ..Default::default()
+    };
     view! {
-        <div class="title-row">
-            <div>
-                <h1>{tr("title.roles")}</h1>
-                <p class="muted">{tr("roles.intro")}</p>
-            </div>
-            {may_create.then(create)}
-        </div>
-        {deleted.then(|| notice("ok", t("roles.done.deleted"), ()))}
+        {header(head)}
+        {deleted.then(|| toast(t("roles.done.deleted")))}
         {tabs(PATH)}
         {list(state, all)}
     }
@@ -242,10 +284,12 @@ fn show_view(
 ) -> AnyView {
     let path = path_of(&role.code);
     let edit = (may_update && !role.locked).then(|| {
-        view! { <a class="btn btn-primary" href=format!("{path}/edit")>{tr("form.edit")}</a> }
+        let href = format!("{path}/edit");
+        link_button(Kind::Primary, href, Some(Icon::Edit), t("form.edit"))
     });
-    let delete = (may_delete && !role.locked).then(|| {
-        view! { <a class="btn" href=format!("{path}/delete")>{tr("action_name.delete")}</a> }
+    let more = (may_delete && !role.locked).then(|| {
+        let name = t("list.more").with("item", role.code.as_str());
+        more_menu(name, vec![delete_item(role)])
     });
     // In the order of the matrix.
     let held = permissions.iter().map(|permission| &permission.code);
@@ -259,7 +303,7 @@ fn show_view(
         let more = total > users.len() as i32;
         let href = format!("{}?role={}", users::PATH, role.code);
         let content = match users.is_empty() {
-            true => view! { <p class="panel">{tr("roles.no_holders")}</p> }.into_any(),
+            true => empty(t("roles.no_holders"), None),
             false => table("holders", t("roles.holders"), &users::columns(), &users),
         };
         view! {
@@ -268,16 +312,17 @@ fn show_view(
             {more.then(|| view! { <p class="more"><a href=href>{both(t("roles.all_holders").with("n", total))}</a></p> })}
         }
     });
+    let head = Header {
+        above: vec![index_crumb()],
+        title: same(&role.code),
+        badge: role.locked.then(locked_chip),
+        lead: role.locked.then(|| tr("roles.locked_note")),
+        actions: Some(view! { {edit} {more} }.into_any()),
+        ..Default::default()
+    };
     view! {
-        <p class="back"><a href=PATH>{tr("back.roles")}</a></p>
-        <div class="title-row">
-            <div>
-                <h1>{role.code.clone()}</h1>
-                {role.locked.then(|| view! { <p class="state">{locked_chip()} <span class="muted">{tr("roles.locked_note")}</span></p> })}
-            </div>
-            <div class="actions">{edit} {delete}</div>
-        </div>
-        {done.map(|done| notice("ok", done, ()))}
+        {header(head)}
+        {done.map(toast)}
         {facts(of_role)}
         <h2>{tr("column.permissions")}</h2>
         {permissions_view(&held)}
@@ -332,18 +377,17 @@ async fn new_page(
             value: code,
         };
         view! {
-            <p class="back"><a href=PATH>{tr("back.roles")}</a></p>
-            <h1>{tr("roles.new")}</h1>
+            {header(Header { above: vec![index_crumb()], title: t("roles.new"), ..Default::default() })}
             {reason.map(refusal)}
-            <form class="panel form wide" method="post" action=CREATE novalidate>
+            <form class="card form wide" method="post" action=CREATE novalidate>
                 {field(code, reason)}
                 {name_field(name, reason)}
                 <h2>{tr("column.permissions")}</h2>
                 {permission_boxes(&permissions, &ticked, &actor, "permission", str::to_owned)}
-                <p class="actions">
-                    <button class="btn btn-primary">{tr("roles.new")}</button>
-                    <a class="btn" href=PATH>{tr("form.cancel")}</a>
-                </p>
+                <div class="actions">
+                    {button(Kind::Primary, None, t("roles.new"))}
+                    {link_button(Kind::Secondary, PATH, None, t("form.cancel"))}
+                </div>
             </form>
         }
     })
@@ -416,12 +460,10 @@ async fn edit_page(
     };
     let actor = user.clone();
     let answer = page(of, move || {
-        let path = path_of(&role.code);
         let obstacle = role.locked.then_some(Reason::RoleLocked);
         let forms = (!role.locked).then(|| edit_forms(&role, &permissions, &actor, name, reason));
         view! {
-            <p class="back"><a href=path>{tr("back.role")}</a></p>
-            <h1>{both(title)}</h1>
+            {header(Header { above: above(&role), title, ..Default::default() })}
             {reason.or(obstacle).map(refusal)}
             {forms}
         }
@@ -440,18 +482,18 @@ fn edit_forms(
         format!("{} {code}", role.code)
     });
     view! {
-        <form class="panel form" method="post" action=format!("{}/edit", path_of(&role.code)) novalidate>
+        <form class="card form" method="post" action=format!("{}/edit", path_of(&role.code)) novalidate>
             {name_field(name, reason)}
-            <p class="actions"><button class="btn btn-primary">{tr("roles.edit.save_name")}</button></p>
+            <div class="actions">{button(Kind::Secondary, None, t("roles.edit.save_name"))}</div>
         </form>
-        <form class="panel form wide" method="post" action=matrix::PATH>
+        <form class="card form wide" method="post" action=matrix::PATH>
             <h2>{tr("column.permissions")}</h2>
             {matrix::was(role, user)}
             {boxes}
-            <p class="actions">
-                <button class="btn btn-primary">{tr("matrix.review")}</button>
+            <div class="actions">
+                {button(Kind::Primary, None, t("matrix.review"))}
                 <span class="hint">{tr("matrix.review_note")}</span>
-            </p>
+            </div>
         </form>
     }
     .into_any()
@@ -523,10 +565,10 @@ async fn confirm_page(
         body: t("question.role.body"),
         submit: t("question.role.submit"),
         action: format!("{path}/delete"),
-        about: path,
-        back: t("back.role"),
+        above: above(&role),
         reason: reason.or(obstacle),
         may_try: obstacle.is_none(),
+        danger: true,
     };
     let of = Page {
         status: status_of(reason),

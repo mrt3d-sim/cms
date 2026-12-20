@@ -7,7 +7,13 @@ use axum::{
 };
 use leptos::prelude::*;
 
-use super::{Page, audit, invitations, page, page::no_access, roles, users};
+use super::{
+    Page, audit, invitations, page,
+    page::no_access,
+    roles,
+    ui::{Header, header},
+    users,
+};
 use crate::{
     auth::{SignedIn, User},
     i18n::{t, tr},
@@ -171,8 +177,8 @@ fn access_view(entries: &[&Entry]) -> AnyView {
         }
     };
     view! {
-        <h1>{tr("title.access")}</h1>
-        <ul class="links">{entries.iter().map(row).collect_view()}</ul>
+        {header(Header { title: t("title.access"), ..Default::default() })}
+        <ul class="links card">{entries.iter().map(row).collect_view()}</ul>
     }
     .into_any()
 }

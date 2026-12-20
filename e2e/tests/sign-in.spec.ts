@@ -1,4 +1,4 @@
-import { DISCLAIMER_ID, HERO, expect, field, fillSignIn, hydrated, openTools, ready, test } from '../cms.ts';
+import { DISCLAIMER_ID, HERO, expect, field, fillSignIn, hydrated, publish, ready, test } from '../cms.ts';
 
 const EDIT = `${HERO}/edit`;
 
@@ -21,14 +21,16 @@ test('a page asks to sign in at auth, comes back to the same address, and the wa
   await expect(page).toHaveURL(cms.origin + path);
   await expect(page.getByTestId('disclaimer')).toHaveText(DISCLAIMER_ID, { useInnerText: true });
 
-  await openTools(page);
-  const account = page.locator('.account');
+  await hydrated(page);
+  await page.locator('.account-button').click();
+  const account = page.locator('.account-menu');
   await expect(account).toContainText('owner');
-  await expect(account.getByRole('link', { name: 'Akun' })).toHaveAttribute(
+  await expect(account).toContainText('Pemilik');
+  await expect(account.getByRole('menuitem', { name: 'Akun saya' })).toHaveAttribute(
     'href',
     `${cms.auth}/account?return_to=${encodeURIComponent(`${cms.origin}/admin`)}`,
   );
-  await account.getByRole('button', { name: 'Keluar' }).click();
+  await account.getByRole('menuitem', { name: 'Keluar' }).click();
   await expect(page).toHaveURL((url) => url.origin === cms.auth && url.pathname === '/signed-out');
   expect((await page.context().cookies()).filter((c) => c.name === 'mrt3d_access')).toEqual([]);
   await page.goto('/admin');
@@ -75,15 +77,14 @@ test('publishing is refused as soon as the right is gone, and when auth does not
   await page.goto(EDIT);
   await field(page, 'hero.title', 'id').fill('Judul baru');
   await page.getByRole('button', { name: 'Simpan draf' }).click();
-  const publish = async (): Promise<void> => {
+  const send = async (): Promise<void> => {
     await page.goto('/admin/publish');
-    await page.getByRole('checkbox').check();
-    await page.getByRole('button', { name: 'Terbitkan rilis 2' }).click();
+    await publish(page, 2);
   };
   const releases = (): string => cms.sql('SELECT max(id) FROM cms.releases');
 
   cms.authContainer('pause');
-  await publish();
+  await send();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Layanan masuk tidak menjawab/);
   expect(releases()).toBe('1');
   cms.authContainer('unpause');
@@ -91,15 +92,15 @@ test('publishing is refused as soon as the right is gone, and when auth does not
 
   // The page still has the button: its token is from before.
   await page.goto('/admin/publish');
-  await page.getByRole('checkbox').check();
+  await hydrated(page);
   // There is always an owner.
   cms.sql(setRole('viewer', 'owner'));
   cms.sql(setRole('owner', 'editor'));
-  await page.getByRole('button', { name: 'Terbitkan rilis 2' }).click();
+  await publish(page, 2);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Akun Anda tidak boleh melakukan ini/);
   expect(releases()).toBe('1');
 
   cms.sql(setRole('owner', 'owner'));
-  await publish();
-  await expect(page.getByText('Rilis 2 sudah terbit.')).toBeVisible();
+  await send();
+  await expect(page.locator('.toast')).toContainText('Rilis 2 sudah terbit.');
 });

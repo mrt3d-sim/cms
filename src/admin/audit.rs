@@ -20,6 +20,7 @@ use super::{
     revisions::start,
     roles,
     table::{List, ListState, Sort, column, list, table},
+    ui::{Header, empty, header},
     users,
 };
 use crate::{
@@ -159,14 +160,15 @@ fn index_view(state: &ListState<AuditSort>, rows: Vec<AuditEvent>, total: i32) -
         total,
         filters: Some(filters.into_any()),
         empty: t("audit.none"),
+        first: None,
+    };
+    let head = Header {
+        title: t("title.audit"),
+        lead: Some(tr("audit.intro")),
+        ..Default::default()
     };
     view! {
-        <div class="title-row">
-            <div>
-                <h1>{tr("title.audit")}</h1>
-                <p class="muted">{tr("audit.intro")}</p>
-            </div>
-        </div>
+        {header(head)}
         {list(state, all)}
     }
     .into_any()
@@ -229,9 +231,13 @@ fn show_view(event: &AuditEvent, user: &User) -> AnyView {
             view! { <code>{event.request_id.clone()}</code> }.into_any(),
         ),
     ];
+    let head = Header {
+        above: vec![(PATH.into(), t("title.audit"))],
+        title: t("audit.title").with("n", same(event.id)),
+        ..Default::default()
+    };
     view! {
-        <p class="back"><a href=PATH>{tr("back.audit")}</a></p>
-        <h1>{both(t("audit.title").with("n", same(event.id)))}</h1>
+        {header(head)}
         {facts(rows)}
         <h2>{tr("audit.detail")}</h2>
         {detail_view(&event.detail_json)}
@@ -243,10 +249,10 @@ fn show_view(event: &AuditEvent, user: &User) -> AnyView {
 fn detail_view(json: &str) -> AnyView {
     let detail: Map<String, Value> = match serde_json::from_str(json) {
         Ok(detail) => detail,
-        Err(_) => return view! { <p class="panel"><code>{json.to_owned()}</code></p> }.into_any(),
+        Err(_) => return view! { <p class="card"><code>{json.to_owned()}</code></p> }.into_any(),
     };
     if detail.is_empty() {
-        return view! { <p class="panel">{tr("audit.no_detail")}</p> }.into_any();
+        return empty(t("audit.no_detail"), None);
     }
     let rows: Vec<_> = detail.into_iter().collect();
     let columns = [
@@ -291,7 +297,7 @@ mod tests {
             "{shown}"
         );
         assert!(shown.contains("Email"), "{shown}");
-        assert!(html("{}").contains("panel"));
+        assert!(html("{}").contains("empty"));
         assert!(html("<b>").contains("&lt;b>") || html("<b>").contains("&lt;b&gt;"));
     }
 

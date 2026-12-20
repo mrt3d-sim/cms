@@ -1,4 +1,4 @@
-import { HERO, STATION, expect, test } from '../cms.ts';
+import { HERO, STATION, choose, expect, test } from '../cms.ts';
 
 /** More saves than a page has rows, from two people over five weeks. */
 const SAVES = `
@@ -23,7 +23,8 @@ for (const javaScriptEnabled of [true, false]) {
     await page.goBack();
     await expect(rows).toHaveCount(25);
 
-    await page.getByLabel('Dokumen').selectOption('hero');
+    if (javaScriptEnabled) await choose(page, page.getByLabel('Dokumen'), 'Hero');
+    else await page.getByLabel('Dokumen').selectOption('hero');
     await page.getByLabel('Oleh').fill('EDI');
     await page.getByLabel('Dari tanggal').fill('2026-11-05');
     await page.getByLabel('Sampai tanggal').fill('2026-11-09');
@@ -41,7 +42,7 @@ for (const javaScriptEnabled of [true, false]) {
     await page.getByLabel('Oleh').fill('siapa');
     await page.getByRole('button', { name: 'Terapkan' }).click();
     await expect(page.getByText('Tidak ada baris yang cocok dengan filter ini.')).toBeVisible();
-    await page.locator('main .panel').getByRole('link', { name: 'Atur ulang' }).click();
+    await page.locator('main .empty').getByRole('link', { name: 'Atur ulang' }).click();
     await page.getByRole('link', { name: '100', exact: true }).click();
     await expect(rows).toHaveCount(47);
     await page.getByRole('link', { name: 'Revisi 1', exact: true }).first().click();

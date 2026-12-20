@@ -1,4 +1,4 @@
-import { type BrowserContextOptions, type Page, test as base, expect } from '@playwright/test';
+import { type BrowserContextOptions, type Locator, type Page, test as base, expect } from '@playwright/test';
 import { AUTH_IMAGE, BROKER, CMS_IMAGE, DATABASE, MAIL, NETWORK, TEMPLATE, docker, dsn } from './docker.ts';
 
 export { expect };
@@ -135,12 +135,31 @@ export async function fillSignIn(page: Page, login: string, input = process.env[
 /** The field of a text: `hero.title` in `id` or `en`. */
 export const field = (page: Page, key: string, language: 'id' | 'en') => page.locator(`[id="${key}.${language}"]`);
 
-/** The islands run: only then does a menu know what is chosen. */
+/** The islands run. */
 export async function hydrated(page: Page): Promise<void> {
-  await expect(page.locator('.menu-item[aria-checked=true]')).toHaveCount(2);
+  await expect(page.locator('html')).toHaveClass(/live/);
 }
 
-/** Below 600 px the menus and the account are in a panel behind the menu button. */
+/** Chooses in the listbox that stands in the place of a native select. */
+export async function choose(page: Page, button: Locator, option: string): Promise<void> {
+  await button.click();
+  await page.getByRole('option', { name: option, exact: true }).click();
+}
+
+/** Publishes on the page for it: with scripts a dialog asks, without them a box is ticked. */
+export async function publish(page: Page, release: number, javaScriptEnabled = true): Promise<void> {
+  const name = `Terbitkan rilis ${release}`;
+  if (javaScriptEnabled) {
+    await hydrated(page);
+    await page.getByRole('button', { name }).click();
+    await page.getByRole('dialog').getByRole('button', { name }).click();
+  } else {
+    await page.getByRole('checkbox').check();
+    await page.getByRole('button', { name }).click();
+  }
+}
+
+/** Below 600 px the menus are in a panel behind the menu button. */
 export async function openTools(page: Page): Promise<void> {
   const toggle = page.locator('.header-toggle');
   if ((await toggle.isVisible()) && !(await page.locator('.header-tools').isVisible())) await toggle.click();

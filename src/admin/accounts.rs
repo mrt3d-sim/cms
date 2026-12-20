@@ -12,9 +12,10 @@ use prost_types::Timestamp;
 use time::OffsetDateTime;
 
 use super::{
-    failed, notice,
+    failed,
     page::{away, ended, forbidden, no_access, send_again, sender},
     table::{ListState, Sort, when},
+    ui::{self, Header, Kind, button, described_by, header, link_button, notice},
 };
 use crate::{
     App,
@@ -232,13 +233,13 @@ pub fn permission_name(code: &str) -> Localized {
 /// Names and values of one thing.
 pub fn facts(rows: Vec<(Localized, AnyView)>) -> AnyView {
     let row = |(name, value)| view! { <div><dt>{both(name)}</dt><dd>{value}</dd></div> };
-    view! { <dl class="facts">{rows.into_iter().map(row).collect_view()}</dl> }.into_any()
+    view! { <dl class="facts card">{rows.into_iter().map(row).collect_view()}</dl> }.into_any()
 }
 
 /// What a role or an account may do, one line for each module.
 pub fn permissions_view(codes: &[String]) -> AnyView {
     if codes.is_empty() {
-        return view! { <p class="panel">{tr("permissions.none")}</p> }.into_any();
+        return ui::empty(t("permissions.none"), None);
     }
     let mut modules: Vec<(&str, Vec<Localized>)> = Vec::new();
     for code in codes {
@@ -267,43 +268,35 @@ pub struct Field {
 /// `reason`: why the form was refused, which shows here when it is about this field.
 pub fn field(of: Field, reason: Option<Reason>) -> AnyView {
     let id = of.id;
-    let wrong = advice(id, reason);
-    let described = match wrong {
-        Some(_) => format!("{id}-hint {id}-advice"),
-        None => format!("{id}-hint"),
+    let errors = errors(id, reason);
+    let control = view! {
+        <input
+            class="input"
+            id=id
+            name=id
+            type=of.kind
+            value=of.value
+            aria-invalid=(!errors.is_empty()).then_some("true")
+            aria-describedby=described_by(id, true, &errors)
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+        />
     };
-    view! {
-        <div class="form-field">
-            <label for=id>{both(of.label)}</label>
-            <input
-                class="input"
-                id=id
-                name=id
-                type=of.kind
-                value=of.value
-                aria-invalid=wrong.is_some().then_some("true")
-                aria-describedby=described
-                autocomplete="off"
-                autocapitalize="off"
-                spellcheck="false"
-            />
-            <p class="hint" id=format!("{id}-hint")>{both(of.hint)}</p>
-            {wrong}
-        </div>
-    }
-    .into_any()
+    ui::field(
+        id.into(),
+        of.label,
+        Some(of.hint),
+        &errors,
+        control.into_any(),
+    )
 }
 
-fn advice(id: &'static str, reason: Option<Reason>) -> Option<AnyView> {
-    let reason = reason.filter(|reason| field_of(*reason) == Some(id))?;
-    Some(
-        view! {
-            <div class="advice" id=format!("{id}-advice")>
-                <p>{icon(Icon::Alert, 14, "")} <span>{tr(&format!("reason.{}", reason.name()))}</span></p>
-            </div>
-        }
-        .into_any(),
-    )
+/// The reason, when it is about the field `id`.
+fn errors(id: &str, reason: Option<Reason>) -> Vec<Localized> {
+    let reason = reason.filter(|reason| field_of(*reason) == Some(id));
+    let text = reason.map(|reason| t(&format!("reason.{}", reason.name())));
+    text.into_iter().collect()
 }
 
 /// A box with its words. One that this person may not tick says why.
@@ -384,8 +377,7 @@ pub fn role_boxes(
     user: &User,
     reason: Option<Reason>,
 ) -> AnyView {
-    let wrong = advice("roles", reason);
-    let described = wrong.is_some().then_some("roles-advice");
+    let errors = errors("roles", reason);
     let may_give = |role: &Role| holds_all(user, &role.permission_codes);
     let row = |role: &Role| {
         let words = view! { {role.name.clone()} " " <code>{role.code.clone()}</code> };
@@ -399,11 +391,11 @@ pub fn role_boxes(
         )
     };
     view! {
-        <fieldset class="boxes" id="roles" tabindex="-1" aria-describedby=described>
+        <fieldset class="boxes" id="roles" tabindex="-1" aria-describedby=described_by("roles", false, &errors)>
             <legend>{tr("column.roles")}</legend>
             {roles.iter().map(row).collect_view()}
             {not_held_note(!roles.iter().all(may_give))}
-            {wrong}
+            {ui::advice("roles", &errors)}
         </fieldset>
     }
     .into_any()
@@ -415,32 +407,50 @@ pub struct Question {
     /// What will happen.
     pub body: Localized,
     pub submit: Localized,
-    /// The page that it is about; cancelling goes there.
-    pub about: String,
-    pub back: Localized,
+    /// The pages above this one; cancelling goes to the last of them.
+    pub above: Vec<(String, Localized)>,
     /// The address that does it.
     pub action: String,
     /// Already known now, or the answer of `auth`.
     pub reason: Option<Reason>,
     /// Asking `auth` once more can have another answer.
     pub may_try: bool,
+    /// It takes something away from somebody.
+    pub danger: bool,
 }
 
 pub fn question_view(of: Question) -> AnyView {
-    let form = of.may_try.then(|| {
-        let form = view! {
-            <form class="confirm" method="post" action=of.action>
-                <button class="btn btn-primary">{both(of.submit)}</button>
-                <a class="btn" href=of.about.clone()>{tr("form.cancel")}</a>
-            </form>
-        };
-        notice("warn", of.body, form)
+    let about = of.above.last().map(|(href, _)| href.clone());
+    let kind = if of.danger {
+        Kind::DangerFilled
+    } else {
+        Kind::Primary
+    };
+    let question = of.may_try.then(|| {
+        let text = view! { <p>{both(of.body)}</p> };
+        let cancel = about.unwrap_or_default();
+        let form =
+            view! { <form method="post" action=of.action>{button(kind, None, of.submit)}</form> };
+        question(text.into_any(), cancel, form.into_any())
     });
     view! {
-        <p class="back"><a href=of.about>{both(of.back)}</a></p>
-        <h1>{both(of.title)}</h1>
+        {header(Header { above: of.above, title: of.title, ..Default::default() })}
         {of.reason.map(refusal)}
-        {form}
+        {question}
+    }
+    .into_any()
+}
+
+/// What will happen, and the way back before the way on. A script shows it as a dialog, with the title of the page.
+pub fn question(text: AnyView, cancel: String, form: AnyView) -> AnyView {
+    view! {
+        <section class="card question">
+            {text}
+            <div class="actions">
+                <a class="btn" href=cancel data-close="">{tr("form.cancel")}</a>
+                {form}
+            </div>
+        </section>
     }
     .into_any()
 }
@@ -448,6 +458,7 @@ pub fn question_view(of: Question) -> AnyView {
 /// A link that `auth` gives only once. It stands in this one answer and nowhere else: not in an address, a log or a
 /// later page.
 pub struct Handover {
+    pub above: Vec<(String, Localized)>,
     pub title: Localized,
     pub url: String,
     pub expires_at: Option<Timestamp>,
@@ -469,11 +480,11 @@ pub fn handover_view(of: Handover) -> AnyView {
     let next = of
         .next
         .into_iter()
-        .map(|(href, name)| view! { <a class="btn" href=href>{both(name)}</a> });
+        .map(|(href, name)| link_button(Kind::Secondary, href, None, name));
     view! {
-        <h1>{both(of.title)}</h1>
+        {header(Header { above: of.above, title: of.title, ..Default::default() })}
         {sent}
-        <section class="panel link-once">
+        <section class="card link-once">
             <label for="link">{tr("link.label")}</label>
             <Copy copy=t("link.copy") copied=t("link.copied")>
                 <input class="input" id="link" type="text" readonly value=of.url aria-describedby="link-hint" />
@@ -483,7 +494,7 @@ pub fn handover_view(of: Handover) -> AnyView {
                 {expires}
             </div>
         </section>
-        <p class="actions more">{next.collect_view()}</p>
+        <div class="actions below">{next.collect_view()}</div>
     }
     .into_any()
 }

@@ -28,7 +28,7 @@ test.describe('with mail and account events', () => {
       const login = `nia-${info.project.name}-${javaScriptEnabled ? 'a' : 'b'}`;
       const owner = await cms.signIn('owner', { javaScriptEnabled });
       await owner.goto('/admin/invitations');
-      await owner.getByRole('link', { name: 'Undang orang' }).click();
+      await owner.locator('.page-head').getByRole('link', { name: 'Undang orang' }).click();
       await owner.locator('#email').fill(`${login}@example.org`);
       await owner.locator('#login').fill(login);
       // Without a role, and then nothing that was typed is gone.
@@ -63,7 +63,7 @@ test.describe('with mail and account events', () => {
       await invited.goto(`${cms.origin}${HERO}`);
       await fillSignIn(invited, login, input);
       await expect(invited).toHaveURL(`${cms.origin}${HERO}`);
-      await expect(invited.getByRole('link', { name: 'Ubah' })).toHaveCount(0);
+      await expect(invited.getByRole('link', { name: 'Sunting' })).toHaveCount(0);
       for (const path of ['/admin/users', MATRIX, '/admin/audit']) {
         expect((await invited.goto(cms.origin + path))?.status(), path).toBe(403);
       }
@@ -113,10 +113,15 @@ test.describe('with mail and account events', () => {
   test('a disabled account is signed out, and comes back when it is enabled', async ({ cms }) => {
     const editor = await cms.signIn('editor');
     const owner = await cms.signIn('owner');
+    const act = async (item: string, question: string, button: string): Promise<void> => {
+      await hydrated(owner);
+      await owner.locator('.page-head .more-menu > summary').click();
+      await owner.getByRole('menuitem', { name: item, exact: true }).click();
+      const dialog = owner.getByRole('dialog', { name: question });
+      await dialog.getByRole('button', { name: button }).click();
+    };
     await owner.goto(userPath(cms, 'editor'));
-    await owner.getByRole('link', { name: 'Nonaktifkan' }).click();
-    await title(owner, 'Nonaktifkan akun editor?');
-    await owner.getByRole('button', { name: 'Nonaktifkan akun' }).click();
+    await act('Nonaktifkan', 'Nonaktifkan akun editor?', 'Nonaktifkan akun');
     await expect(owner.locator('.notice')).toContainText('Akun ini dinonaktifkan');
     await expect(async () => {
       await editor.goto('/admin/content');
@@ -124,8 +129,7 @@ test.describe('with mail and account events', () => {
     }).toPass({ timeout: 5000 });
     await fillSignIn(editor, 'editor');
     await expect(editor.getByRole('alert')).toBeVisible();
-    await owner.getByRole('link', { name: 'Aktifkan' }).click();
-    await owner.getByRole('button', { name: 'Aktifkan akun' }).click();
+    await act('Aktifkan', 'Aktifkan akun editor?', 'Aktifkan akun');
     await expect(owner.locator('.notice')).toContainText('aktif lagi');
     await fillSignIn(editor, 'editor');
     await expect(editor).toHaveURL((url) => url.origin === cms.origin);
@@ -149,7 +153,7 @@ test('an account is created and edited, and the last owner stays', async ({ cms 
   await expect(owner.locator('#link')).toHaveValue(new RegExp(`^${cms.auth}/setup/`));
 
   await owner.getByRole('link', { name: 'Buka akun' }).click();
-  await expect(owner.locator('.state')).toContainText('Belum disiapkan');
+  await expect(owner.locator('.page-title')).toContainText('Belum disiapkan');
   await owner.getByRole('link', { name: 'Ubah' }).click();
   await owner.locator('#name').fill('Budi Baru');
   await owner.getByRole('button', { name: 'Simpan nama dan email' }).click();

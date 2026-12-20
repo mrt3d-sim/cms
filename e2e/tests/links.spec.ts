@@ -1,4 +1,4 @@
-import { expect, field, test } from '../cms.ts';
+import { choose, expect, field, hydrated, publish, test } from '../cms.ts';
 
 const CONTENT = '/admin/content';
 
@@ -9,57 +9,64 @@ for (const javaScriptEnabled of [true, false]) {
     const input = (name: string) => page.locator(`[id="${name}"]`);
     const save = async (rev: number): Promise<void> => {
       await page.getByRole('button', { name: 'Simpan draf' }).click();
-      await expect(page.getByText(`Tersimpan sebagai revisi ${rev}.`)).toBeVisible();
+      await expect(page.locator('.toast')).toContainText(`Tersimpan sebagai revisi ${rev}.`);
+    };
+
+    const pick = async (name: string, option: string, value: string): Promise<void> => {
+      if (javaScriptEnabled) await choose(page, input(name), option);
+      else await input(name).selectOption(value);
+    };
+    const open = async (path: string): Promise<void> => {
+      await page.goto(path);
+      if (javaScriptEnabled) await hydrated(page);
     };
 
     // A link of the navbar: added, filled, moved up, and another one hidden.
-    await page.goto(`${CONTENT}/navbar/edit`);
+    await open(`${CONTENT}/navbar/edit`);
     await page.getByRole('button', { name: 'Tambah tautan' }).click();
     await expect(input('links[4].key')).toBeFocused();
     await input('links[4].key').fill('facts');
     await field(page, 'links[4].label', 'id').fill('Fakta');
     await field(page, 'links[4].label', 'en').fill('Facts');
-    await input('links[4].app').selectOption({ label: 'Alamat lain / Another address' });
+    await pick('links[4].app', 'Alamat lain', '');
     await input('links[4].href').fill('//example.org');
     await page.getByRole('button', { name: 'Naikkan Tautan 5' }).click();
     await expect(input('links[3].key')).toHaveValue('facts');
     await save(2);
     await expect(input('links[3].href')).toHaveAccessibleDescription(/Pakai alamat https/);
     await input('links[3].href').fill('/#facts');
-    await page.locator('[id="links[4]"] summary').click();
     await input('links[4].visible').uncheck();
     await save(3);
     await expect(page.getByText('Masalah yang menghalangi')).toHaveCount(0);
-    await expect(page.locator('[id="links[4]"]')).toContainText('CMS (disembunyikan)');
+    await expect(page.locator('[id="links[4]"]')).toContainText('CMS');
 
-    await page.goto(`${CONTENT}/story_order/edit`);
+    await open(`${CONTENT}/story_order/edit`);
     await page.getByRole('button', { name: 'Turunkan Tampilan 3D' }).click();
     await expect(page.getByRole('button', { name: 'Turunkan Tampilan 3D' })).toBeFocused();
     await expect(page.getByRole('button', { name: /^Hapus/ })).toHaveCount(0);
     await save(2);
 
-    await page.goto(`${CONTENT}/app_links/edit`);
-    await page.getByRole('button', { name: 'Hapus Kartu 4' }).click();
+    await open(`${CONTENT}/app_links/edit`);
+    await page.getByRole('button', { name: 'Hapus CMS' }).click();
     await page.locator('[id="cards[0]"] summary').click();
     await field(page, 'cards[0].description', 'id').fill('Stasiun dalam 3D.');
     await save(2);
 
-    await page.goto(`${CONTENT}/footer/edit`);
+    await open(`${CONTENT}/footer/edit`);
     await page.locator('[id="groups[2]"]').getByRole('button', { name: 'Tambah tautan' }).click();
     await input('groups[2].links[1].key').fill('run');
     await field(page, 'groups[2].links[1].label', 'id').fill('Cara menjalankan');
     await field(page, 'groups[2].links[1].label', 'en').fill('How to run');
-    await input('groups[2].links[1].app').selectOption('');
+    await pick('groups[2].links[1].app', 'Alamat lain', '');
     await input('groups[2].links[1].href').fill('https://github.com/mrt3d-sim/web#readme');
     await save(2);
     await page.goto(`${CONTENT}/footer`);
-    await expect(page.getByRole('row', { name: /Cara menjalankan/ })).toContainText('https://github.com/mrt3d-sim/web#readme');
+    await expect(page.locator('.link-list li', { hasText: 'Cara menjalankan' })).toContainText('https://github.com/mrt3d-sim/web#readme');
 
     await page.goto('/admin/publish');
     await expect(page.locator('[data-document=navbar]')).toContainText('Tautan cms — Tampil di halaman');
-    await page.getByRole('checkbox').check();
-    await page.getByRole('button', { name: 'Terbitkan rilis 2' }).click();
-    await expect(page.getByText('Rilis 2 sudah terbit.')).toBeVisible();
+    await publish(page, 2, javaScriptEnabled);
+    await expect(page.locator('.toast')).toContainText('Rilis 2 sudah terbit.');
     const bundle = await fetch(`${cms.origin}/api/v1/releases/latest`).then((response) => response.json());
     expect(bundle.navbar.map((link: { key: string; visible: boolean }) => [link.key, link.visible])).toEqual([
       ['viewer', true],

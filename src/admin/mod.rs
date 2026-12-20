@@ -18,6 +18,7 @@ mod revisions;
 mod roles;
 mod show;
 mod table;
+mod ui;
 mod users;
 
 use axum::{
@@ -28,7 +29,7 @@ use axum::{
 
 use crate::App;
 
-pub use page::{Page, assets, failed, failed_with, notice, page, signed_out, with_config};
+pub use page::{Page, assets, failed, failed_with, page, signed_out, with_config};
 pub use rail::with_query;
 
 /// Form encoding can make a text three to twelve times longer, and a draft may be over every maximum.
