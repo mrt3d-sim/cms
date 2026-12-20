@@ -8,4 +8,4 @@
 - The "Tentang Stasiun" description and its Metromini integration are not used for Bundaran HI.
 - No content text claims to be official, not even to deny it; only the disclaimer does, and it is not content (NFR-23).
 - Disclaimer: the admin shows the disclaimer bar (NFR-10, text unchanged); README and other docs carry "Concept/demo — not an official MRT Jakarta product. All operational data is simulated." (decision 204).
-- Public repo; no deploy, no hosting.
+- Public repo, and its image is public too.
