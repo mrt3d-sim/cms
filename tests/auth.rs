@@ -98,6 +98,28 @@ async fn made_up_key_ids_do_not_make_calls() {
     assert_eq!(fake.state().fetches, 1);
 }
 
+/// A page on a sub-domain next to this one can set a cookie of the same name, and the browser sends both.
+#[tokio::test]
+async fn a_token_that_does_not_count_hides_no_other() {
+    let fake = FakeAuth::start().await;
+    let auth = Auth::new(&fake.config(&[]));
+    let good = session("a", "viewer")[header::COOKIE]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let user = async |bad: usize| {
+        let cookies = "mrt3d_access=x; ".repeat(bad) + &good;
+        let headers = HeaderMap::from_iter([(header::COOKIE, cookies.parse().unwrap())]);
+        auth.user(&headers)
+            .await
+            .map(|user| user.login().to_owned())
+    };
+    assert_eq!(user(1).await, Ok("a".into()));
+    assert_eq!(user(7).await, Ok("a".into()));
+    // Checking a signature costs time, so not without an end.
+    assert_eq!(user(8).await, Err(NoUser::SignedOut));
+}
+
 #[tokio::test]
 async fn without_keys_nobody_is_signed_out() {
     let fake = FakeAuth::start().await;

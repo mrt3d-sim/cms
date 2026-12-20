@@ -31,6 +31,9 @@ pub mod proto {
 /// The access token. The name is in the contract.
 const ACCESS: &str = "mrt3d_access";
 
+/// Of the cookies with that name, so many are checked.
+const COOKIES: usize = 8;
+
 /// The author of what the command line did. No account can have this name.
 pub(crate) const COMMAND_LINE: &str = "command line";
 
@@ -52,10 +55,18 @@ impl Auth {
         auth
     }
 
-    /// The person whose access token came with the request.
+    /// The person whose access token came with the request. A page on a neighbouring sub-domain can add a cookie of the
+    /// same name, so one that does not count must not hide the right one.
     pub async fn user(&self, headers: &HeaderMap) -> Result<User, NoUser> {
-        let token = cookie(headers, ACCESS).ok_or(NoUser::SignedOut)?;
-        self.tokens.check(token).await
+        let mut refused = NoUser::SignedOut;
+        for token in cookies(headers, ACCESS).take(COOKIES) {
+            match self.tokens.check(token).await {
+                Ok(user) => return Ok(user),
+                Err(NoUser::Unavailable) => refused = NoUser::Unavailable,
+                Err(NoUser::SignedOut) => {}
+            }
+        }
+        Err(refused)
     }
 
     /// Asks `auth`, because a release goes to the public site and a token can be ten minutes old.
@@ -203,14 +214,14 @@ impl Restorer {
     }
 }
 
-fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+fn cookies<'a>(headers: &'a HeaderMap, name: &str) -> impl Iterator<Item = &'a str> {
     headers
         .get_all(COOKIE)
         .iter()
         .filter_map(|value| value.to_str().ok())
         .flat_map(|value| value.split(';'))
         .filter_map(|pair| pair.trim().split_once('='))
-        .find(|(key, value)| *key == name && !value.is_empty())
+        .filter(move |(key, value)| *key == name && !value.is_empty())
         .map(|(_, value)| value)
 }
 
@@ -233,13 +244,14 @@ mod tests {
     }
 
     #[test]
-    fn cookies() {
+    fn cookies_of_one_name() {
         let mut headers = HeaderMap::new();
-        assert_eq!(cookie(&headers, ACCESS), None);
+        assert_eq!(cookies(&headers, ACCESS).count(), 0);
         headers.append(COOKIE, "xmrt3d_access=1; mrt3d_access=".parse().unwrap());
-        assert_eq!(cookie(&headers, ACCESS), None);
-        headers.append(COOKIE, "a=b; mrt3d_access=2;c".parse().unwrap());
-        assert_eq!(cookie(&headers, ACCESS), Some("2"));
+        assert_eq!(cookies(&headers, ACCESS).count(), 0);
+        let two = "a=b; mrt3d_access=2;c; mrt3d_access=3";
+        headers.append(COOKIE, two.parse().unwrap());
+        assert!(cookies(&headers, ACCESS).eq(["2", "3"]));
     }
 
     #[test]
