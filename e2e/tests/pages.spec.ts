@@ -143,6 +143,11 @@ for (const theme of ['light', 'dark'] as const) {
     await page.keyboard.press('Escape');
     await page.getByRole('combobox').first().click();
     await check('open listbox');
+    await page.goto('/admin/audit');
+    await hydrated(page);
+    await page.locator('.date > button:visible').first().click();
+    await expect(page.locator('.date-dialog:visible')).toBeVisible();
+    await check('open calendar');
   });
 }
 
