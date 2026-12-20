@@ -10,8 +10,8 @@
       "en": "3D simulation of Bundaran HI, an underground MRT Jakarta station: what, why and how. Concept/demo with simulated data."
     },
     "meta.ogAlt": {
-      "id": "Simulasi Stasiun 3D: grafik okupansi jalur dari simulasi stasiun Bundaran HI. Konsep/demo, data disimulasikan.",
-      "en": "3D Station Simulation: the track-occupancy graph from the Bundaran HI station simulation. Concept/demo, data simulated."
+      "id": "MRT3D Sim: tampilan 3D stasiun Bundaran HI dengan penjelasan singkat. Konsep/demo, data disimulasikan.",
+      "en": "MRT3D Sim: 3D view of Bundaran HI station with a short description. Concept/demo, data simulated."
     },
     "hero.lede": {
       "id": "Stasiun bawah tanah Bundaran HI di peramban. Satu simulasi di server menggerakkan kereta, kepadatan penumpang, dan gangguan; lihat dalam 3D atau dari dasbor operasi.",

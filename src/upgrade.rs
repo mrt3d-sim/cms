@@ -302,6 +302,7 @@ mod tests {
                 "how.body",
                 "links.note",
                 "cards.dashboard.description",
+                "meta.ogAlt",
                 "sources.station.accessed",
                 "sources.business.accessed",
             ]
