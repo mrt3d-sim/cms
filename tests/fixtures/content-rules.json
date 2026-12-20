@@ -25,7 +25,7 @@
       ]
     },
     "denied": {
-      "about": "Parts of another station's text that stand on the source page by mistake (decision 199). Whole words, any case; every character that is not a letter or digit counts as one space.",
+      "about": "Parts of a station description that this project does not use (decision 199). Whole words, any case; every character that is not a letter or digit counts as one space.",
       "words": [
         "metromini",
         "b85",
