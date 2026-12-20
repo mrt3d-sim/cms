@@ -31,6 +31,16 @@ use crate::{
     },
 };
 
+/// Facts whose value, source or note a decision of the owner pins: `pinned_facts` in the shared content rules, which a
+/// test of `web` compares with the released values.
+const PINNED: [(&str, &str, i32); 5] = [
+    ("BHI", "street-concourse", 87),
+    ("BHI", "concourse-platform", 87),
+    ("BHI", "dimensions", 88),
+    ("BHI", "concourse-depth", 89),
+    ("BHI", "platform-depth", 89),
+];
+
 pub struct Draft {
     pub document: &'static str,
     /// The revision that a save replaces.
@@ -269,12 +279,25 @@ impl FormView {
         value: &Localized,
         max: usize,
     ) -> AnyView {
+        self.text_about(name, label, key, value, max, None)
+    }
+
+    /// `about`: the id of a help text that is not under the field.
+    fn text_about(
+        &self,
+        name: &str,
+        label: Localized,
+        key: Option<&str>,
+        value: &Localized,
+        max: usize,
+        about: Option<&str>,
+    ) -> AnyView {
         let key = key.map(|key| view! { " " <code>{key.to_owned()}</code> });
         let language = |language: &'static str, value: &String| {
             let errors = self.errors(name, Some(language));
             let name = format!("{name}.{language}");
             let invalid = (!errors.is_empty()).then_some("true");
-            let described_by = described_by(&name, false, &errors);
+            let described_by = join_ids(about, described_by(&name, false, &errors));
             let count = length(value);
             let value = value.clone();
             let control = if max <= 60 {
@@ -350,13 +373,19 @@ impl FormView {
         view! { <div class="plain" data-part=part.to_owned()>{field}</div> }.into_any()
     }
 
-    fn source_choice(&self, name: String, value: &str, sources: &[FactSource]) -> AnyView {
+    fn source_choice(
+        &self,
+        name: String,
+        value: &str,
+        sources: &[FactSource],
+        about: Option<&str>,
+    ) -> AnyView {
         let options = sources.iter().filter(|source| !source.key.is_empty());
         let options = options.map(|source| {
             let text = same("{key} · {label}").with("key", source.key.as_str());
             (source.key.clone(), text.with("label", source.label.clone()))
         });
-        self.choice(name, "source", value, options.collect())
+        self.choice(name, "source", value, options.collect(), about)
     }
 
     /// One of the `options`, each with its value and its text.
@@ -366,6 +395,7 @@ impl FormView {
         part: &str,
         value: &str,
         mut options: Vec<(String, Localized)>,
+        about: Option<&str>,
     ) -> AnyView {
         let errors = self.errors(&name, None);
         // A value that is gone stays in the form, so that nothing changes without being asked.
@@ -383,7 +413,7 @@ impl FormView {
                 value=value.to_owned()
                 options=options
                 wrong=!errors.is_empty()
-                described_by=described_by(&name, false, &errors)
+                described_by=join_ids(about, described_by(&name, false, &errors))
             />
         };
         self.part(name, part, &errors, control.into_any())
@@ -524,7 +554,7 @@ impl FormView {
             {self.text(&format!("{at}.label"), t("part.label"), None, &link.label, max)}
             {description}
             <div class="plains">
-                {self.choice(format!("{at}.app"), "app", app, apps.collect())}
+                {self.choice(format!("{at}.app"), "app", app, apps.collect(), None)}
                 {self.plain(format!("{at}.href"), "href", href, false)}
                 {self.plain(format!("{at}.key"), "key", &link.key, self.pressed("add", &at))}
             </div>
@@ -677,7 +707,7 @@ impl FormView {
             let list = format!("groups[{i}].facts");
             let facts = group.facts.iter().enumerate().map(|(j, fact)| {
                 let place = (j, group.facts.len());
-                self.fact(format!("{list}[{j}]"), place, fact, sources)
+                self.fact(format!("{list}[{j}]"), place, fact, station)
             });
             self.group(
                 (i, station.groups.len()),
@@ -705,15 +735,22 @@ impl FormView {
         at: String,
         place: (usize, usize),
         fact: &Fact,
-        sources: &[FactSource],
+        station: &StationFacts,
     ) -> AnyView {
         let note = fact.note.clone().unwrap_or_default();
+        let is_this = |pin: &&(&str, &str, i32)| (pin.0, pin.1) == (&station.station_id, &fact.key);
+        let pin = PINNED.iter().find(is_this).map(|pin| pin.2);
+        let pin_id = format!("{at}-pinned");
+        let about = pin.is_some().then_some(pin_id.as_str());
         let fields = view! {
+            {pin.map(|decision| {
+                view! { <p class="hint" id=pin_id.clone()>{both(t("station.pinned").with("n", decision))}</p> }
+            })}
             {self.text(&format!("{at}.label"), t("part.label"), None, &fact.label, FACT_LABEL)}
-            {self.text(&format!("{at}.value"), t("part.value"), None, &fact.value, FACT_VALUE)}
-            {self.text(&format!("{at}.note"), t("part.note"), None, &note, FACT_NOTE)}
+            {self.text_about(&format!("{at}.value"), t("part.value"), None, &fact.value, FACT_VALUE, about)}
+            {self.text_about(&format!("{at}.note"), t("part.note"), None, &note, FACT_NOTE, about)}
             <div class="plains">
-                {self.source_choice(format!("{at}.source"), &fact.source, sources)}
+                {self.source_choice(format!("{at}.source"), &fact.source, &station.sources, about)}
                 {self.plain(format!("{at}.key"), "key", &fact.key, self.pressed("add", &at))}
             </div>
         };
@@ -729,6 +766,11 @@ impl FormView {
             ..Default::default()
         })
     }
+}
+
+fn join_ids(one: Option<&str>, other: Option<String>) -> Option<String> {
+    let ids: Vec<_> = one.into_iter().chain(other.as_deref()).collect();
+    (!ids.is_empty()).then(|| ids.join(" "))
 }
 
 fn card(head: AnyView, content: AnyView) -> AnyView {
@@ -764,4 +806,19 @@ fn toggle(at: &str, visible: bool, item: Localized) -> AnyView {
         </label>
     }
     .into_any()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pinned_facts_are_those_of_the_shared_rules() {
+        let shared = include_str!("../../tests/fixtures/content-rules.json");
+        let shared: serde_json::Value = serde_json::from_str(shared).unwrap();
+        let pinned = PINNED.map(|(station, key, decision)| {
+            serde_json::json!({ "station": station, "key": key, "decision": decision })
+        });
+        assert_eq!(shared["pinned_facts"]["facts"], serde_json::json!(pinned));
+    }
 }

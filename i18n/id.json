@@ -159,6 +159,7 @@
   "station.sources_hint": "Halaman publik MRT Jakarta yang menjadi asal fakta. Setiap fakta memilih salah satunya.",
   "station.groups": "Kelompok fakta",
   "station.groups_hint": "Setiap kelompok menjadi satu tabel, dengan urutan seperti di sini.",
+  "station.pinned": "Keputusan {n} menetapkan fakta ini. Mengubah nilai, sumber, atau catatannya perlu keputusan baru, dan perubahan test/station-facts.test.ts di repo web pada langkah yang sama. Tanpa itu, CI web gagal setelah penerbitan.",
   "entry.source": "Sumber {n}",
   "entry.group": "Kelompok {n}",
   "entry.fact": "Fakta {n}",

@@ -132,8 +132,8 @@ The content types are code (`src/content.rs`), there is no schema builder. Each 
   languages, a fact's time as 05.06 in Indonesian and 05:06 in English, no size of the station that decision 88 replaced, at most 60
   characters in the shown labels of the navbar together, and at least one navbar link and one card that are shown. The words and the test
   cases are in `contracts/cms/content-rules.json` of `platform`; `tests/fixtures/content-rules.json` is a copy, and a unit test runs its cases.
-- **Some facts are pinned** by the decisions 87 to 89 of the project (the size and the depths of the station, its stairs, escalators and lifts). There is no check for them
-  here: changing one needs a new decision and a change of `test/station-facts.test.ts` in `web`, or the CI of `web` fails.
+- **Some facts are pinned** by the decisions 87 to 89 of the project (the size and the depths of the station, its stairs, escalators and lifts). The editor
+  says so beside each, but does not refuse a change: it needs a new decision and a change of `test/station-facts.test.ts` in `web`, or the CI of `web` fails.
 - **Copied text:** the description on the public page about this station must not be used. The repo holds only SHA-256
   hashes of every eight words in a row of it (`src/copied.sha256`); a text with eight of them in a row is refused.
 

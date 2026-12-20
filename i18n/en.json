@@ -159,6 +159,7 @@
   "station.sources_hint": "The public MRT Jakarta pages the facts come from. Every fact names one of them.",
   "station.groups": "Groups of facts",
   "station.groups_hint": "Each group becomes one table, in the order shown here.",
+  "station.pinned": "Decision {n} pins this fact. Changing its value, source or note needs a new decision, and a change of test/station-facts.test.ts in the repo web in the same step. Without that, the CI of web fails after publishing.",
   "entry.source": "Source {n}",
   "entry.group": "Group {n}",
   "entry.fact": "Fact {n}",

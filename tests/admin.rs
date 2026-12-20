@@ -260,6 +260,33 @@ async fn lists_change_in_the_form_and_are_saved_later() {
     site.db.drop().await;
 }
 
+/// Decision 282.
+#[tokio::test]
+async fn a_pinned_fact_says_what_a_change_of_it_needs() {
+    let Some(site) = site("admin_pinned").await else {
+        return;
+    };
+    let page = get(&site.app, STATION, &site.editor).await;
+    let ids = page
+        .body
+        .split("id=\"")
+        .filter_map(|at| at.split('"').next());
+    let hints: Vec<_> = ids.filter(|id| id.ends_with("-pinned")).collect();
+    assert_eq!(hints.len(), 5);
+    for text in [
+        "Decision 88 pins this fact",
+        "Keputusan 89 menetapkan fakta ini",
+    ] {
+        assert!(page.has(text), "{text}");
+    }
+    // Both languages of the value and of the note, and the source.
+    for id in hints {
+        let joined = format!("aria-describedby=\"{id}\"");
+        assert!(page.body.matches(&joined).count() >= 5, "{id}");
+    }
+    site.db.drop().await;
+}
+
 #[tokio::test]
 async fn only_who_may_publishes_and_restores_what_was_on_the_page() {
     let Some(site) = site("admin_release").await else {
