@@ -44,7 +44,8 @@ All planned parts work. There is no picture upload, because the landing page has
 
 ## Run it
 
-Needs only Docker; Rust is not required.
+Needs only Docker; Rust is not required. The first build compiles every dependency: on an Apple M1 with 8 GB for Docker, about
+8 minutes for `auth` and 16 minutes for `cms`. The same build again takes seconds.
 
 ```bash
 git clone https://github.com/mrt3d-sim/auth.git && docker build -t auth auth
