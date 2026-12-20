@@ -370,6 +370,12 @@ async fn a_refusal_says_why_and_keeps_what_was_typed() {
                     "does not exist any more",
                 ),
                 (
+                    "too_many_roles",
+                    400,
+                    "paling banyak punya 32 peran",
+                    "at most 32 roles",
+                ),
+                (
                     "permission_not_held",
                     403,
                     "tidak Anda miliki sendiri",
@@ -406,6 +412,12 @@ async fn a_refusal_says_why_and_keeps_what_was_typed() {
                     409,
                     "pemilik aktif terakhir",
                     "the last active owner",
+                ),
+                (
+                    "too_many_roles",
+                    400,
+                    "paling banyak punya 32 peran",
+                    "at most 32 roles",
                 ),
                 (
                     "permission_not_held",

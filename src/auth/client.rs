@@ -38,11 +38,12 @@ pub enum Reason {
     UnknownRole,
     UnknownPermission,
     NoRole,
+    TooManyRoles,
     /// No answer in time, or one that this version does not know.
     Unavailable,
 }
 
-const REASONS: [(&str, Reason); 25] = [
+const REASONS: [(&str, Reason); 26] = [
     ("unauthenticated", Reason::Unauthenticated),
     ("session_ended", Reason::SessionEnded),
     ("permission_denied", Reason::PermissionDenied),
@@ -68,6 +69,7 @@ const REASONS: [(&str, Reason); 25] = [
     ("unknown_role", Reason::UnknownRole),
     ("unknown_permission", Reason::UnknownPermission),
     ("no_role", Reason::NoRole),
+    ("too_many_roles", Reason::TooManyRoles),
 ];
 
 impl Reason {
@@ -148,7 +150,7 @@ mod tests {
         let names: Vec<_> = words
             .filter(|w| w.len() > 5 && *w != "snake_case")
             .collect();
-        assert_eq!(names.len(), 25, "{names:?}");
+        assert_eq!(names.len(), 26, "{names:?}");
         let mut seen = Vec::new();
         for name in names {
             let mut status = Status::internal("");

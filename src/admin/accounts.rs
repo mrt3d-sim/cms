@@ -138,7 +138,7 @@ fn field_of(reason: Reason) -> Option<&'static str> {
         Reason::InvalidEmail | Reason::EmailTaken => "email",
         Reason::InvalidDisplayName | Reason::InvalidName => "name",
         Reason::InvalidCode | Reason::ReservedCode | Reason::CodeTaken => "code",
-        Reason::NoRole | Reason::UnknownRole => "roles",
+        Reason::NoRole | Reason::UnknownRole | Reason::TooManyRoles => "roles",
         _ => return None,
     })
 }
@@ -391,9 +391,10 @@ pub fn role_boxes(
         )
     };
     view! {
-        <fieldset class="boxes" id="roles" tabindex="-1" aria-describedby=described_by("roles", false, &errors)>
+        <fieldset class="boxes" id="roles" tabindex="-1" aria-describedby=described_by("roles", true, &errors)>
             <legend>{tr("column.roles")}</legend>
             {roles.iter().map(row).collect_view()}
+            <p class="hint" id="roles-hint">{tr("form.roles_limit")}</p>
             {not_held_note(!roles.iter().all(may_give))}
             {ui::advice("roles", &errors)}
         </fieldset>
