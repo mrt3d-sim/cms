@@ -46,6 +46,20 @@ const DENIED: [&str; 6] = [
     "12 45 metres",
 ];
 
+/// Nothing here is live (`docs/DESIGN.md` of `platform`, "Copy"). Parts of a text in lower case, as in
+/// `test/i18n.test.ts` of `web`, which would refuse the release.
+const LIVE: [&str; 6] = [
+    "real-time",
+    "realtime",
+    "data nyata",
+    "live data",
+    "data asli",
+    "operasional",
+];
+
+/// The labels of the navbar that are shown stand in one line, so together they have a longest length in each language.
+const NAVBAR: usize = 60;
+
 /// One broken rule at one field.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Problem {
@@ -68,6 +82,11 @@ pub enum Rule {
     OfficialClaim(&'static str),
     /// A phrase of `DENIED`, or the words that were copied; both as `words` writes them.
     Denied(Cow<'static, str>),
+    /// A part of `LIVE`.
+    LiveClaim(&'static str),
+    SpaceBeforeMark,
+    /// "headway" in an Indonesian text.
+    Headway,
     NoEntries,
     KeyFormat,
     KeyRepeated,
@@ -82,6 +101,12 @@ pub enum Rule {
     UnknownApp,
     Address,
     NoneVisible,
+    /// The labels that are shown are too long together.
+    Labels {
+        language: &'static str,
+        length: usize,
+        max: usize,
+    },
     /// Every chapter of the story once.
     Chapters,
 }
@@ -106,6 +131,9 @@ impl fmt::Display for Problem {
             }
             Rule::OfficialClaim(_) => f.write_str("speaks about being official"),
             Rule::Denied(words) => write!(f, "has {words:?}, which is not about this station"),
+            Rule::LiveClaim(words) => write!(f, "has {words:?}, but all data is simulated"),
+            Rule::SpaceBeforeMark => f.write_str("has a space before a punctuation mark"),
+            Rule::Headway => f.write_str("must say \"selang antar keberangkatan\" for headway"),
             Rule::NoEntries => f.write_str("has no entries"),
             Rule::KeyFormat => f.write_str("must be lower-case letters, digits and hyphens"),
             Rule::KeyRepeated => f.write_str("is used twice"),
@@ -119,6 +147,14 @@ impl fmt::Display for Problem {
             Rule::UnknownApp => write!(f, "must be one of {}", APPS.join(", ")),
             Rule::Address => f.write_str("must be an https address or a path on the site"),
             Rule::NoneVisible => f.write_str("has no visible entry"),
+            Rule::Labels {
+                language,
+                length,
+                max,
+            } => write!(
+                f,
+                "has {length} characters in its visible {language} labels, more than {max}"
+            ),
             Rule::Chapters => write!(f, "must have {} once each", CHAPTERS.join(", ")),
         }
     }
@@ -156,12 +192,12 @@ pub fn problems(document: &str, body: &Body, today: Date) -> Vec<Problem> {
         Body::Links(links) if document == "app_links" => {
             let description = Some(CARD_DESCRIPTION);
             found.links("cards", links, LINKS, LINK_LABEL, description);
+            found.one_is_visible("cards", links);
         }
         Body::Links(links) => {
             found.links("links", links, LINKS, LINK_LABEL, None);
-            if !links.is_empty() && !links.iter().any(|link| link.visible) {
-                found.add("links", None, Rule::NoneVisible);
-            }
+            found.one_is_visible("links", links);
+            found.labels_fit("links", links);
         }
         Body::Order(chapters) => {
             let mut sorted: Vec<_> = chapters.iter().map(String::as_str).collect();
@@ -205,6 +241,16 @@ impl Found<'_> {
             }
             if !is_plain(text) {
                 self.add(key, language, Rule::NotPlainText);
+            }
+            let lower = text.to_lowercase();
+            if let Some(claim) = LIVE.into_iter().find(|claim| lower.contains(claim)) {
+                self.add(key, language, Rule::LiveClaim(claim));
+            }
+            if has_space_before_mark(text) {
+                self.add(key, language, Rule::SpaceBeforeMark);
+            }
+            if language == Some("id") && lower.contains("headway") {
+                self.add(key, language, Rule::Headway);
             }
             let words = words(text);
             let has = |phrase: &&str| words.contains(&format!(" {phrase} "));
@@ -284,6 +330,28 @@ impl Found<'_> {
         }
     }
 
+    fn one_is_visible(&mut self, list: &str, links: &[Link]) {
+        if !links.is_empty() && !links.iter().any(|link| link.visible) {
+            self.add(list, None, Rule::NoneVisible);
+        }
+    }
+
+    fn labels_fit(&mut self, list: &str, links: &[Link]) {
+        let shown = || links.iter().filter(|link| link.visible);
+        let id: usize = shown().map(|link| length(&link.label.id)).sum();
+        let en: usize = shown().map(|link| length(&link.label.en)).sum();
+        for (language, length) in [("id", id), ("en", en)] {
+            if length > NAVBAR {
+                let rule = Rule::Labels {
+                    language,
+                    length,
+                    max: NAVBAR,
+                };
+                self.add(list, None, rule);
+            }
+        }
+    }
+
     fn footer(&mut self, footer: &Footer) {
         let mut keys = BTreeSet::new();
         self.text("footer.note", &footer.note, FOOTER_NOTE);
@@ -340,6 +408,17 @@ impl Found<'_> {
             }
         }
     }
+}
+
+fn has_space_before_mark(text: &str) -> bool {
+    let mut characters = text.chars().peekable();
+    while let Some(c) = characters.next() {
+        let next = characters.peek();
+        if c.is_whitespace() && next.is_some_and(|next| ".,:;!?)…".contains(*next)) {
+            return true;
+        }
+    }
+    false
 }
 
 /// The words of a text in lower case, with one space around each: "Tidak resmi!" is " tidak resmi ".
@@ -511,6 +590,53 @@ mod tests {
         for text in ["Diresmikan 2019", "the office", "peresmian"] {
             assert_eq!(rules(text), [], "{text}");
         }
+    }
+
+    /// The same cases as the rules in `test/i18n.test.ts` of `web`.
+    #[test]
+    fn nothing_claims_to_be_live() {
+        for (text, claim) in [
+            ("In real-time", "real-time"),
+            ("Realtime view", "realtime"),
+            ("DATA NYATA", "data nyata"),
+            ("The live database", "live data"),
+            ("data asli", "data asli"),
+            ("Jam operasional.", "operasional"),
+        ] {
+            assert_eq!(rules(text), [Rule::LiveClaim(claim)], "{text}");
+        }
+        for text in ["A real timetable", "Live view", "operations dashboard"] {
+            assert_eq!(rules(text), [], "{text}");
+        }
+    }
+
+    #[test]
+    fn no_space_before_a_punctuation_mark() {
+        for text in [
+            "One .",
+            "a , b",
+            "Why\u{a0}?",
+            "(see 3 )",
+            "more …",
+            "a  ; b",
+        ] {
+            assert_eq!(rules(text), [Rule::SpaceBeforeMark], "{text}");
+        }
+        for text in ["One. Two", "a (b)", "05.06 – 23.31", "/ path", "…"] {
+            assert_eq!(rules(text), [], "{text}");
+        }
+    }
+
+    #[test]
+    fn headway_has_its_indonesian_words() {
+        let found = of_seed("facts", |body| {
+            let Body::Texts(texts) = body else { panic!() };
+            for text in texts.0.values_mut() {
+                *text = both("Headway 5");
+            }
+        });
+        assert!(!found.is_empty() && found.iter().all(|(_, rule)| *rule == Rule::Headway));
+        assert_eq!(rules("Headway 5"), []);
     }
 
     #[test]
@@ -800,6 +926,7 @@ mod tests {
     fn the_lists_have_the_sizes_of_the_contract() {
         let fill = |list: &mut Vec<Link>, count: usize| {
             list.truncate(1);
+            list[0].label = both("Label");
             for i in 1..count {
                 let key = format!("link-{i}");
                 list.push(Link {
@@ -852,6 +979,41 @@ mod tests {
             links(|l| l.iter_mut().for_each(|l| l.visible = false)),
             one("links", Rule::NoneVisible)
         );
+    }
+
+    #[test]
+    fn one_card_is_visible() {
+        assert_eq!(
+            cards(|l| l.iter_mut().skip(1).for_each(|l| l.visible = false)),
+            []
+        );
+        assert_eq!(
+            cards(|l| l.iter_mut().for_each(|l| l.visible = false)),
+            one("cards", Rule::NoneVisible)
+        );
+    }
+
+    #[test]
+    fn the_shown_labels_of_the_navbar_fit_in_one_line() {
+        let label = |link: &mut Link, length: usize| link.label.id = "x".repeat(length);
+        let four = |lengths: [usize; 4]| {
+            move |links: &mut Vec<Link>| {
+                links.truncate(4);
+                links.iter_mut().zip(lengths).for_each(|(l, n)| label(l, n));
+            }
+        };
+        assert_eq!(links(four([15, 15, 15, 15])), []);
+        let too_long = Rule::Labels {
+            language: "id",
+            length: 61,
+            max: 60,
+        };
+        assert_eq!(links(four([16, 15, 15, 15])), one("links", too_long));
+        let hidden = |links: &mut Vec<Link>| {
+            four([16, 15, 15, 15])(links);
+            links[0].visible = false;
+        };
+        assert_eq!(links(hidden), []);
     }
 
     #[test]

@@ -21,6 +21,9 @@ pub fn advice(rule: &Rule) -> Localized {
         Rule::NotPlainText => t("rule.plain"),
         Rule::OfficialClaim(word) => t("rule.claim").with("word", *word),
         Rule::Denied(words) => t("rule.denied").with("word", words.as_ref()),
+        Rule::LiveClaim(words) => t("rule.live").with("word", *words),
+        Rule::SpaceBeforeMark => t("rule.space"),
+        Rule::Headway => t("rule.headway"),
         Rule::NoEntries => t("rule.entries"),
         Rule::KeyFormat => t("rule.key"),
         Rule::KeyRepeated => t("rule.repeated"),
@@ -32,6 +35,14 @@ pub fn advice(rule: &Rule) -> Localized {
         Rule::UnknownApp => t("rule.app"),
         Rule::Address => t("rule.address"),
         Rule::NoneVisible => t("rule.visible"),
+        Rule::Labels {
+            language,
+            length,
+            max,
+        } => t("rule.labels")
+            .with("language", t(&format!("lang.{language}")))
+            .with("n", *length)
+            .with("max", *max),
         Rule::Chapters => t("rule.chapters"),
     }
 }
