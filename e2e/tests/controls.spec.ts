@@ -340,7 +340,7 @@ test('the calendar works with the keyboard alone', async ({ cms }) => {
   const dialog = page.getByRole('dialog', { name: 'Desember 2026' });
   await expect(dialog).toBeVisible();
   await expect(button).toHaveAttribute('aria-expanded', 'true');
-  const title = dialog.getByRole('heading');
+  const title = page.locator('.date-dialog:visible').getByRole('heading');
   await expect(title).toHaveAttribute('aria-live', 'polite');
   await expect(dialog.getByRole('columnheader').first()).toHaveAccessibleName('Senin');
   await expect(dialog.getByRole('gridcell', { selected: true })).toHaveText('16');
