@@ -22,7 +22,10 @@ export default async function setup(): Promise<() => void> {
   cleanUp();
   docker(['network', 'create', NETWORK]);
   const trust = ['-e', 'POSTGRES_HOST_AUTH_METHOD=trust', '-e', 'POSTGRES_USER=mrt3d'];
-  docker(['run', '-d', '--name', DATABASE, '--label', NETWORK, '--network', NETWORK, ...trust, 'postgres:18.1-alpine']);
+  // Every test copies and drops a database. Each time the disk is made to write, and on a busy one a sign-in then waits
+  // longer than the 2 s of `auth`. Nothing here has to outlive a crash.
+  const server = [...trust, 'postgres:18.1-alpine', '-c', 'fsync=off'];
+  docker(['run', '-d', '--name', DATABASE, '--label', NETWORK, '--network', NETWORK, ...server]);
   const beside = ['--label', NETWORK, '--network', NETWORK];
   docker(['run', '-d', '--name', BROKER, ...beside, 'rabbitmq:4.2.1-management-alpine']);
   const mailPort = `127.0.0.1:${new URL(MAILPIT).port}:8025`;
