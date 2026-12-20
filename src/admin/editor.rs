@@ -352,7 +352,7 @@ impl FormView {
         let control = view! {
             <input
                 class="input"
-                type=if part == "accessed" { "date" } else { "text" }
+                type="text"
                 inputmode=matches!(part, "url" | "href").then_some("url")
                 id=name.clone()
                 name=name.clone()
@@ -365,6 +365,12 @@ impl FormView {
             />
         };
         self.part(name, part, &errors, control.into_any())
+    }
+
+    fn accessed(&self, name: String, value: &str) -> AnyView {
+        let errors = self.errors(&name, None);
+        let control = ui::date_control(name.clone(), name.clone(), value.into(), true, &errors);
+        self.part(name, "accessed", &errors, control)
     }
 
     fn part(&self, name: String, part: &str, errors: &[Localized], control: AnyView) -> AnyView {
@@ -688,7 +694,7 @@ impl FormView {
                 {self.text(&format!("{at}.label"), t("part.label"), None, &source.label, SOURCE_LABEL)}
                 <div class="plains">
                     {self.plain(format!("{at}.url"), "url", &source.url, false)}
-                    {self.plain(format!("{at}.accessed"), "accessed", &source.accessed, false)}
+                    {self.accessed(format!("{at}.accessed"), &source.accessed)}
                     {self.plain(format!("{at}.key"), "key", &source.key, self.pressed("add", &at))}
                 </div>
             };

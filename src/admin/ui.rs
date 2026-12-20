@@ -6,7 +6,8 @@ use crate::{
     content::Localized,
     i18n::{t, tr},
     icons::{Icon, icon},
-    islands::both,
+    islands::{DateField, both},
+    validate::today,
 };
 
 /// The top of a page.
@@ -240,6 +241,31 @@ pub fn field(
             {help}
             {advice}
         </div>
+    }
+    .into_any()
+}
+
+/// A date, for `field`. `until_today`: the last one to choose is today in Jakarta.
+pub fn date_control(
+    id: String,
+    name: String,
+    value: String,
+    until_today: bool,
+    errors: &[Localized],
+) -> AnyView {
+    view! {
+        <DateField
+            described_by=described_by(&id, false, errors)
+            id=id
+            name=name
+            value=value
+            today=today().to_string()
+            until_today=until_today
+            wrong=!errors.is_empty()
+            choose=t("date.choose")
+            previous=t("date.previous")
+            next=t("date.next")
+        />
     }
     .into_any()
 }

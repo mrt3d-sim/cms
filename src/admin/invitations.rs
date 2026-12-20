@@ -139,7 +139,7 @@ fn index_view(
 ) -> AnyView {
     let status = STATUSES.map(|(name, _)| (name.into(), t(&format!("invitation_status.{name}"))));
     let filters = view! {
-        {state.input("q", t("invitations.search"), "search")}
+        {state.input("q", t("invitations.search"))}
         {state.select("status", t("column.status"), status)}
     };
     let email = |invitation: &Invitation| {

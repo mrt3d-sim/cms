@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 pub enum Icon {
     Add,
     Alert,
+    Calendar,
     Check,
     Chevron,
     Close,
@@ -48,6 +49,9 @@ impl Icon {
             Self::Add => r#"<path d="M5 12h14M12 5v14"/>"#,
             Self::Alert => {
                 r#"<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/>"#
+            }
+            Self::Calendar => {
+                r#"<path d="M8 2v4M16 2v4M3 10h18"/><rect width="18" height="18" x="3" y="4" rx="2"/>"#
             }
             Self::Check => r#"<path d="M20 6 9 17l-5-5"/>"#,
             Self::Chevron => r#"<path d="m6 9 6 6 6-6"/>"#,

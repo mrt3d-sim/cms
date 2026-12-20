@@ -175,7 +175,7 @@ fn index_view(
     let by_role =
         (!roles.is_empty()).then(|| state.select("role", t("column.role"), roles.iter().map(role)));
     let filters = view! {
-        {state.input("q", t("users.search"), "search")}
+        {state.input("q", t("users.search"))}
         {state.select("status", t("column.status"), status)}
         {by_role}
     };

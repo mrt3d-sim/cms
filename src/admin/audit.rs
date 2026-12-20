@@ -133,9 +133,9 @@ fn index_view(state: &ListState<AuditSort>, rows: Vec<AuditEvent>, total: i32) -
     let kinds = KINDS.map(|kind| (kind.to_owned(), t(&format!("audit_kind.{kind}"))));
     let filters = view! {
         {state.select("kind", t("audit.kind"), kinds)}
-        {state.input("actor", t("audit.actor"), "search")}
-        {state.input("from", t("revisions.from"), "date")}
-        {state.input("to", t("revisions.to"), "date")}
+        {state.input("actor", t("audit.actor"))}
+        {state.date("from", t("revisions.from"))}
+        {state.date("to", t("revisions.to"))}
     };
     let at = |event: &AuditEvent| {
         let at = when_or(event.at, t("diff.none"));

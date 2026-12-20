@@ -1,6 +1,7 @@
 //! The parts of the pages that run in the browser. Everything else is plain HTML from the server, and every page works
 //! without these: they count, warn, switch the theme and the language, and save somebody a page or a round trip.
 
+mod date;
 mod enhance;
 mod rows;
 mod select;
@@ -26,7 +27,7 @@ use crate::{
 };
 
 #[cfg(feature = "ssr")]
-pub use {enhance::Enhance, select::Select};
+pub use {date::DateField, enhance::Enhance, select::Select};
 
 /// A text in both languages; the style sheet shows the one of `<html lang>`, so a switch needs no request.
 pub fn both(text: Localized) -> AnyView {

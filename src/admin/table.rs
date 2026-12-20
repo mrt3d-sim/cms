@@ -8,7 +8,7 @@ use form_urlencoded::Serializer;
 use leptos::prelude::*;
 use time::OffsetDateTime;
 
-use super::ui::{Item, Kind, button, empty, hidden, link_button, more_menu};
+use super::ui::{Item, Kind, button, date_control, empty, hidden, link_button, more_menu};
 use crate::{
     content::Localized,
     i18n::{author, moment, number, t, tr},
@@ -131,8 +131,20 @@ impl<S: Sort> ListState<S> {
         }
     }
 
-    /// A filter to type in. `kind` is the type of the input.
-    pub fn input(&self, name: &'static str, label: Localized, kind: &'static str) -> AnyView {
+    /// A filter for a day.
+    pub fn date(&self, name: &'static str, label: Localized) -> AnyView {
+        let (id, value) = (format!("filter-{name}"), self.filter(name).to_owned());
+        view! {
+            <div class="filter">
+                <label for=id.clone()>{both(label)}</label>
+                {date_control(id, name.into(), value, false, &[])}
+            </div>
+        }
+        .into_any()
+    }
+
+    /// A filter to type in.
+    pub fn input(&self, name: &'static str, label: Localized) -> AnyView {
         view! {
             <div class="filter">
                 <label for=format!("filter-{name}")>{both(label)}</label>
@@ -140,7 +152,7 @@ impl<S: Sort> ListState<S> {
                     class="input"
                     id=format!("filter-{name}")
                     name=name
-                    type=kind
+                    type="search"
                     value=self.filter(name).to_owned()
                     maxlength="64"
                     autocomplete="off"
@@ -432,7 +444,7 @@ mod tests {
             state.column(same("Time"), By::Time, |_| ().into_any()),
             column(same("More"), |_| ().into_any()).numeric(),
         ];
-        let filters = Some(state.input("who", same("Who"), "search"));
+        let filters = Some(state.input("who", same("Who")));
         let all = List {
             caption: same("All"),
             columns,

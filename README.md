@@ -188,7 +188,7 @@ sees only the items, buttons and pages that the rights of the account allow.
 - **One set of controls** (`src/admin/ui.rs`, `public/app.css`): page head with breadcrumbs, buttons, fields, switches, cards, menus,
   chips and toasts. No page builds its own.
 - **It works without JavaScript.** Every action is a form or a link. The WASM (about 285 kB, 122 kB compressed) only adds comfort: live counters,
-  the warning about unsaved text, the language and theme menus, a listbox in the place of each native select, moving rows without a round
+  the warning about unsaved text, the language and theme menus, a listbox in the place of each native select, a calendar beside each date, moving rows without a round
   trip, questions in a dialog instead of on a page of their own, toasts that go away, and the keys of a menu. Without it a page is in
   Indonesian and follows the theme of the system.
 - **No text gets lost.** A save that fails answers with the same form and what was typed: when somebody else saved first

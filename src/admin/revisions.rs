@@ -129,9 +129,9 @@ fn index_view(
     let option = |document: &&str| ((*document).to_owned(), t(&format!("document.{document}")));
     let filters = view! {
         {state.select("document", t("column.document"), documents.iter().map(option))}
-        {state.input("author", t("column.author"), "search")}
-        {state.input("from", t("revisions.from"), "date")}
-        {state.input("to", t("revisions.to"), "date")}
+        {state.input("author", t("column.author"))}
+        {state.date("from", t("revisions.from"))}
+        {state.date("to", t("revisions.to"))}
     };
     let [rev, ..] = columns();
     let all = List {

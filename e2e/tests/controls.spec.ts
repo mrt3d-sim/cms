@@ -319,3 +319,161 @@ test('a hidden card is published without a script', async ({ cms }) => {
   const bundle = await fetch(`${cms.origin}/api/v1/releases/latest`).then((response) => response.json());
   expect(bundle.app_links.map((card: { visible: boolean }) => card.visible)).toEqual([true, false, true, true]);
 });
+
+/** The day in the calendar that has the focus. */
+const day = (page: Page): Locator => page.locator('.date-dialog td:focus');
+
+test('the calendar works with the keyboard alone', async ({ cms }) => {
+  const page = await cms.signIn('owner');
+  await open(page, '/admin/revisions?from=2026-12-16');
+  const value = page.getByRole('textbox', { name: 'Dari tanggal' });
+  const button = page.locator('.filter', { hasText: 'Dari tanggal' }).getByRole('button');
+  await expect(value).toHaveValue('2026-12-16');
+  await expect(button).toHaveAccessibleName('Pilih tanggal , 16 Desember 2026');
+  await expect(button).toHaveAttribute('aria-haspopup', 'dialog');
+  await expect(page.locator('input[type=date]')).toHaveCount(0);
+
+  await value.focus();
+  await page.keyboard.press('Tab');
+  await expect(button).toBeFocused();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Desember 2026' });
+  await expect(dialog).toBeVisible();
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  const title = dialog.getByRole('heading');
+  await expect(title).toHaveAttribute('aria-live', 'polite');
+  await expect(dialog.getByRole('columnheader').first()).toHaveText('Senin', { useInnerText: true });
+  await expect(dialog.getByRole('gridcell', { selected: true })).toHaveText('16');
+  await expect(day(page)).toHaveText('16');
+
+  for (const [key, to, month] of [
+    ['ArrowRight', '17', 'Desember 2026'],
+    ['ArrowLeft', '16', 'Desember 2026'],
+    ['ArrowDown', '23', 'Desember 2026'],
+    ['ArrowUp', '16', 'Desember 2026'],
+    ['Home', '14', 'Desember 2026'],
+    ['End', '20', 'Desember 2026'],
+    ['PageUp', '20', 'November 2026'],
+    ['PageDown', '20', 'Desember 2026'],
+    ['Shift+PageUp', '20', 'Desember 2025'],
+    ['Shift+PageDown', '20', 'Desember 2026'],
+    ['ArrowDown', '27', 'Desember 2026'],
+    ['ArrowDown', '3', 'Januari 2027'],
+  ] as const) {
+    await page.keyboard.press(key);
+    await expect(title, key).toHaveText(month, { useInnerText: true });
+    await expect(day(page), key).toHaveText(to);
+  }
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.date-dialog:visible')).toHaveCount(0);
+  await expect(button).toBeFocused();
+  await expect(value).toHaveValue('2026-12-16');
+
+  for (const [key, to] of [['Enter', '2026-12-17'], ['Space', '2026-12-18']] as const) {
+    await page.keyboard.press('Space');
+    await expect(day(page)).toBeVisible();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press(key);
+    await expect(button).toBeFocused();
+    await expect(value).toHaveValue(to);
+  }
+  await expect(button).toHaveAccessibleName('Pilih tanggal , 18 Desember 2026');
+
+  // Not modal: Tab leaves it, and it closes.
+  await page.keyboard.press('Enter');
+  await expect(day(page)).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.date-dialog:visible')).toHaveCount(0);
+  // Typing works as in every field, and Enter sends the filter.
+  await value.fill('2026-12-01');
+  await value.press('Enter');
+  await page.waitForURL(/from=2026-12-01/);
+});
+
+test('an access date is chosen by pointer, and not after today', async ({ cms }) => {
+  const page = await cms.signIn('owner');
+  await page.addInitScript(() => localStorage.setItem('lang', 'en'));
+  await open(page, `${STATION}/edit`);
+  await page.locator('summary.row-head').first().click();
+  const value = page.locator('[id="sources[0].accessed"]');
+  await expect(page.getByLabel('Date accessed').first()).toHaveValue(await value.inputValue());
+  const button = value.locator('xpath=following-sibling::button');
+  const dialog = page.locator('.date-dialog:visible');
+  await value.fill('');
+  await button.click();
+
+  // Without a date it opens at today, in Jakarta as on the server.
+  const today = String(new Date(Date.now() + 7 * 3_600_000).getUTCDate());
+  await expect(dialog.locator('[aria-current=date]')).toHaveText(today);
+  await expect(day(page)).toHaveText(today);
+  await page.keyboard.press('ArrowRight');
+  await expect(day(page)).toHaveAttribute('aria-disabled', 'true');
+  await page.keyboard.press('Enter');
+  await day(page).click();
+  await expect(dialog).toBeVisible();
+  await expect(value).toHaveValue('');
+
+  await dialog.getByRole('button', { name: 'Next month' }).click();
+  await dialog.getByRole('button', { name: 'Previous month' }).click();
+  await dialog.getByRole('button', { name: 'Previous month' }).click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('gridcell', { name: '12', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(button).toBeFocused();
+  await expect(value).toHaveValue(/^\d{4}-\d{2}-12$/);
+  await expect(page.locator('.unsaved .chip')).toBeVisible();
+
+  // A click elsewhere closes it.
+  await button.click();
+  await expect(dialog).toBeVisible();
+  await page.locator('h1').click();
+  await expect(dialog).toHaveCount(0);
+
+  // A text that is no date comes back to be corrected.
+  await value.fill('17-12-2026');
+  await page.locator('.bar .btn-primary').click();
+  await hydrated(page);
+  await expect(value).toHaveValue('17-12-2026');
+  await expect(value).toHaveAttribute('aria-invalid', 'true');
+  await expect(value).toHaveAccessibleDescription(/Enter a date like/);
+});
+
+test('the calendar stays in the window and clear of the disclaimer', async ({ cms }) => {
+  const page = await cms.signIn('owner');
+  for (const width of [page.viewportSize()?.width ?? 0, 320]) {
+    await page.setViewportSize({ width, height: 700 });
+    await open(page, `${STATION}/edit`);
+    const rows = page.locator('summary.row-head');
+    for (const at of [0, 1]) await rows.nth(at).click();
+    for (const field of await page.locator('.date:visible').all()) {
+      for (const block of ['start', 'end'] as const) {
+        await field.evaluate((element, to) => element.scrollIntoView({ block: to }), block);
+        await field.getByRole('button').click();
+        const box = await page.locator('.date-dialog:visible').boundingBox();
+        const bar = await page.getByTestId('disclaimer').boundingBox();
+        if (!box || !bar) throw new Error('both are there');
+        expect(box.x, `${width} ${block}`).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width, `${width} ${block}`).toBeLessThanOrEqual(width);
+        expect(box.y, `${width} ${block}`).toBeGreaterThanOrEqual(0);
+        expect(box.y + box.height, `${width} ${block}`).toBeLessThanOrEqual(bar.y);
+        await page.keyboard.press('Escape');
+      }
+    }
+  }
+});
+
+test('without scripts a date is the field of the browser, which carries the value', async ({ cms }) => {
+  const page = await cms.signIn('owner', { javaScriptEnabled: false });
+  await page.goto('/admin/revisions');
+  const from = page.locator('#filter-from');
+  await expect(from).toHaveAttribute('type', 'date');
+  await expect(page.locator('.date > button:visible')).toHaveCount(0);
+  await from.fill('2026-12-01');
+  await page.getByRole('button', { name: 'Terapkan' }).click();
+  await page.waitForURL(/from=2026-12-01/);
+  await expect(from).toHaveValue('2026-12-01');
+  await page.goto(`${STATION}/edit`);
+  const accessed = page.locator('[id="sources[0].accessed"]');
+  await expect(accessed).toHaveAttribute('type', 'date');
+  await expect(accessed).toHaveAttribute('max', /^\d{4}-\d{2}-\d{2}$/);
+});

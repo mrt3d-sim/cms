@@ -192,7 +192,7 @@ fn index_view(
         ],
         rows,
         total,
-        filters: Some(state.input("q", t("roles.search"), "search")),
+        filters: Some(state.input("q", t("roles.search"))),
         empty: t("roles.none"),
         first: None,
     };
