@@ -25,6 +25,8 @@ const LINKS: usize = 8;
 const FOOTER_LINKS: usize = 10;
 const FOOTER_GROUPS: usize = 6;
 
+// The words and marks below are those of `contracts/cms/content-rules.json` in `platform`, which `web` follows too.
+
 /// NFR-23: only the disclaimer may speak about being official, and it is not content.
 const CLAIMS: [&str; 5] = [
     "resmi",
@@ -46,8 +48,7 @@ const DENIED: [&str; 6] = [
     "12 45 metres",
 ];
 
-/// Nothing here is live (`docs/DESIGN.md` of `platform`, "Copy"). Parts of a text in lower case, as in
-/// `test/i18n.test.ts` of `web`, which would refuse the release.
+/// Nothing here is live (`docs/DESIGN.md` of `platform`, "Copy"). Parts of a text in lower case.
 const LIVE: [&str; 6] = [
     "real-time",
     "realtime",
@@ -56,6 +57,13 @@ const LIVE: [&str; 6] = [
     "data asli",
     "operasional",
 ];
+
+const HEADWAY: &str = "headway";
+
+/// Sizes of the station that decision 88 replaced; parts of a text.
+const SUPERSEDED: [&str; 3] = ["300 m", "33.8", "33,8"];
+
+const MARKS: &str = ".,:;!?)…";
 
 /// The labels of the navbar that are shown stand in one line, so together they have a longest length in each language.
 const NAVBAR: usize = 60;
@@ -87,6 +95,12 @@ pub enum Rule {
     SpaceBeforeMark,
     /// "headway" in an Indonesian text.
     Headway,
+    /// The two languages do not have the same `{placeholders}`.
+    Placeholders,
+    /// The time in the value of a fact is written as in the other language.
+    FactTime,
+    /// A part of `SUPERSEDED`.
+    Superseded(&'static str),
     NoEntries,
     KeyFormat,
     KeyRepeated,
@@ -134,6 +148,9 @@ impl fmt::Display for Problem {
             Rule::LiveClaim(words) => write!(f, "has {words:?}, but all data is simulated"),
             Rule::SpaceBeforeMark => f.write_str("has a space before a punctuation mark"),
             Rule::Headway => f.write_str("must say \"selang antar keberangkatan\" for headway"),
+            Rule::Placeholders => f.write_str("has other placeholders than the other language"),
+            Rule::FactTime => f.write_str("must write a time as 05.06 in id and 05:06 in en"),
+            Rule::Superseded(size) => write!(f, "has {size:?}, which decision 88 replaced"),
             Rule::NoEntries => f.write_str("has no entries"),
             Rule::KeyFormat => f.write_str("must be lower-case letters, digits and hyphens"),
             Rule::KeyRepeated => f.write_str("is used twice"),
@@ -230,6 +247,8 @@ impl Found<'_> {
     }
 
     fn text(&mut self, key: &str, text: &Localized, max: usize) {
+        let is_whole = !text.id.trim().is_empty() && !text.en.trim().is_empty();
+        let differs = is_whole && placeholders(&text.id) != placeholders(&text.en);
         for (language, text) in [("id", &text.id), ("en", &text.en)] {
             let language = Some(language);
             if text.trim().is_empty() {
@@ -242,15 +261,18 @@ impl Found<'_> {
             if !is_plain(text) {
                 self.add(key, language, Rule::NotPlainText);
             }
-            let lower = text.to_lowercase();
-            if let Some(claim) = LIVE.into_iter().find(|claim| lower.contains(claim)) {
+            let folded = fold(text);
+            if let Some(claim) = LIVE.into_iter().find(|claim| folded.contains(claim)) {
                 self.add(key, language, Rule::LiveClaim(claim));
             }
             if has_space_before_mark(text) {
                 self.add(key, language, Rule::SpaceBeforeMark);
             }
-            if language == Some("id") && lower.contains("headway") {
+            if language == Some("id") && folded.contains(HEADWAY) {
                 self.add(key, language, Rule::Headway);
+            }
+            if differs {
+                self.add(key, language, Rule::Placeholders);
             }
             let words = words(text);
             let has = |phrase: &&str| words.contains(&format!(" {phrase} "));
@@ -265,6 +287,37 @@ impl Found<'_> {
             if let Some(copied) = crate::copied::find(&words) {
                 self.add(key, language, Rule::Denied(copied.into()));
             }
+        }
+    }
+
+    /// For the label and the value of a fact, not for its note.
+    fn superseded(&mut self, key: &str, text: &Localized) {
+        for (language, text) in [("id", &text.id), ("en", &text.en)] {
+            let folded = fold(text);
+            if let Some(size) = SUPERSEDED.into_iter().find(|size| folded.contains(size)) {
+                self.add(key, Some(language), Rule::Superseded(size));
+            }
+        }
+    }
+
+    fn fact_value(&mut self, key: &str, value: &Localized) {
+        self.text(key, value, FACT_VALUE);
+        self.superseded(key, value);
+        let has = |text: &str, time: &[u8]| {
+            let is_time = |part: &[u8]| {
+                let mut pairs = part.iter().zip(time);
+                pairs.all(|(c, like)| match like {
+                    b'0' => c.is_ascii_digit(),
+                    like => c == like,
+                })
+            };
+            text.as_bytes().windows(time.len()).any(is_time)
+        };
+        if has(&value.id, b"0:0") {
+            self.add(key, Some("id"), Rule::FactTime);
+        }
+        if has(&value.en, b"00.00") {
+            self.add(key, Some("en"), Rule::FactTime);
         }
     }
 
@@ -398,7 +451,8 @@ impl Found<'_> {
                 // Unique in the whole station, not only in the group.
                 self.key(format!("{at}.key"), &fact.key, &mut fact_keys);
                 self.text(&format!("{at}.label"), &fact.label, FACT_LABEL);
-                self.text(&format!("{at}.value"), &fact.value, FACT_VALUE);
+                self.superseded(&format!("{at}.label"), &fact.label);
+                self.fact_value(&format!("{at}.value"), &fact.value);
                 if !source_keys.contains(fact.source.as_str()) {
                     self.add(&format!("{at}.source"), None, Rule::UnknownSource);
                 }
@@ -414,27 +468,65 @@ fn has_space_before_mark(text: &str) -> bool {
     let mut characters = text.chars().peekable();
     while let Some(c) = characters.next() {
         let next = characters.peek();
-        if c.is_whitespace() && next.is_some_and(|next| ".,:;!?)…".contains(*next)) {
+        if c.is_whitespace() && next.is_some_and(|next| MARKS.contains(*next)) {
             return true;
         }
     }
     false
 }
 
+/// Every `{name}` of a text, sorted.
+fn placeholders(text: &str) -> Vec<&str> {
+    let is_name = |name: &&str| {
+        let mut bytes = name.bytes();
+        !name.is_empty() && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    };
+    let parts = text.split('{').skip(1);
+    let names = parts.filter_map(|part| part.split_once('}').map(|(name, _)| name));
+    let mut names: Vec<_> = names.filter(is_name).collect();
+    names.sort_unstable();
+    names
+}
+
+/// A text in lower case in which the lists above find what a reader sees: without marks on letters, full-width letters
+/// as ASCII, one kind of hyphen, and one space for any white space.
+///
+/// shortcut: letters of other scripts that look the same (Cyrillic "о") stay; an editor is trusted, so add a table of
+/// them only when somebody gets around the rules on purpose.
+fn fold(text: &str) -> String {
+    let lower = text.to_lowercase();
+    let letters = lower.chars().filter_map(|c| match c {
+        '\u{300}'..='\u{36f}'
+        | '\u{1ab0}'..='\u{1aff}'
+        | '\u{1dc0}'..='\u{1dff}'
+        | '\u{20d0}'..='\u{20ff}'
+        | '\u{fe20}'..='\u{fe2f}' => None,
+        '\u{17f}' => Some('s'),
+        '\u{2010}' | '\u{2011}' => Some('-'),
+        '\u{ff01}'..='\u{ff5e}' => char::from_u32(u32::from(c) - 0xfee0),
+        _ => Some(c),
+    });
+    let letters: String = letters.collect();
+    letters.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// The words of a text in lower case, with one space around each: "Tidak resmi!" is " tidak resmi ".
 pub(crate) fn words(text: &str) -> String {
-    let lower = text.to_lowercase();
-    let words: Vec<_> = lower
+    let folded = fold(text);
+    let words: Vec<_> = folded
         .split(|c: char| !c.is_alphanumeric())
         .filter(|word| !word.is_empty())
         .collect();
     format!(" {} ", words.join(" "))
 }
 
+/// Nothing to see, or an empty place that is not white space. More than the shared rules name.
 fn is_hidden(c: char) -> bool {
     c.is_control()
-        || matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
-            | '\u{2060}'..='\u{206f}' | '\u{feff}')
+        || matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}'
+            | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}'
+            | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
 }
 
 /// No control character (a line break is one), none that is invisible and could hide a word, and no HTML tag.
@@ -446,7 +538,7 @@ fn is_plain(text: &str) -> bool {
 }
 
 /// `FactKey` in the contract.
-fn is_key(key: &str) -> bool {
+pub(crate) fn is_key(key: &str) -> bool {
     key.starts_with(|c: char| c.is_ascii_lowercase())
         && key
             .bytes()
@@ -454,13 +546,14 @@ fn is_key(key: &str) -> bool {
 }
 
 /// An https address or a path on the site, as `LinkTarget` in the contract: a browser reads `//host` and `/\host` as
-/// another site.
+/// another site. Stricter than the contract: the address has a host, and no name before an `@` that looks like one.
 fn is_address(text: &str) -> bool {
     let rest = match text.strip_prefix('/') {
         Some(path) => Some(path).filter(|path| !path.starts_with('/')),
-        None => text
-            .strip_prefix("https://")
-            .filter(|rest| !rest.is_empty()),
+        None => text.strip_prefix("https://").filter(|rest| {
+            let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+            !host.is_empty() && !host.contains('@')
+        }),
     };
     rest.is_some_and(|rest| {
         !rest.contains(|c: char| c == '\\' || c.is_whitespace() || is_hidden(c))
@@ -706,6 +799,158 @@ mod tests {
         assert_eq!(rules("<b>official metromini ".repeat(4).as_str()).len(), 4);
     }
 
+    /// What a text can hold that looks like a word or a space of the rules and is not, for a search of exact letters.
+    #[test]
+    fn look_alikes_do_not_hide_a_word() {
+        for (text, rule) in [
+            // A line under the r, the capital I of Turkish, a long s, full-width letters.
+            ("Not r\u{332}esmi", Rule::OfficialClaim("resmi")),
+            ("OFF\u{130}C\u{130}AL", Rule::OfficialClaim("official")),
+            ("re\u{17f}mi", Rule::OfficialClaim("resmi")),
+            (
+                "\u{ff4f}\u{ff46}\u{ff46}\u{ff49}\u{ff43}\u{ff49}\u{ff41}\u{ff4c}",
+                Rule::OfficialClaim("official"),
+            ),
+            ("Data\u{a0}nyata", Rule::LiveClaim("data nyata")),
+            ("live  data", Rule::LiveClaim("live data")),
+            ("real\u{2011}time", Rule::LiveClaim("real-time")),
+        ] {
+            assert_eq!(rules(text), [rule], "{text:?}");
+        }
+    }
+
+    #[test]
+    fn invisible_characters_are_not_plain() {
+        for c in [
+            '\u{85}',
+            '\u{34f}',
+            '\u{61c}',
+            '\u{115f}',
+            '\u{1160}',
+            '\u{17b4}',
+            '\u{180e}',
+            '\u{2800}',
+            '\u{3164}',
+            '\u{fe0f}',
+            '\u{feff}',
+            '\u{ffa0}',
+            '\u{fffa}',
+            '\u{1d173}',
+            '\u{e0041}',
+            '\u{e0100}',
+        ] {
+            assert_eq!(rules(&format!("a{c}b")), [Rule::NotPlainText], "{c:?}");
+        }
+    }
+
+    const SHARED: &str = include_str!("../tests/fixtures/content-rules.json");
+
+    fn shared() -> serde_json::Value {
+        serde_json::from_str(SHARED).unwrap()
+    }
+
+    fn strings(list: &serde_json::Value) -> Vec<&str> {
+        let list = list.as_array().unwrap().iter();
+        list.map(|text| text.as_str().unwrap()).collect()
+    }
+
+    /// The name of a rule on a text in the shared file.
+    fn id_of(rule: &Rule) -> &'static str {
+        match rule {
+            Rule::Empty => "empty",
+            Rule::NotPlainText => "not_plain",
+            Rule::OfficialClaim(_) => "official_claim",
+            Rule::Denied(_) => "denied",
+            Rule::LiveClaim(_) => "live_claim",
+            Rule::SpaceBeforeMark => "space_before_mark",
+            Rule::Headway => "headway",
+            Rule::Placeholders => "placeholders",
+            Rule::FactTime => "fact_time",
+            Rule::Superseded(_) => "superseded",
+            other => panic!("{other:?} is not a rule of the shared file"),
+        }
+    }
+
+    #[test]
+    fn the_cases_of_the_shared_rules() {
+        let shared = shared();
+        for list in ["cases", "fact_value_cases"] {
+            for case in shared[list].as_array().unwrap() {
+                let side = |language: &str| case[language].as_str().unwrap().to_owned();
+                let text = Localized {
+                    id: side("id"),
+                    en: side("en"),
+                };
+                let mut found = Found {
+                    document: "station.BHI",
+                    problems: Vec::new(),
+                };
+                match list {
+                    "cases" => found.text("a", &text, FACT_VALUE),
+                    _ => found.fact_value("a", &text),
+                }
+                let found: BTreeSet<_> = found.problems.iter().map(|p| id_of(&p.rule)).collect();
+                let broken: BTreeSet<_> = strings(&case["broken"]).into_iter().collect();
+                assert_eq!(found, broken, "{case}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_lists_are_those_of_the_shared_rules() {
+        let shared = shared();
+        let rules = &shared["rules"];
+        assert_eq!(strings(&rules["official_claim"]["words"]), CLAIMS);
+        assert_eq!(strings(&rules["denied"]["words"]), DENIED);
+        assert_eq!(strings(&rules["live_claim"]["parts"]), LIVE);
+        assert_eq!(strings(&rules["headway"]["parts"]), [HEADWAY]);
+        assert_eq!(strings(&rules["superseded"]["parts"]), SUPERSEDED);
+        assert_eq!(rules["space_before_mark"]["marks"], MARKS);
+        assert_eq!(shared["navbar_labels"]["max"], NAVBAR);
+        for list in strings(&shared["visible_needed"]["lists"]) {
+            let hide = |body: &mut Body| match body {
+                Body::Links(links) => links.iter_mut().for_each(|link| link.visible = false),
+                _ => panic!("links"),
+            };
+            let found = of_seed(list, hide);
+            assert!(matches!(&found[..], [(_, Rule::NoneVisible)]), "{found:?}");
+        }
+        for range in strings(&rules["not_plain"]["invisible"]) {
+            let (first, last) = range.split_once('-').unwrap_or((range, range));
+            let code = |hex| u32::from_str_radix(hex, 16).unwrap();
+            for c in (code(first)..=code(last)).filter_map(char::from_u32) {
+                assert!(is_hidden(c), "{c:?}");
+            }
+        }
+        // `id_of` names them all.
+        assert_eq!(rules.as_object().unwrap().len(), 10);
+    }
+
+    #[test]
+    fn the_shared_rules_are_those_of_platform() {
+        let file = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../platform/contracts/cms/content-rules.json"
+        );
+        match std::fs::read_to_string(file) {
+            Ok(text) => assert_eq!(SHARED, text, "copy it to tests/fixtures/"),
+            Err(_) => assert!(std::env::var("CMS_REQUIRE_PLATFORM").is_err(), "{file}"),
+        }
+    }
+
+    #[test]
+    fn rules_of_a_fact_hold_for_its_label_and_value() {
+        let found = after(|s| {
+            let fact = &mut s.groups[0].facts[0];
+            fact.label = both("300\u{a0}m 05:06 05.06");
+            fact.value = both("300 m");
+            fact.note = Some(both("300 m 05:06 05.06"));
+        });
+        let superseded = Rule::Superseded("300 m");
+        let at = |part: &str| (format!("groups[0].facts[0].{part}"), superseded.clone());
+        assert_eq!(found, [at("label"), at("label"), at("value"), at("value")]);
+    }
+
     #[test]
     fn source_urls() {
         for url in [
@@ -837,6 +1082,7 @@ mod tests {
             "/#facts",
             "/a/b?c=d",
             "https://github.com/mrt3d-sim/web#licence",
+            "https://example.org?q=@x",
         ] {
             assert_eq!(links(|l| l[0].target = address(href)), [], "{href}");
         }
@@ -854,6 +1100,9 @@ mod tests {
             "/a\\b",
             "https:\\\\example.org",
             "https://example.org\\@evil.example",
+            "https://example.org@evil.example/",
+            "https:///example.org",
+            "https://?a",
             " /a",
             "/a b",
             "/a\n",

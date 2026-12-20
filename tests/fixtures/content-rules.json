@@ -1,0 +1,173 @@
+{
+  "about": "What the texts of the landing page may not say. cms refuses a document that breaks a rule and web refuses the bundle in its tests; each has a copy of this file and runs the cases. A rule judges one text in both languages. Change it here first.",
+  "rules": {
+    "empty": {
+      "about": "Both languages have a text that is not only white space."
+    },
+    "not_plain": {
+      "about": "No line break or other control character, no invisible character, no HTML tag: a < before a letter, /, ! or ?.",
+      "invisible": [
+        "00AD",
+        "200B-200F",
+        "2028-202E",
+        "2060-206F",
+        "FEFF"
+      ]
+    },
+    "official_claim": {
+      "about": "Only the disclaimer speaks about being official (NFR-23). Whole words, any case.",
+      "words": [
+        "resmi",
+        "official",
+        "officially",
+        "unofficial",
+        "unofficially"
+      ]
+    },
+    "denied": {
+      "about": "Parts of another station's text that stand on the source page by mistake (decision 199). Whole words, any case; every character that is not a letter or digit counts as one space.",
+      "words": [
+        "metromini",
+        "b85",
+        "s72",
+        "12 45 m",
+        "12 45 meter",
+        "12 45 metres"
+      ]
+    },
+    "live_claim": {
+      "about": "Nothing here is live. Anywhere in the text, any case.",
+      "parts": [
+        "real-time",
+        "realtime",
+        "data nyata",
+        "live data",
+        "data asli",
+        "operasional"
+      ]
+    },
+    "space_before_mark": {
+      "about": "No white space before one of these.",
+      "marks": ".,:;!?)…"
+    },
+    "headway": {
+      "about": "Indonesian says \"selang antar keberangkatan\". Anywhere in the Indonesian text, any case.",
+      "parts": [
+        "headway"
+      ]
+    },
+    "placeholders": {
+      "about": "A placeholder is { }, with letters, digits or _ of ASCII between. Both languages have the same ones, equally often, in any order."
+    },
+    "fact_time": {
+      "about": "Only the value of a station fact. Indonesian writes a time with a dot, English with a colon: no digit:digit in Indonesian, no two digits, dot, two digits in English."
+    },
+    "superseded": {
+      "about": "Only the label and the value of a station fact, not its note: sizes that decision 88 replaced. Anywhere in the text.",
+      "parts": [
+        "300 m",
+        "33.8",
+        "33,8"
+      ]
+    }
+  },
+  "navbar_labels": {
+    "about": "Characters of all visible navbar labels together, in each language.",
+    "max": 60
+  },
+  "visible_needed": {
+    "about": "Lists with at least one visible entry.",
+    "lists": [
+      "navbar",
+      "app_links"
+    ]
+  },
+  "pinned_facts": {
+    "about": "Facts whose value, source or note a decision of the owner pins. The admin says so beside them. A test of web (test/station-facts.test.ts) compares the values: whoever changes one needs a new decision and a change of that test in the same step, or the CI of web goes red after publishing.",
+    "facts": [
+      {
+        "station": "BHI",
+        "key": "street-concourse",
+        "decision": 87
+      },
+      {
+        "station": "BHI",
+        "key": "concourse-platform",
+        "decision": 87
+      },
+      {
+        "station": "BHI",
+        "key": "dimensions",
+        "decision": 88
+      },
+      {
+        "station": "BHI",
+        "key": "concourse-depth",
+        "decision": 89
+      },
+      {
+        "station": "BHI",
+        "key": "platform-depth",
+        "decision": 89
+      }
+    ]
+  },
+  "cases": [
+    {"id": "Judul", "en": "Title", "broken": []},
+    {"id": "", "en": "Title", "broken": ["empty"]},
+    {"id": "Judul", "en": " \u00a0", "broken": ["empty"]},
+    {"id": "Halaman resmi", "en": "A page", "broken": ["official_claim"]},
+    {"id": "Tidak resmi.", "en": "A page", "broken": ["official_claim"]},
+    {"id": "Halaman", "en": "The OFFICIAL page", "broken": ["official_claim"]},
+    {"id": "Halaman", "en": "non-official", "broken": ["official_claim"]},
+    {"id": "Halaman", "en": "unofficially", "broken": ["official_claim"]},
+    {"id": "Diresmikan 2019", "en": "the office", "broken": []},
+    {"id": "Bus Metromini", "en": "A bus", "broken": ["denied"]},
+    {"id": "rute B85", "en": "A route", "broken": ["denied"]},
+    {"id": "Rute S72", "en": "A route", "broken": ["denied"]},
+    {"id": "12,45 m", "en": "A height", "broken": ["denied"]},
+    {"id": "Tinggi", "en": "12.45 metres", "broken": ["denied"]},
+    {"id": "Depo Lebak Bulus", "en": "An elevated station", "broken": []},
+    {"id": "Stasiun layang", "en": "at 12.45", "broken": []},
+    {"id": "Waktu", "en": "In real-time", "broken": ["live_claim"]},
+    {"id": "Waktu", "en": "Realtime view", "broken": ["live_claim"]},
+    {"id": "DATA NYATA", "en": "Data", "broken": ["live_claim"]},
+    {"id": "Data", "en": "The live database", "broken": ["live_claim"]},
+    {"id": "data asli", "en": "Data", "broken": ["live_claim"]},
+    {"id": "Jam operasional.", "en": "Hours", "broken": ["live_claim"]},
+    {"id": "Waktu nyata", "en": "Live view", "broken": []},
+    {"id": "Panel operasi", "en": "operations dashboard", "broken": []},
+    {"id": "Satu .", "en": "One.", "broken": ["space_before_mark"]},
+    {"id": "Satu", "en": "a , b", "broken": ["space_before_mark"]},
+    {"id": "Satu", "en": "Why\u00a0?", "broken": ["space_before_mark"]},
+    {"id": "Satu", "en": "(see 3 )", "broken": ["space_before_mark"]},
+    {"id": "Satu", "en": "more …", "broken": ["space_before_mark"]},
+    {"id": "a (b)", "en": "05:06 – 23:31", "broken": []},
+    {"id": "Satu. Dua", "en": "…", "broken": []},
+    {"id": "Headway 5 menit", "en": "Headway 5 min", "broken": ["headway"]},
+    {"id": "Selang antar keberangkatan 5 menit", "en": "Headway 5 min", "broken": []},
+    {"id": "Diakses {date}", "en": "Accessed", "broken": ["placeholders"]},
+    {"id": "Halo", "en": "Hello {name}", "broken": ["placeholders"]},
+    {"id": "{a} dan {b}", "en": "{a} and {c}", "broken": ["placeholders"]},
+    {"id": "{a}", "en": "{a} {a}", "broken": ["placeholders"]},
+    {"id": "{b} dan {a}", "en": "{a} and {b}", "broken": []},
+    {"id": "{ a } {}", "en": "a {-}", "broken": []},
+    {"id": "<b>x", "en": "x", "broken": ["not_plain"]},
+    {"id": "x", "en": "a</b>", "broken": ["not_plain"]},
+    {"id": "x", "en": "<!-- -->", "broken": ["not_plain"]},
+    {"id": "a\nb", "en": "x", "broken": ["not_plain"]},
+    {"id": "x", "en": "a\tb", "broken": ["not_plain"]},
+    {"id": "res\u200bmi", "en": "x", "broken": ["not_plain"]},
+    {"id": "x", "en": "a\u202eb", "broken": ["not_plain"]},
+    {"id": "< 5 menit", "en": "a > b, A & B", "broken": []},
+    {"id": "Halaman resmi Metromini", "en": "A page", "broken": ["official_claim", "denied"]}
+  ],
+  "fact_value_cases": [
+    {"id": "05.06 dan 23.31", "en": "05:06 and 23:31", "broken": []},
+    {"id": "05:06", "en": "05:06", "broken": ["fact_time"]},
+    {"id": "05.06", "en": "05.06", "broken": ["fact_time"]},
+    {"id": "300 m x 20 m", "en": "300 m x 20 m", "broken": ["superseded"]},
+    {"id": "33,8 m", "en": "33.8 m", "broken": ["superseded"]},
+    {"id": "400 m × 20 m", "en": "400 m × 20 m", "broken": []}
+  ]
+}
