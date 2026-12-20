@@ -43,7 +43,7 @@ fn hashes(words: &str) -> impl Iterator<Item = Hash> {
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::BTreeSet, env, fs, path::Path};
+    use std::{collections::BTreeSet, env, fs};
 
     use super::*;
     use crate::validate::words;
@@ -58,9 +58,8 @@ mod tests {
     /// The hashes of the description as `copied.sha256` has them. What stands before the first heading (a line that ends
     /// with a colon) and the headings are not part of it. The rest is one text, as if the whole page was pasted.
     fn hashes_of_the_file() -> Option<BTreeSet<String>> {
-        let default = "../_research/reference/bhi-2026-12-16/text/station-description.md";
-        let file = env::var("CMS_DENY_SOURCE").unwrap_or(default.into());
-        let text = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).ok()?;
+        let file = env::var("CMS_DENY_SOURCE").ok()?;
+        let text = fs::read_to_string(file).expect("CMS_DENY_SOURCE names a file");
         let is_heading = |line: &&str| line.trim_end().ends_with(':');
         let lines = text.lines().skip_while(|line| !is_heading(line));
         let description: Vec<_> = lines.filter(|line| !is_heading(line)).collect();
@@ -94,7 +93,7 @@ mod tests {
     #[test]
     fn the_stored_hashes_are_those_of_the_description() {
         let Some(hashes) = hashes_of_the_file() else {
-            eprintln!("skipped: the description is not on this machine");
+            eprintln!("skipped: CMS_DENY_SOURCE is not set");
             return;
         };
         let stored: Vec<_> = include_str!("copied.sha256").lines().collect();
@@ -105,7 +104,7 @@ mod tests {
     #[test]
     #[ignore = "prints the content of copied.sha256"]
     fn print_hashes() {
-        for hash in hashes_of_the_file().expect("CMS_DENY_SOURCE names the description") {
+        for hash in hashes_of_the_file().expect("CMS_DENY_SOURCE is set") {
             println!("{hash}");
         }
     }
