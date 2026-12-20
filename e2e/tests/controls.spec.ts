@@ -327,7 +327,7 @@ test('the calendar works with the keyboard alone', async ({ cms }) => {
   const page = await cms.signIn('owner');
   await open(page, '/admin/revisions?from=2026-12-16');
   const value = page.getByRole('textbox', { name: 'Dari tanggal' });
-  const button = page.locator('.filter', { hasText: 'Dari tanggal' }).getByRole('button');
+  const button = page.locator('.filter', { hasText: 'Dari tanggal' }).locator('.date > button');
   await expect(value).toHaveValue('2026-12-16');
   await expect(button).toHaveAccessibleName('Pilih tanggal , 16 Desember 2026');
   await expect(button).toHaveAttribute('aria-haspopup', 'dialog');
@@ -342,7 +342,7 @@ test('the calendar works with the keyboard alone', async ({ cms }) => {
   await expect(button).toHaveAttribute('aria-expanded', 'true');
   const title = dialog.getByRole('heading');
   await expect(title).toHaveAttribute('aria-live', 'polite');
-  await expect(dialog.getByRole('columnheader').first()).toHaveText('Senin', { useInnerText: true });
+  await expect(dialog.getByRole('columnheader').first()).toHaveAccessibleName('Senin');
   await expect(dialog.getByRole('gridcell', { selected: true })).toHaveText('16');
   await expect(day(page)).toHaveText('16');
 
@@ -409,7 +409,7 @@ test('an access date is chosen by pointer, and not after today', async ({ cms })
   await page.keyboard.press('ArrowRight');
   await expect(day(page)).toHaveAttribute('aria-disabled', 'true');
   await page.keyboard.press('Enter');
-  await day(page).click();
+  await day(page).click({ force: true });
   await expect(dialog).toBeVisible();
   await expect(value).toHaveValue('');
 
@@ -444,11 +444,11 @@ test('the calendar stays in the window and clear of the disclaimer', async ({ cm
     await page.setViewportSize({ width, height: 700 });
     await open(page, `${STATION}/edit`);
     const rows = page.locator('summary.row-head');
-    for (const at of [0, 1]) await rows.nth(at).click();
+    for (const at of [0, 1]) await rows.nth(at).click({ position: { x: 12, y: 12 } });
     for (const field of await page.locator('.date:visible').all()) {
       for (const block of ['start', 'end'] as const) {
         await field.evaluate((element, to) => element.scrollIntoView({ block: to }), block);
-        await field.getByRole('button').click();
+        await field.locator('> button').click();
         const box = await page.locator('.date-dialog:visible').boundingBox();
         const bar = await page.getByTestId('disclaimer').boundingBox();
         if (!box || !bar) throw new Error('both are there');
