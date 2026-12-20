@@ -22,7 +22,9 @@ export const WEB_FILE = new URL('../../web/src/content/bundle.json', import.meta
 export const dsn = (database: string): string => `postgres://mrt3d@${DATABASE}:5432/${database}?sslmode=disable`;
 
 export function docker(args: readonly string[], input?: string | Buffer): string {
-  return execFileSync('docker', args, { encoding: 'utf8', input, stdio: ['pipe', 'pipe', 'pipe'] }).trim();
+  // The time limit of a test cannot stop a call that blocks.
+  const timeout = 120_000;
+  return execFileSync('docker', args, { encoding: 'utf8', input, stdio: ['pipe', 'pipe', 'pipe'], timeout }).trim();
 }
 
 /** Every container of a run carries the name of the network as a label. */
