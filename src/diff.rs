@@ -5,7 +5,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::content::{Body, Footer, Link, Localized, StationFacts, TEXTS};
+use crate::{
+    content::{Body, Footer, Link, Localized, StationFacts, TEXTS},
+    validate::is_key,
+};
 
 #[derive(Debug, PartialEq)]
 pub struct Change {
@@ -56,8 +59,8 @@ fn fields(document: &str, body: &Body) -> Vec<(Field, String)> {
                 found.text(field.key.into(), texts.0.get(field.key).unwrap_or(&missing));
             }
         }
-        Body::Links(links) if document == "app_links" => found.links("cards", "", links),
-        Body::Links(links) => found.links("links", "", links),
+        Body::Links(links) if document == "app_links" => found.links("cards", None, links),
+        Body::Links(links) => found.links("links", None, links),
         Body::Order(chapters) => found.plain("chapters".into(), &chapters.join(", ")),
         Body::Footer(footer) => found.footer(footer),
         Body::Station(station) => found.station(station),
@@ -79,16 +82,14 @@ impl Fields {
     }
 
     /// `group`: for links whose key is unique only in their group.
-    fn links(&mut self, list: &str, group: &str, links: &[Link]) {
+    fn links(&mut self, list: &str, group: Option<&str>, links: &[Link]) {
         let names = names(links.iter().map(|link| &link.key));
-        match group {
-            "" => self.plain(list.into(), &names.join(", ")),
-            _ => self.plain(format!("groups.{group}.links"), &names.join(", ")),
-        }
+        let order = group.map_or(list.into(), |group| format!("groups.{group}.links"));
+        self.plain(order, &names.join(", "));
         for (name, link) in names.iter().zip(links) {
             let at = match group {
-                "" => format!("{list}.{name}"),
-                _ => format!("{list}.{group}/{name}"),
+                None => format!("{list}.{name}"),
+                Some(group) => format!("{list}.{group}/{name}"),
             };
             self.text(format!("{at}.label"), &link.label);
             if let Some(description) = &link.description {
@@ -115,7 +116,7 @@ impl Fields {
         for (name, group) in groups.iter().zip(&footer.groups) {
             self.text(format!("groups.{name}.title"), &group.title);
             self.visible(&format!("groups.{name}"), group.visible);
-            self.links("links", name, &group.links);
+            self.links("links", Some(name), &group.links);
         }
     }
 
@@ -148,13 +149,20 @@ impl Fields {
     }
 }
 
-/// The keys of a list; a draft can have empty and repeated ones, which get their number.
+/// The keys of a list. A draft can have empty and repeated ones, which get their number, and malformed ones, which get
+/// quotes: so two entries never have the same name, and two lists never the same order.
 fn names<'a>(keys: impl Iterator<Item = &'a String>) -> Vec<String> {
     let mut used = BTreeSet::new();
     keys.enumerate()
-        .map(|(i, key)| match key.is_empty() || !used.insert(key) {
-            true => format!("{key}#{}", i + 1),
-            false => key.clone(),
+        .map(|(i, key)| {
+            let name = match key.is_empty() || is_key(key) {
+                true => key.clone(),
+                false => format!("{key:?}"),
+            };
+            match key.is_empty() || !used.insert(key) {
+                true => format!("{name}#{}", i + 1),
+                false => name,
+            }
         })
         .collect()
 }
@@ -162,7 +170,7 @@ fn names<'a>(keys: impl Iterator<Item = &'a String>) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::content::{Fact, FactGroup, FactSource, from_bundle};
+    use crate::content::{Fact, FactGroup, FactSource, FooterGroup, from_bundle};
 
     fn both(text: &str) -> Localized {
         Localized {
@@ -273,6 +281,44 @@ mod tests {
         let mut two = one.clone();
         two.groups[0].facts[2].source = "other".into();
         assert_eq!(changes(&one, &two), ["facts.x#3.source: site -> other"]);
+    }
+
+    /// A draft can have any text as a key.
+    #[test]
+    fn odd_keys_do_not_mix_up_fields() {
+        let keys: [&[&str]; 7] = [
+            &["", "#1"],
+            &["#2", ""],
+            &["x", "x", "x#2"],
+            &["a, b"],
+            &["a", "b"],
+            &["x\"", "x\""],
+            &["\"#1", ""],
+        ];
+        for (i, one) in keys.iter().enumerate() {
+            let one = station(&[("g", one)]);
+            assert_eq!(changes(&one, &one), [""; 0]);
+            for other in &keys[i + 1..] {
+                let other = station(&[("g", other)]);
+                assert!(changes(&one, &other)[0].starts_with("groups.g.facts: "));
+            }
+        }
+        let footer = |group: &str, link: &str| {
+            let mut footer = Footer::default();
+            let link = Link {
+                key: link.into(),
+                ..Default::default()
+            };
+            footer.groups.push(FooterGroup {
+                key: group.into(),
+                links: vec![link],
+                ..Default::default()
+            });
+            fields("footer", &Body::Footer(footer))
+        };
+        let last = |fields: Vec<(Field, String)>| fields.last().unwrap().0.0.clone();
+        assert_eq!(last(footer("a", "b")), "links.a/b.visible");
+        assert_ne!(last(footer("a/b", "c")), last(footer("a", "b/c")));
     }
 
     /// Every field counts: no two different documents may look the same.
