@@ -43,6 +43,28 @@ test('counts as the server does, shows every problem at its field and saves an i
   await expect(en).toBeFocused();
 });
 
+test('what the tests of the landing page refuse is said at its field and cannot be published', async ({ cms }) => {
+  const page = await cms.signIn('owner');
+  await page.goto(EDIT);
+  await field(page, 'hero.title', 'id').fill('Data nyata, headway 5 menit .');
+  await page.getByRole('button', { name: 'Simpan draf' }).click();
+  const title = field(page, 'hero.title', 'id');
+  await expect(title).toHaveAccessibleDescription(/Hapus “data nyata”/);
+  await expect(title).toHaveAccessibleDescription(/Hapus spasi sebelum tanda baca/);
+  await expect(title).toHaveAccessibleDescription(/Tulis “selang antar keberangkatan”/);
+  await page.goto('/admin/content/navbar/edit');
+  await hydrated(page);
+  for (const at of [0, 1, 2]) {
+    await page.locator('summary .row-name').nth(at).click();
+    await field(page, `links[${at}].label`, 'en').fill('A label of many letters');
+  }
+  await page.getByRole('button', { name: 'Simpan draf' }).click();
+  await expect(page.locator('#links-advice')).toContainText('(English): bersama 72 karakter, paling banyak 60');
+  await page.goto('/admin/publish');
+  await expect(page.getByText('Belum dapat diterbitkan, masalah: 4')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Terbitkan/ })).toHaveCount(0);
+});
+
 test('asks before typed text is left behind', async ({ cms }) => {
   const page = await cms.signIn('editor');
   await page.goto(EDIT);

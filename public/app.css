@@ -763,7 +763,7 @@ main {
 /* The parts of a page stand below each other with one distance. */
 main > * + *,
 #editor > * + *,
-main > form > * + * {
+main > form:where(:not(.form, .card)) > * + * {
   margin-top: var(--space-4);
 }
 
