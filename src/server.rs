@@ -5,9 +5,9 @@ use std::{sync::Arc, time::Duration};
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, RawQuery, State},
-    http::StatusCode,
+    http::{HeaderValue, StatusCode, header::X_CONTENT_TYPE_OPTIONS},
     middleware,
-    response::Redirect,
+    response::{Redirect, Response},
     routing::get,
 };
 use serde_json::{Value, json};
@@ -86,7 +86,15 @@ pub fn router(pool: PgPool, config: Config) -> Router {
             admin::with_config,
         ))
         .with_state(app)
+        .layer(middleware::map_response(no_sniff))
         .layer(middleware::from_fn(log::request_id))
+}
+
+/// No browser may take an answer for another type than it says.
+async fn no_sniff(mut response: Response) -> Response {
+    let value = HeaderValue::from_static("nosniff");
+    response.headers_mut().insert(X_CONTENT_TYPE_OPTIONS, value);
+    response
 }
 
 /// Decision 225. The query is for the admin: other apps hand over the language and the theme in it.

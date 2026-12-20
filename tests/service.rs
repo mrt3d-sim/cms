@@ -162,6 +162,7 @@ fn check(contract: &Value, path: &str, response: &Response) -> (String, String) 
             .unwrap_or_else(|e| panic!("{path} {name}: {e}"));
     }
     assert!((1..=64).contains(&response.header("x-request-id").len()));
+    assert_eq!(response.header("x-content-type-options"), "nosniff");
     (path.into(), status)
 }
 

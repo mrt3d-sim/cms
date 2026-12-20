@@ -8,7 +8,7 @@ use axum::{
     extract::{Request, State},
     http::{
         HeaderMap, HeaderValue, StatusCode,
-        header::{CACHE_CONTROL, CONTENT_SECURITY_POLICY, REFERRER_POLICY, X_CONTENT_TYPE_OPTIONS},
+        header::{CACHE_CONTROL, CONTENT_SECURITY_POLICY, REFERRER_POLICY},
     },
     middleware::{self, Next},
     response::Response,
@@ -61,9 +61,8 @@ pub fn assets(site: &str) -> Router<App> {
         )
         .route_layer(middleware::from_fn(async |request: Request, next: Next| {
             let mut response = next.run(request).await;
-            let headers = response.headers_mut();
-            headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
-            headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+            let no_cache = HeaderValue::from_static("no-cache");
+            response.headers_mut().insert(CACHE_CONTROL, no_cache);
             response
         }))
 }
@@ -114,7 +113,6 @@ fn set_headers(policy: &str) {
     let policy = HeaderValue::from_str(&policy).expect("an origin and a nonce are ASCII");
     let response = expect_context::<ResponseOptions>();
     response.insert_header(CONTENT_SECURITY_POLICY, policy);
-    response.insert_header(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     response.insert_header(REFERRER_POLICY, HeaderValue::from_static("strict-origin"));
 }
 
