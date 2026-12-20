@@ -24,7 +24,7 @@ Status: M6: content (bundle version 2), validation, drafts, releases, delivery A
 - `cargo test --locked` — tests; `CMS_TEST_POSTGRES_DSN`, `CMS_TEST_AMQP_URL`, `CMS_REQUIRE_INFRA`, `CMS_REQUIRE_PLATFORM` are in SETUP.md, with a way to run all of this in a container when Rust is not installed
 - `cargo deny check` — advisories and licences
 - `docker build -t cms .` — image, with the WASM; without Docker, SETUP.md has the steps
-- `cd e2e && pnpm e2e` — the images `cms` and `auth` in a browser; `pnpm typecheck`; `pnpm sync:upstream [--check]` — tokens, gRPC contract and mark from the siblings
+- `cd e2e && pnpm e2e` — the images `cms` and `auth` in a browser; `CMS_IMAGE`, `AUTH_IMAGE` and `CMS_E2E_NAME` choose the images and container names; `pnpm typecheck`; `pnpm sync:upstream [--check]` — tokens, gRPC contract and mark from the siblings
 - `bash ../platform/scripts/check-secrets.sh .` — run before every commit
 
 Full stack: `make up` from `../platform`.
@@ -54,9 +54,10 @@ Platform docs (same private repo): `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/
 - A set-up or invitation link appears only in the answer to the form that made it: never in a redirect, an address, a log or a second page.
 - CORS is per route: only the routes in `public` of `src/server.rs` (health, releases) may be read by other origins. Never the preview, sign-in or admin.
 - Every action of the admin is a form or a link that works without WASM; an island only adds comfort. A save that is refused answers with the form and the typed text. No Leptos server functions (see `src/admin/mod.rs`).
-- The library compiles twice: `ssr` (server) and `hydrate` (browser). Only `content`, `validate`, `icons` and `islands` reach the browser; nothing of the server may.
+- The library compiles twice: `ssr` (server) and `hydrate` (browser). Only `content`, `validate`, `icons` and `islands` (with `src/islands/`) reach the browser; nothing of the server may.
 - UI texts are in `i18n/id.json` and `en.json`, both in every page; the few with sign-in wording are in `src/auth/i18n/`; the tests find a missing or unused key. Every page goes through `admin::page`, which has the disclaimer and the security headers.
 - `public/tokens.css` is a copy of `platform/design/tokens.css`; never edit it here.
+- Pages use the controls in `src/admin/ui.rs`; never build a button, field or page head by hand.
 - View functions return `AnyView`: the nested types of Leptos otherwise exhaust the linker.
 - Logs: `ts`, `level`, `service`, `msg`, `request_id` (ADR 0012); every 5xx logs its cause.
 - No internal MRT hosts or databases. Station facts only from public MRT Jakarta sites, each with its source. Never copy the "Tentang Stasiun" text into the repo; `src/copied.sha256` has only hashes of it.
@@ -67,7 +68,7 @@ Platform docs (same private repo): `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/
 
 ## Requirements
 
-Owned (PRD `CMS-*`); all are done except CMS-13:
+Owned (PRD `CMS-*`); all are done:
 
 - CMS-01 service on port 8082 with `/healthz` and `/readyz`; migrations at start in schema `cms` (M1)
 - CMS-02 delivery API and bundle follow the contract (M2)
@@ -83,5 +84,6 @@ Owned (PRD `CMS-*`); all are done except CMS-13:
 - CMS-12 the navbar, the footer, the app cards and the order of the story are content, with the contract's rules for links
 - CMS-13 one set of shared controls with breadcrumbs, and one reorder list for everything with an order
 - CMS-14 `cms seed` fills an empty service once and never touches what is there; `make up` calls it
+- CMS-15 the admin refuses everything that the tests of `web` refuse, by the shared content rules; pinned facts say so in the editor
 
 Applicable NFRs: NFR-09 (Indonesian and English), NFR-10 (disclaimer), NFR-12 (data provenance), NFR-13 (no credentials), NFR-14 (public, no hosting), NFR-15 (contract-first), NFR-16 (Rust in cms and auth), NFR-17 (runs standalone), NFR-18 (CI: lint, tests, check-secrets).
