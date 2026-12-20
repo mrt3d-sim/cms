@@ -1,6 +1,6 @@
 # cms
 
-Content service of MRT3D Sim, in Rust: it holds the texts and station facts of the landing page.
+Content service of MRT3D Sim, in Rust. It stores the landing page's texts and station facts.
 
 > **Concept/demo — not an official MRT Jakarta product. All operational data is simulated.**
 
@@ -8,10 +8,11 @@ Content service of MRT3D Sim, in Rust: it holds the texts and station facts of t
 
 MRT3D Sim is a concept demo of a 3D simulation of an MRT Jakarta station (Bundaran HI). This repo is
 one small Rust service (Axum, Leptos, SQLx, PostgreSQL) next to it. It keeps the landing page texts in Indonesian
-and English, checks them, and publishes them as a release that never changes.
+and English, checks them, and publishes them as releases. A release never changes.
 
 **This is a portfolio service.** For one page and one editor, a git-based CMS would be the pragmatic
-choice. This one exists to show a contract-first Rust service.
+choice. This one exists to show a contract-first Rust service. Product decisions, design and review are by the owner; most of
+the code was written with AI coding agents (Claude Code).
 
 ![The editor: both languages of a text side by side, with the problems that block publishing](docs/editor.png)
 
@@ -25,18 +26,17 @@ How it fits:
   never calls this service, so the landing page builds and runs without it.
 - It shares a PostgreSQL database with the [api](https://github.com/mrt3d-sim/api), but keeps everything,
   including its migration table, in its own schema `cms`.
-- People sign in at [auth](https://github.com/mrt3d-sim/auth). This service has no accounts of its own; its pages for users,
-  roles, invitations and the audit log show and change what `auth` has.
-- It has nothing to do with the live simulation.
+- People sign in at [auth](https://github.com/mrt3d-sim/auth), which stores all accounts. The pages here for users, roles,
+  invitations and the audit log show and change the data in `auth`.
+- It takes no part in the live simulation.
 
 ## Status
 
-Milestone M6: all planned parts work. Pictures (M5) are skipped, because the landing page has none that an editor would
-change.
+All planned parts work. There is no picture upload, because the landing page has no pictures that an editor would change.
 
 - Admin interface at `/admin`: edit, review, publish, compare and restore
 - Publishing to `web`: one commit per changed release, and `cms push` to repeat one
-- `cms seed`: a content file as release 1, once; `cms import` does the same and fails when there is content
+- `cms seed`: stores a content file as release 1, once; `cms import` does the same, but fails when there is content
 - `GET /api/v1/releases/latest`, `/api/v1/releases/{id}`, `/api/v1/preview`
 - Sign-in through `auth`, with a right for each action
 - Users, roles, the matrix of roles and permissions, invitations and the audit log of `auth`, at `/admin`
@@ -83,15 +83,15 @@ The full stack (simulator, api, web and the others) starts with `make up` in the
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `CMS_POSTGRES_DSN` | none, required | PostgreSQL URL. Never logged; an invalid value is reported without the value |
+| `CMS_POSTGRES_DSN` | none, required | PostgreSQL URL. Never logged, not even when it is invalid |
 | `CMS_ADDR` | `0.0.0.0:8082` | IP address and port to listen on |
-| `CMS_PREVIEW_KEY` | none | Key for `GET /api/v1/preview`, sent as `Authorization: Bearer <key>`; at least 32 characters. Without it only a signed-in person with both view rights gets an answer |
+| `CMS_PREVIEW_KEY` | none | Key for `GET /api/v1/preview`, sent as `Authorization: Bearer <key>`; at least 32 characters. Without it, only a signed-in person with both view rights gets an answer |
 | `CMS_PUBLIC_ORIGIN` | `http://localhost:8082` | Origin of this service in the browser. A request that is not GET or HEAD must send it as `Origin` |
 | `CMS_LANDING_URL` | `http://localhost:4321/` | The landing page, where the mark in the header leads |
 | `CMS_AUTH_URL` | `http://localhost:8083` | Origin of `auth` in the browser; also the issuer that its tokens must name |
 | `CMS_AUTH_JWKS_URL` | `<CMS_AUTH_URL>/.well-known/jwks.json` | Address from which this service reads the public keys of `auth` |
 | `CMS_AUTH_GRPC_URL` | `http://localhost:9083` | The gRPC interface of `auth` |
-| `CMS_AMQP_URL` | none | RabbitMQ with the account events of `auth`. Never logged. Without it a change of rights counts after at most ten minutes |
+| `CMS_AMQP_URL` | none | RabbitMQ with the account events of `auth`. Never logged. Without it a change of rights takes effect after at most ten minutes |
 | `CMS_SITE_DIR` | `target/site` (image: `/site`) | Folder whose `pkg` holds the styles, fonts and WASM of the admin interface |
 | `CMS_GITHUB_KEY` | none | Fine-grained GitHub key that may write the contents of the repo `web`. Never logged. Without it a release is only stored |
 | `CMS_GITHUB_API_URL` | `https://api.github.com` | Address of the GitHub API; the key is sent there, so another one is only for tests |
@@ -101,7 +101,7 @@ A missing DSN or an invalid value stops the process with exit code 1 and one log
 
 ## Content
 
-The content types are code (`src/content.rs`), there is no schema builder. Each document is one draft:
+The content types are defined in code (`src/content.rs`); there is no schema builder. Each document has one draft:
 
 | Document | Content |
 |---|---|
@@ -115,32 +115,37 @@ The content types are code (`src/content.rs`), there is no schema builder. Each 
 | `footer` | the name of the project and the groups of links |
 | `station.BHI` | the facts of Bundaran HI with their sources |
 
-- **Save:** needs the current revision number, so two editors cannot overwrite each other. A draft may be
-  incomplete, but not of another shape.
-- **Publish:** checks all documents and stores one bundle as the next release, also when nothing changed, then pushes it.
+- **Save:** needs the current revision number, so two editors cannot overwrite each other. A draft may have missing or wrong
+  texts, but it must have the right structure.
+- **Publish:** checks all documents, stores them in one bundle as the next release, and pushes it. This also works when nothing
+  changed.
 - **Restore:** publishes the bytes of an old release again, resets every draft to them, then pushes.
-- **Links** go to one of the apps, whose address `web` knows, or to an https address or a path on the site. A hidden link stays in the
-  bundle.
-- **Versions:** the bundle has version 2 since the navbar, the footer, the cards and the order of the story are content. At the first
-  start the service rewrites drafts of version 1 as a new revision. Releases and revisions keep their bytes; `src/upgrade.rs` reads the
-  old ones, and takes what they lack from the drafts. Publish once after that, because `web` reads only version 2.
-- **Checks** (`src/validate.rs`): both languages, a maximum length per text, plain text, no word about being
-  official, the target and the number of links, facts with an existing source on a public MRT Jakarta site and a real access date. All problems are
-  returned, each with its document, field and language.
-- **The same rules as the tests of `web`**, because those run on the bundle and a release that breaks them stops its CI: no claim of live
-  data, no space before a punctuation mark, "selang antar keberangkatan" and not "headway" in Indonesian, the same `{placeholders}` in both
-  languages, a fact's time as 05.06 in Indonesian and 05:06 in English, no size of the station that decision 88 replaced, at most 60
-  characters in the shown labels of the navbar together, no text that begins as a sign-in button (the description of a card may), no address
-  or code that a built page may not hold (such as `/api/v1`), and at least one navbar link and one card that are shown. The words and the test
-  cases are in `contracts/cms/content-rules.json` of `platform`; `tests/fixtures/content-rules.json` is a copy, and a unit test runs its cases.
-- **Some facts are pinned** by the decisions 87 to 89 of the project (the size and the depths of the station, its stairs, escalators and lifts). The editor
-  says so beside each, but does not refuse a change: it needs a new decision and a change of `test/station-facts.test.ts` in `web`, or the CI of `web` fails.
-- **Copied text:** the description on the public page about this station must not be used. The repo holds only SHA-256
-  hashes of every eight words in a row of it (`src/copied.sha256`); a text with eight of them in a row is refused.
+- **Links** go to one of the apps (`web` knows their addresses), to an https address or to a path on the site. A hidden link stays
+  in the bundle.
+- **Versions:** version 2 of the bundle added the navbar, the footer, the cards and the order of the story. At the first start, the
+  service saves drafts of version 1 as a new revision in version 2. Old releases and revisions keep their bytes. `src/upgrade.rs`
+  reads them and takes what they lack from the drafts. Publish once after the upgrade, because `web` reads only version 2.
+- **Checks** (`src/validate.rs`): both languages are there, each text is plain and not too long, no text speaks about being
+  official, and the links have a valid target and number. Each fact names an existing source on a public MRT Jakarta site, with a
+  real access date. The answer lists all problems, each with its document, field and language.
+- **The same rules as the tests of `web`**. Those tests run on the bundle, so a release that breaks a rule would stop the CI of `web`:
+  - no claim of live data, no space before a punctuation mark, and no outdated station size (`300 m`, `33.8`)
+  - "selang antar keberangkatan" in Indonesian, not "headway"
+  - the same `{placeholders}` in both languages, and times in facts as 05.06 in Indonesian and 05:06 in English
+  - at least one visible navbar link and one visible card; the visible navbar labels have at most 60 characters together in each language
+  - no text that begins like a sign-in button, except the description of a card
+  - no address or code that a built page may not contain, such as `/api/v1`
+- The words and test cases of these rules are in `contracts/cms/content-rules.json` of `platform`. A unit test runs the cases from the
+  copy in `tests/fixtures/content-rules.json`.
+- **A few station facts are pinned:** the size and depths of the station, and its stairs, escalators and lifts. The editor shows a note
+  beside each, but does not refuse a change. A change also needs an edit of `test/station-facts.test.ts` in `web`, or the CI of `web`
+  fails.
+- **Copied text:** the "Tentang Stasiun" description is not used for Bundaran HI. The cms refuses a text that repeats eight words in
+  a row from it. The repo holds only SHA-256 hashes of those word groups (`src/copied.sha256`), not the description.
 
-`seed/bundle.json` is the landing page of December 2026, a sample to run the cms alone and for the tests, and the source of what
-content of version 1 lacks. The content in
-use is `src/content/bundle.json` in [web](https://github.com/mrt3d-sim/web).
+`seed/bundle.json` is the landing page content of December 2026. It is the sample for a standalone cms and for the tests, and it
+fills in what content of version 1 lacks. The content in use is `src/content/bundle.json` in
+[web](https://github.com/mrt3d-sim/web).
 
 ## Publishing to `web`
 
@@ -148,83 +153,89 @@ After a publish or a restore, the cms commits the exact bytes of the latest rele
 [web](https://github.com/mrt3d-sim/web), with the message `chore(content): release N`. It uses two calls of GitHub's contents API.
 
 - It happens in the background: the page does not wait, and a failure never undoes the release.
-- Always the latest release goes, one push at a time, so an old text cannot replace a newer one.
-- When `web` has the same bytes already, nothing is committed.
-- The release overwrites an edit of that file by hand; git keeps what was there.
+- The cms always pushes the latest release, one push at a time, so an old text cannot replace a newer one.
+- When `web` already has the same bytes, the cms commits nothing.
+- A push overwrites manual edits of that file; git keeps the old version.
 - A seed or an import never pushes, and a release of version 1 is not pushed.
-- Network errors, 409, 5xx and rate limits are tried three more times. Every push that fails in the end is one `ERROR` line with the
-  release, the status and what to do.
+- After a network error, 409, 5xx or rate limit, the cms tries three more times. If the push still fails, it logs one `ERROR` line
+  with the release, the status and what to do.
 - `cms push` sends the latest release now and exits with 0 or 1. Use it after a failure, a stop during a push, or a new key. It does
   nothing for a release that was pushed before.
-- The table `cms.pushes` notes each release that reached `web`, with its commit; the list of releases in the admin shows it.
+- The table `cms.pushes` records each release that reached `web`, with its commit. The release list in the admin shows it.
 
 ## Admin interface
 
 Server-rendered with Leptos, in Indonesian and English, light and dark, down to 390 px wide.
 
-A rail at the left, a bar at the bottom of a phone, leads to the lists. On a phone the item "Akses" holds the last four. A person
-sees only the items, buttons and pages that the rights of the account allow.
+The navigation is a rail at the left, or a bar at the bottom on a phone. People see only the items, buttons and pages that their
+rights allow.
 
 | Page | What it does |
 |---|---|
 | `/admin` | Goes to the first list that the person may see |
 | `/admin/content` | The ten documents of the landing page: complete or how many problems, changed since the latest release, last save and author |
-| `/admin/station-facts` | The same for the stations, with the number of facts and sources |
+| `/admin/station-facts` | The same list for the stations, with the number of facts and sources |
 | `/admin/content/{document}`, `/admin/station-facts/{station}` | What the draft says, its state and its last five revisions |
-| the same with `/edit` | Both languages of every text side by side; links, cards, groups and facts in one kind of list: show or hide, add, remove, and move by dragging or with the arrows |
+| the same with `/edit` | Both languages of every text side by side. Links, cards, groups and facts can be shown, hidden, added, removed and moved |
 | `/admin/releases`, `/admin/releases/{id}` | All releases and whether each reached `web`; one compared with the one before it or with the drafts |
-| `/admin/publish` | Every change against the latest release, or every problem that blocks it; who may publish does it here |
-| `/admin/releases/{id}/restore` | What a restore would replace, then the button for who may do it |
+| `/admin/publish` | Every change since the latest release, or every problem that blocks publishing; the button to publish |
+| `/admin/releases/{id}/restore` | What a restore would replace, then the button to restore |
 | `/admin/revisions`, `/admin/revisions/{document}/{rev}` | Every save, filtered by document, author and date; what one save changed |
+| `/admin/access` | The page behind "Akses" in the phone bar: links to the users, roles, invitations and audit log |
 | `/admin/users`, `/admin/users/{id}` | Accounts by name, status and role; one with its roles, permissions and sessions |
-| the same with `/new`, `/edit` | A new account, which gives a set-up link; its name, email and roles |
+| the same with `/new`, `/edit`, `/roles` | A new account, which gives a set-up link; its name and email; its roles |
 | the same with `/setup-link`, `/end-sessions`, `/disable`, `/enable`, `/delete` | Says what will happen, then the button |
 | `/admin/roles`, `/admin/roles/{code}` | Roles and who holds them; also `/new`, `/edit` and `/delete` |
-| `/admin/roles/matrix` | Every permission against every role. Saving first shows what changes, for how many users, and what the person loses |
+| `/admin/roles/matrix`, then `/apply` | Every permission against every role. Before saving: what changes, for how many users, and what you lose yourself |
 | `/admin/invitations`, `/admin/invitations/{id}` | Invitations and their state; also `/new` and `/revoke` |
 | `/admin/audit`, `/admin/audit/{id}` | Who did what, filtered by kind, person and date; one event with its details |
 
-- **One table** (`src/admin/table.rs`) for all lists. Sort, filters, page and size are the query string, so a reload, the back button and
-  a shared link keep them. A sort value from an address only picks one of a fixed list; it never reaches the SQL.
+- **One table** (`src/admin/table.rs`) for all lists. Sort, filters, page and size are in the query string, so a reload, the back
+  button and a shared link keep them. A sort value from an address only selects from a fixed list; it never reaches the SQL.
 - **One set of controls** (`src/admin/ui.rs`, `public/app.css`): page head with breadcrumbs, buttons, fields, switches, cards, menus,
   chips and toasts. No page builds its own.
-- **It works without JavaScript.** Every action is a form or a link. The WASM (about 340 kB, 145 kB compressed) only adds comfort: live counters,
-  the warning about unsaved text, the language and theme menus, a listbox in the place of each native select, a calendar beside each date, moving rows without a round
-  trip, questions in a dialog instead of on a page of their own, toasts that go away, and the keys of a menu. Without it a page is in
-  Indonesian and follows the theme of the system.
-- **No text gets lost.** A save that fails answers with the same form and what was typed: when somebody else saved first
-  (with a comparison), when the session has ended, when the right is missing, and when the database or `auth` does not answer.
+- **It works without JavaScript.** Every action is a form or a link. Without WASM, a page is in Indonesian and follows the system
+  theme. The WASM (about 340 kB, 145 kB compressed) only adds comfort:
+  - live counters and a warning about unsaved text
+  - language and theme menus, and keyboard control of all menus
+  - a listbox instead of each native select, and a calendar beside each date
+  - moving rows without a page load, by dragging or with the arrows
+  - questions in a dialog instead of on a separate page, and toasts that go away
+- **No text gets lost.** A save that fails answers with the same form and the typed text. This covers a save by somebody else in the
+  meantime (with a comparison), an ended session, a missing right, and a database or `auth` that does not answer.
 - **Only what was reviewed is published.** The form carries the hash of the bundle on the page; if a draft changed in the
   meantime, nothing is published and the page shows the new state.
-- **Islands instead of a single-page app.** Leptos hydrates a few small components (`src/islands/`), not whole pages. Its server functions are
-  not used: without WASM they answer a form with a redirect, and the text of a refused save would be gone.
-- **Headers:** a content security policy with a nonce and no inline scripts or styles, no framing, `no-store`, and no CORS; `nosniff` on every
-  answer of the service.
+- **Islands instead of a single-page app.** Leptos hydrates a few small components (`src/islands/`), not whole pages. The admin does
+  not use Leptos server functions: without WASM they answer a form with a redirect, which would lose the text of a refused save.
+- **Headers:** a content security policy with no `unsafe-inline`: inline scripts carry the nonce; `wasm-unsafe-eval` for the WASM. Also
+  no framing, `no-store` and no CORS. Every answer of the service has `nosniff`.
 
 ## Sign-in and rights
 
 People sign in at `auth`, which gives their browser an access token (a JWT that lives ten minutes) in a cookie. This service
-checks it with the public keys of `auth`, without a call for each request. Keys count for at most 15 minutes after the last good answer
-of `auth`.
+checks it with the public keys of `auth`, without a call for each request. It uses stored keys for at most 15 minutes after `auth`
+last sent them.
 
 - **Pages:** without a valid token a page sends the browser to `auth`, which refreshes the session or asks to sign in, and sends
   it back to the same address. An open page refreshes the session every five minutes.
-- **Forms:** a form is never sent away. Without a valid token it comes back with what was typed and a link to sign in; only one over
-  128 KiB then gets the page that says so.
-- **Cookies:** up to eight cookies with the name of the access token are tried, because a page on a neighbouring sub-domain can add one. When
-  hosted, the apps need a sub-domain (the cookie domain of `auth`, such as `sim.example.org`) that is used for nothing else, never the main domain.
+- **Forms:** a form is never redirected. Without a valid token it comes back with the typed text and a link to sign in. A form over
+  128 KiB only gets a page that says the session ended.
+- **Cookies:** the service tries up to eight cookies with the name of the access token, because a page on a neighbouring sub-domain
+  can add one. When hosted, the apps need a sub-domain that is used for nothing else, such as `sim.example.org`. It is the cookie
+  domain of `auth`. Never use the main domain.
 - **Rights**, from the token: `content.view` and `content.update` for the texts, `station_facts.view` and `station_facts.update`
-  for the station, `releases.view` for reviewing and the releases, `revisions.view` for the saves of the documents that the
-  person may read. The preview shows both, so it needs `content.view` and `station_facts.view`, or the preview key.
-- **Publishing and restoring** need `releases.publish` and `releases.restore`, and `auth` is asked at that moment over gRPC,
-  because those go to the public site. No answer means no.
+  for the station, `releases.view` for reviewing and the releases, `revisions.view` for the revisions of the documents that the
+  person may read. The preview shows texts and facts, so it needs `content.view` and `station_facts.view`, or the preview key.
+- **Publishing and restoring** need `releases.publish` and `releases.restore`. Because they change the public site, this service also
+  asks `auth` over gRPC at that moment. Without an answer, nothing is published or restored.
 - **Users, roles, invitations and the audit log** belong to `auth`. Every page and action checks its own permission here first
-  (`users.*`, `roles.*`, `invitations.*`, `audit.view`), then `auth` checks it again and applies its rules: nobody gives or takes
-  away what they do not hold, the last owner stays, and a person changes their own address and credentials only at `auth`. Each refusal
-  has a sentence, and the form keeps what was typed.
-- **No credentials pass through here.** An administrator makes a set-up link or an invitation; the person chooses at `auth`. The link
-  is shown once, in the answer to the form: never in an address, a log or a later page.
-- **Types:** `store` asks for an `Editor`, a `Publisher` or a `Restorer`, and only a person with the right can become one.
+  (`users.*`, `roles.*`, `invitations.*`, `audit.view`). Then `auth` checks it again and applies its rules: nobody gives or takes
+  away a permission they do not hold, the last owner stays, and people change their own address and credentials only at `auth`. The
+  page explains each refusal, and the form keeps the typed text.
+- **No credentials pass through here.** An administrator makes a set-up link or an invitation; the person sets the credentials at
+  `auth`. The link is shown once, in the answer to the form: never in an address, a log or a later page.
+- **Types:** writing to `store` needs an `Editor`, a `Publisher` or a `Restorer`. In the admin, only a person with that right can
+  become one.
 - **Account events:** with `CMS_AMQP_URL`, a change of an account or of its credentials ends its older tokens within about a second.
 
 `proto/` is a copy of the gRPC contract; `pnpm sync:upstream --check` in `e2e/` compares it.
@@ -239,44 +250,44 @@ of `auth`.
 | Database hangs | `/readyz` and the content endpoints answer 503 after 2 s |
 | `cms seed` on a cms with a draft or a release | Says so, changes nothing and exits with code 0; `cms import` exits with code 1 |
 | A statement changes or deletes a release | The database refuses it (trigger) |
-| `auth` is away | Open sessions go on for up to ten minutes, the life of a token. Publishing and restoring answer 503 after 2 s and change nothing. The pages for users, roles, invitations and the audit log say so after 2 s and offer to try again. Creating a user, a set-up link or an invitation waits up to 12 s, because `auth` sends the mail before it answers |
+| `auth` is away | Open sessions continue for up to ten minutes, the life of a token. Publishing and restoring answer 503 after 2 s and change nothing. The pages for users, roles, invitations and the audit log say so after 2 s and offer to try again |
+| `auth` is slow or stops answering while it sends a mail | Creating a user, a set-up link or an invitation waits up to 12 s, because `auth` sends the mail before it answers |
 | RabbitMQ is away | One warning in the log; tried again every 5 s |
 | GitHub is away or refuses | The release is stored and the page answers as always; the log has the error |
 | SIGTERM or SIGINT | Finishes open requests for up to 5 s, then exits with code 0. A push is cut off; `cms push` repeats it |
 
-Logs are one JSON object per line on stdout with `ts`, `level`, `service` and `msg`. Every response has an
-`X-Request-ID` that this service made; log lines of that request carry it as `request_id`, and `auth` gets it with each call. An id in the
-request does not count.
+Logs are one JSON object per line on stdout with `ts`, `level`, `service` and `msg`. This service makes an `X-Request-ID` for every
+response and ignores an id in the request. The log lines of the request have it as `request_id`, and each call to `auth` sends it.
 
 `/healthz` never asks the database. The OpenAPI contract lives in the private companion repo `platform`
 (members only) and is authoritative.
 
 ## Tests
 
-`cargo test` runs everything; tests that need PostgreSQL, the contract or `web` are skipped when those are
+`cargo test` runs all Rust tests; those that need PostgreSQL, RabbitMQ or the contract are skipped when it is
 missing. [SETUP.md](SETUP.md) has the commands, also without a Rust installation.
 
-- Migrations run from the M1 state, twice, next to tables of another service, which stay untouched.
-- Every rule for content has a failing example.
-- Parallel saves, publishes and restores; the database refuses to change a release.
+- Migrations run from the first schema, twice, next to tables of another service, which stay untouched.
+- Every content rule has a failing example.
+- Saves, publishes and restores run in parallel; the database refuses to change a release.
 - The import gives release 1 with exactly the bytes of `seed/bundle.json`; two seeds at once make one release.
 - A database of version 1 is migrated and published without an edit, with the texts that somebody had changed.
 - `/readyz` follows a database that goes away and comes back, and one that never answers.
-- Sign-in with a small `auth` made in the test: every token of the contract's fixtures, keys that are away, made-up key
-  ids, the way to `auth` and back without a loop, a right for each page and action, the question before publishing with the
-  token and the request id, account events through a real RabbitMQ, and no token in the log.
+- Sign-in against a small fake `auth`: every token of the contract's fixtures, missing keys, unknown key ids, the way to `auth`
+  and back without a loop, and a right for each page and action. Also the check with `auth` before publishing, account events through
+  a real RabbitMQ, and no token in the log.
 - Every endpoint and status code of the OpenAPI contract is validated with a real response.
-- The pages: who may open and send what, headers, escaping, a refused save that keeps the text, a stale review, lists with their
-  filters, order and pages.
-- Users, roles, matrix, invitations and audit log against a fake `auth`: the right of every page and action, what each asks, every
-  refusal in both languages with the typed values, a link that is in one answer and no log line, and the differences of the matrix.
-- Pushing against a small GitHub made in the test: no change and no commit, the exact bytes, conflicts, faults, refusals, two
-  quick publishes, no key in any log line, `cms push`.
-- `e2e/` runs the real images of cms and `auth` in Chromium at three sizes: sign in and out, a session that is refreshed, a
-  right that was taken away, every operation, also without JavaScript and by keyboard, and
-  axe on every page in both themes. Also with a mail server and RabbitMQ: an invitation from the message to the first sign-in, a
-  change of the matrix and a disabled account, which count at once.
-- With `web` next to this repo, `e2e/` also publishes its content file: no commit without an edit, one commit with one.
+- The pages: who may open and send what, headers, escaping, a refused save that keeps the text, an outdated review, and lists with
+  their filters, order and pages.
+- Users, roles, matrix, invitations and audit log against a fake `auth`: the right for every page and action, the calls to `auth`,
+  and every refusal in both languages with the typed values. A set-up link is in one answer and in no log line.
+- Pushing against a small fake GitHub: no commit without a change, the exact bytes, conflicts, faults, refusals, two quick
+  publishes, no key in any log line, and `cms push`.
+- `e2e/` runs the real images of cms and `auth` in Chromium at three sizes: signing in and out, a refreshed session, a removed
+  right, and every operation, also without JavaScript and by keyboard. axe checks every page in both themes.
+- With a mail server and RabbitMQ, `e2e/` also follows an invitation from the message to the first sign-in. A change of the matrix
+  and a disabled account take effect at once.
+- With `web` next to this repo, `e2e/` also publishes its content file: no commit without an edit, one commit after an edit.
 - The real process serves, logs JSON without the DSN, and stops on SIGTERM.
 
 ## Licence

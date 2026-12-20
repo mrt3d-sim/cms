@@ -29,7 +29,7 @@ curl localhost:8082/readyz        # in a second terminal
 ```
 
 The admin interface at <http://localhost:8082/admin> also needs its files in `target/site/pkg`. Without them the pages work but
-have no style. Once, and again after a change in `public/` or in `src/islands.rs`, `src/islands/` and what they use:
+have no style. Run this once, and again after a change in `public/`, `src/islands.rs`, `src/islands/` or the code they use:
 
 ```bash
 cargo install wasm-bindgen-cli --version 0.2.130 --locked     # the same version as in Cargo.toml
@@ -50,8 +50,8 @@ curl localhost:8082/api/v1/releases/latest
 
 In the compose stack of `platform`, `make up` does this with the file of `web`.
 
-To sign in, the service [auth](https://github.com/mrt3d-sim/auth) has to run on 8083 and 9083. From its image, with the same
-database:
+To sign in, you need the service [auth](https://github.com/mrt3d-sim/auth) on ports 8083 and 9083. Start it from its image, with
+the same database:
 
 ```bash
 docker run -d --name cms-auth -p 127.0.0.1:8083:8083 -p 127.0.0.1:9083:9083 -e AUTH_DEV_MODE=true \
@@ -59,16 +59,16 @@ docker run -d --name cms-auth -p 127.0.0.1:8083:8083 -p 127.0.0.1:9083:9083 -e A
 docker exec -it cms-auth /auth user create --login me --role owner     # asks for at least 15 characters
 ```
 
-In the compose stack of `platform` it is there already: `docker compose exec auth /auth user create --login me --role owner`.
+The compose stack of `platform` already runs it: `docker compose exec auth /auth user create --login me --role owner`.
 
-On a server that other services use too, the role of this service needs no more than its own schema:
-`CREATE SCHEMA cms AUTHORIZATION mrt3d_cms`. At RabbitMQ its user needs configure and read on `^(mrt3d\.auth|amq\.gen-.*)$` and write on
+On a database server shared with other services, the database role of the cms only needs its own schema:
+`CREATE SCHEMA cms AUTHORIZATION mrt3d_cms`. Its RabbitMQ user needs configure and read on `^(mrt3d\.auth|amq\.gen-.*)$`, and write on
 `^amq\.gen-.*$`.
 
-When hosted, give the apps a sub-domain that is used for nothing else and make it the cookie domain of `auth`: any other page below the
-same domain could add cookies to the requests of the admin.
+When hosted, give the apps a sub-domain that is used for nothing else, and make it the cookie domain of `auth`. Otherwise, another
+page below the same domain could add cookies to the requests of the admin.
 
-`AUTH_DEV_MODE` lets `auth` make its own signing key, which is only for your own machine.
+`AUTH_DEV_MODE` lets `auth` make its own signing key. Use it only on your own machine.
 
 The variables are read from the process environment only; nothing loads `.env` by itself. To use one:
 `cp .env.example .env`, fill it in (never commit it), then `set -a; . ./.env; set +a`.
@@ -110,8 +110,8 @@ docker run --rm --network container:cms-testdb -v "$(dirname "$PWD")":/w -w "/w/
 Licences and advisories, also before every push: `brew install cargo-audit cargo-deny`, then `cargo audit` and `cargo deny check`. CI runs
 `cargo deny check` too.
 
-The admin interface in a browser (Docker, Node 24 or newer and pnpm; it starts its own PostgreSQL, RabbitMQ, mail server (Mailpit) and
-services on the ports from 18200 and removes them, but tests the images `cms` and `auth`, so build those first):
+The end-to-end tests of the admin interface need Docker, Node 24 or newer and pnpm. They start PostgreSQL, RabbitMQ, a mail server
+(Mailpit) and the services on ports from 18200, and remove them afterwards. They test the images `cms` and `auth`, so build those first:
 
 ```bash
 docker build -t cms . && docker build -t auth ../auth
@@ -122,7 +122,7 @@ pnpm sync:upstream --check     # tokens.css, the gRPC contract and the mark are 
 
 The CI of `auth` publishes an image of each green commit, `ghcr.io/mrt3d-sim/auth:<commit>`, for amd64 only. Once that package is public, an
 amd64 machine can pull it instead of building: `AUTH_IMAGE=ghcr.io/mrt3d-sim/auth:<commit> pnpm e2e`. Until then GitHub refuses the pull. On
-Apple silicon, build it. The commit that CI tests with stands in `.github/workflows/ci.yml`.
+Apple silicon, build it. `.github/workflows/ci.yml` names the commit that CI uses.
 
 On Linux a test can stop with `ERR_NETWORK_CHANGED`: new container interfaces disturb Chrome. CI avoids it with
 `sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1`.
