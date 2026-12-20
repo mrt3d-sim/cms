@@ -46,6 +46,27 @@
         "operasional"
       ]
     },
+    "sign_in": {
+      "about": "The landing page has no sign-in (decision 251). No text begins with one of these, except the description of an app card, which always stands after its label. Whole words, any case, white space around the text left out.",
+      "words": [
+        "masuk",
+        "sign in"
+      ]
+    },
+    "page_code": {
+      "about": "web's test of its built pages finds these anywhere, because such a page loads nothing and calls nothing (WEB-07). Anywhere in the text, any case. The address of a source or a link is no text.",
+      "parts": [
+        "jakartamrt.co.id",
+        "fonts.googleapis",
+        "fonts.gstatic",
+        "xmlhttprequest",
+        "new websocket",
+        "fetch(",
+        ":8080",
+        "/api/v1",
+        "lottie"
+      ]
+    },
     "space_before_mark": {
       "about": "No white space before one of these.",
       "marks": ".,:;!?)…"
@@ -160,7 +181,16 @@
     {"id": "res\u200bmi", "en": "x", "broken": ["not_plain"]},
     {"id": "x", "en": "a\u202eb", "broken": ["not_plain"]},
     {"id": "< 5 menit", "en": "a > b, A & B", "broken": []},
-    {"id": "Halaman resmi Metromini", "en": "A page", "broken": ["official_claim", "denied"]}
+    {"id": "Halaman resmi Metromini", "en": "A page", "broken": ["official_claim", "denied"]},
+    {"id": "Masuk", "en": "Enter", "broken": ["sign_in"]},
+    {"id": "Buka", "en": " SIGN IN here", "broken": ["sign_in"]},
+    {"id": "Masukan Anda", "en": "Panel after sign-in", "broken": []},
+    {"id": "Setelah masuk", "en": "Signing in", "broken": []},
+    {"id": "Lihat www.JakartaMRT.co.id", "en": "See", "broken": ["page_code"]},
+    {"id": "Buka localhost:8080", "en": "Open", "broken": ["page_code"]},
+    {"id": "Jalur", "en": "GET /api/v1/stations", "broken": ["page_code"]},
+    {"id": "Data", "en": "It calls fetch(", "broken": ["page_code"]},
+    {"id": "Buka localhost:4321", "en": "Open", "broken": []}
   ],
   "fact_value_cases": [
     {"id": "05.06 dan 23.31", "en": "05:06 and 23:31", "broken": []},

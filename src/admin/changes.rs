@@ -22,6 +22,8 @@ pub fn advice(rule: &Rule) -> Localized {
         Rule::OfficialClaim(word) => t("rule.claim").with("word", *word),
         Rule::Denied(words) => t("rule.denied").with("word", words.as_ref()),
         Rule::LiveClaim(words) => t("rule.live").with("word", *words),
+        Rule::SignIn(words) => t("rule.sign_in").with("word", *words),
+        Rule::PageCode(part) => t("rule.page_code").with("word", *part),
         Rule::SpaceBeforeMark => t("rule.space"),
         Rule::Headway => t("rule.headway"),
         Rule::Placeholders => t("rule.placeholders"),

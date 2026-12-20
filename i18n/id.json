@@ -140,6 +140,8 @@
   "rule.claim": "Hapus kata “{word}”. Hanya bilah konsep/demo di bawah halaman yang boleh memakainya.",
   "rule.denied": "Hapus “{word}”. Itu tidak benar untuk stasiun ini.",
   "rule.live": "Hapus “{word}”. Semua data di sini simulasi, tidak ada yang langsung dari stasiun.",
+  "rule.sign_in": "Jangan mulai dengan “{word}”. Halaman depan tidak punya tombol untuk masuk.",
+  "rule.page_code": "Hapus “{word}”. Halaman depan tidak boleh memuat alamat atau kode seperti ini.",
   "rule.space": "Hapus spasi sebelum tanda baca.",
   "rule.headway": "Tulis “selang antar keberangkatan”, bukan “headway”.",
   "rule.placeholders": "Bagian di antara kurung kurawal harus sama di kedua bahasa, dan sama banyaknya.",

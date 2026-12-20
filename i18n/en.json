@@ -140,6 +140,8 @@
   "rule.claim": "Remove the word “{word}”. Only the concept/demo bar at the bottom of the page may use it.",
   "rule.denied": "Remove “{word}”. It is not true of this station.",
   "rule.live": "Remove “{word}”. All data here is simulated, nothing comes live from the station.",
+  "rule.sign_in": "Do not begin with “{word}”. The landing page has no sign-in.",
+  "rule.page_code": "Remove “{word}”. The landing page may not have an address or code like this.",
   "rule.space": "Remove the space before the punctuation mark.",
   "rule.headway": "Write “selang antar keberangkatan” in Indonesian, not “headway”.",
   "rule.placeholders": "The parts in curly brackets must be the same in both languages, and equally often.",

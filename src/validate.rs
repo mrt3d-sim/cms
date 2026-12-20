@@ -58,6 +58,25 @@ const LIVE: [&str; 6] = [
     "operasional",
 ];
 
+/// The landing page has no sign-in (decision 251), so no text begins with one of these; see `words`.
+/// Not for the description of a card: the same link has its label before it, and "Sign in to manage ..." says what the
+/// admin needs.
+const SIGN_IN: [&str; 2] = ["masuk", "sign in"];
+
+/// The test of `web` finds these anywhere in a built page, which loads and calls nothing. Parts of a text in lower
+/// case.
+const PAGE_CODE: [&str; 9] = [
+    "jakartamrt.co.id",
+    "fonts.googleapis",
+    "fonts.gstatic",
+    "xmlhttprequest",
+    "new websocket",
+    "fetch(",
+    ":8080",
+    "/api/v1",
+    "lottie",
+];
+
 const HEADWAY: &str = "headway";
 
 /// Sizes of the station that decision 88 replaced; parts of a text.
@@ -92,6 +111,10 @@ pub enum Rule {
     Denied(Cow<'static, str>),
     /// A part of `LIVE`.
     LiveClaim(&'static str),
+    /// The text begins with a phrase of `SIGN_IN`.
+    SignIn(&'static str),
+    /// A part of `PAGE_CODE`.
+    PageCode(&'static str),
     SpaceBeforeMark,
     /// "headway" in an Indonesian text.
     Headway,
@@ -146,6 +169,8 @@ impl fmt::Display for Problem {
             Rule::OfficialClaim(_) => f.write_str("speaks about being official"),
             Rule::Denied(words) => write!(f, "has {words:?}, which is not about this station"),
             Rule::LiveClaim(words) => write!(f, "has {words:?}, but all data is simulated"),
+            Rule::SignIn(words) => write!(f, "begins with {words:?}, but the page has no sign-in"),
+            Rule::PageCode(part) => write!(f, "has {part:?}, which the test of web refuses"),
             Rule::SpaceBeforeMark => f.write_str("has a space before a punctuation mark"),
             Rule::Headway => f.write_str("must say \"selang antar keberangkatan\" for headway"),
             Rule::Placeholders => f.write_str("has other placeholders than the other language"),
@@ -265,6 +290,9 @@ impl Found<'_> {
             if let Some(claim) = LIVE.into_iter().find(|claim| folded.contains(claim)) {
                 self.add(key, language, Rule::LiveClaim(claim));
             }
+            if let Some(part) = PAGE_CODE.into_iter().find(|part| folded.contains(part)) {
+                self.add(key, language, Rule::PageCode(part));
+            }
             if has_space_before_mark(text) {
                 self.add(key, language, Rule::SpaceBeforeMark);
             }
@@ -281,6 +309,11 @@ impl Found<'_> {
             }
             if let Some(phrase) = DENIED.into_iter().find(has) {
                 self.add(key, language, Rule::Denied(phrase.into()));
+            }
+            let begins = |phrase: &&str| words.starts_with(&format!(" {phrase} "));
+            let is_description = key.ends_with(".description") && key.starts_with("cards[");
+            if let Some(phrase) = SIGN_IN.into_iter().find(begins).filter(|_| !is_description) {
+                self.add(key, language, Rule::SignIn(phrase));
             }
             // The browser gets neither the list nor the check.
             #[cfg(feature = "ssr")]
@@ -862,6 +895,8 @@ mod tests {
             Rule::OfficialClaim(_) => "official_claim",
             Rule::Denied(_) => "denied",
             Rule::LiveClaim(_) => "live_claim",
+            Rule::SignIn(_) => "sign_in",
+            Rule::PageCode(_) => "page_code",
             Rule::SpaceBeforeMark => "space_before_mark",
             Rule::Headway => "headway",
             Rule::Placeholders => "placeholders",
@@ -903,6 +938,8 @@ mod tests {
         assert_eq!(strings(&rules["official_claim"]["words"]), CLAIMS);
         assert_eq!(strings(&rules["denied"]["words"]), DENIED);
         assert_eq!(strings(&rules["live_claim"]["parts"]), LIVE);
+        assert_eq!(strings(&rules["sign_in"]["words"]), SIGN_IN);
+        assert_eq!(strings(&rules["page_code"]["parts"]), PAGE_CODE);
         assert_eq!(strings(&rules["headway"]["parts"]), [HEADWAY]);
         assert_eq!(strings(&rules["superseded"]["parts"]), SUPERSEDED);
         assert_eq!(rules["space_before_mark"]["marks"], MARKS);
@@ -923,7 +960,7 @@ mod tests {
             }
         }
         // `id_of` names them all.
-        assert_eq!(rules.as_object().unwrap().len(), 10);
+        assert_eq!(rules.as_object().unwrap().len(), 12);
     }
 
     #[test]
@@ -936,6 +973,25 @@ mod tests {
             Ok(text) => assert_eq!(SHARED, text, "copy it to tests/fixtures/"),
             Err(_) => assert!(std::env::var("CMS_REQUIRE_PLATFORM").is_err(), "{file}"),
         }
+    }
+
+    #[test]
+    fn a_label_is_no_sign_in_but_a_description_may_begin_so() {
+        let found = of_seed("app_links", |body| {
+            let Body::Links(cards) = body else { panic!() };
+            cards[0].label = both("Sign in");
+            cards[0].description = Some(both("Sign in to see fetch("));
+        });
+        let at = |key: &str, rule| (key.to_owned(), rule);
+        assert_eq!(
+            found,
+            [
+                at("cards[0].label", Rule::SignIn("sign in")),
+                at("cards[0].label", Rule::SignIn("sign in")),
+                at("cards[0].description", Rule::PageCode("fetch(")),
+                at("cards[0].description", Rule::PageCode("fetch(")),
+            ]
+        );
     }
 
     #[test]

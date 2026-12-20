@@ -130,7 +130,8 @@ The content types are code (`src/content.rs`), there is no schema builder. Each 
 - **The same rules as the tests of `web`**, because those run on the bundle and a release that breaks them stops its CI: no claim of live
   data, no space before a punctuation mark, "selang antar keberangkatan" and not "headway" in Indonesian, the same `{placeholders}` in both
   languages, a fact's time as 05.06 in Indonesian and 05:06 in English, no size of the station that decision 88 replaced, at most 60
-  characters in the shown labels of the navbar together, and at least one navbar link and one card that are shown. The words and the test
+  characters in the shown labels of the navbar together, no text that begins as a sign-in button (the description of a card may), no address
+  or code that a built page may not hold (such as `/api/v1`), and at least one navbar link and one card that are shown. The words and the test
   cases are in `contracts/cms/content-rules.json` of `platform`; `tests/fixtures/content-rules.json` is a copy, and a unit test runs its cases.
 - **Some facts are pinned** by the decisions 87 to 89 of the project (the size and the depths of the station, its stairs, escalators and lifts). The editor
   says so beside each, but does not refuse a change: it needs a new decision and a change of `test/station-facts.test.ts` in `web`, or the CI of `web` fails.
