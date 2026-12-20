@@ -98,19 +98,19 @@ async fn review_page(app: &App, user: &User, status: StatusCode) -> Response {
         section: PATH,
         user: Some(user),
     };
-    let may_publish = user.can("releases.publish");
-    page(of, move || review_view(site, may_publish, status, today())).await
+    let actor = user.clone();
+    page(of, move || review_view(site, &actor, status, today())).await
 }
 
-fn review_view(site: Site, may_publish: bool, status: StatusCode, today: Date) -> AnyView {
+fn review_view(site: Site, user: &User, status: StatusCode, today: Date) -> AnyView {
     let latest = site.latest.as_ref().map_or(0, |(release, _)| release.id);
     let next = latest + 1;
     let moved = (status == StatusCode::CONFLICT).then(|| notice("warn", t("publish.moved"), ()));
-    let action = match (to_bundle(&site.drafts, today), may_publish) {
+    let action = match (to_bundle(&site.drafts, today), user.can("releases.publish")) {
         _ if site.changes.is_empty() && !site.is_earlier => {
             notice("info", t("publish.same").with("n", latest), ()).into_any()
         }
-        (Err(problems), _) => blocked(&problems).into_any(),
+        (Err(problems), _) => blocked(user, &problems),
         (Ok(_), false) => notice("info", t("publish.not_allowed"), ()).into_any(),
         (Ok(bundle), true) => {
             let seen = Seen::new(latest, &bundle);
@@ -147,11 +147,8 @@ fn review_view(site: Site, may_publish: bool, status: StatusCode, today: Date) -
         0 => (t("publish.first"), t("diff.none")),
         id => (t("publish.changes").with("n", id), name(id)),
     };
-    let changes = match site.changes {
-        changes if !changes.is_empty() => Some(changes_view(changes, old, t("publish.draft"))),
-        _ if site.is_earlier => Some(empty(t("releases.no_changes"), None)),
-        _ => None,
-    };
+    let changes = (!site.changes.is_empty() || site.is_earlier)
+        .then(|| changes_for(user, site.changes, old, t("publish.draft")));
     let head = Header {
         above: vec![index_crumb()],
         title: t("publish.title"),
@@ -168,7 +165,37 @@ fn review_view(site: Site, may_publish: bool, status: StatusCode, today: Date) -
     .into_any()
 }
 
-fn blocked(problems: &[Problem]) -> AnyView {
+/// The changes of the documents that this person may view, and a word about the others.
+fn changes_for(user: &User, changes: Changes, old: Localized, new: Localized) -> AnyView {
+    let all = changes.len();
+    let seen: Changes = changes
+        .into_iter()
+        .filter(|(document, _)| user.can_view(document))
+        .collect();
+    let left_out = (seen.len() < all).then(left_out);
+    let seen = match (seen.is_empty(), &left_out) {
+        (false, _) => Some(changes_view(seen, old, new)),
+        (true, None) => Some(empty(t("releases.no_changes"), None)),
+        (true, Some(_)) => None,
+    };
+    view! { {left_out} {seen} }.into_any()
+}
+
+/// As `changes_for`. A problem can quote the text that has it.
+fn problems_for(user: &User, problems: &[Problem]) -> (Vec<Problem>, Option<AnyView>) {
+    let seen = problems.iter().filter(|p| user.can_view(&p.document));
+    let seen: Vec<_> = seen.cloned().collect();
+    let left_out = (seen.len() < problems.len()).then(left_out);
+    (seen, left_out)
+}
+
+fn left_out() -> AnyView {
+    notice("info", t("releases.left_out"), ()).into_any()
+}
+
+fn blocked(user: &User, problems: &[Problem]) -> AnyView {
+    let count = problems.len();
+    let (problems, left_out) = problems_for(user, problems);
     let mut documents: Vec<&str> = problems.iter().map(|p| p.document.as_str()).collect();
     documents.dedup();
     let lists = documents.into_iter().map(|document| {
@@ -180,12 +207,8 @@ fn blocked(problems: &[Problem]) -> AnyView {
         }
     });
     let lists = lists.collect_view();
-    let body = view! { <p>{tr("publish.blocked.body")}</p> {lists} };
-    notice(
-        "crit",
-        t("publish.blocked.title").with("n", problems.len()),
-        body,
-    )
+    let body = view! { <p>{tr("publish.blocked.body")}</p> {lists} {left_out} };
+    notice("crit", t("publish.blocked.title").with("n", count), body)
 }
 
 #[derive(Deserialize)]
@@ -478,11 +501,11 @@ pub async fn show(
         section: PATH,
         user: Some(&user),
     };
-    let may_restore = user.can("releases.restore");
+    let actor = user.clone();
     let pushes = app.pusher.is_some();
     page(of, move || {
         let web = one.web(pushes);
-        show_view(one, web, changes, with_drafts, may_restore)
+        show_view(one, web, changes, with_drafts, &actor)
     })
     .await
 }
@@ -492,8 +515,9 @@ fn show_view(
     web: AnyView,
     changes: Option<Changes>,
     with_drafts: bool,
-    may_restore: bool,
+    user: &User,
 ) -> AnyView {
+    let may_restore = user.can("releases.restore");
     let id = one.release.id;
     let path = release_path(id);
     let restore = may_restore.then(|| {
@@ -530,8 +554,7 @@ fn show_view(
         </nav>
         {match changes {
             None => empty(t("releases.first"), None),
-            Some(changes) if changes.is_empty() => empty(t("releases.no_changes"), None),
-            Some(changes) => changes_view(changes, old, new).into_any(),
+            Some(changes) => changes_for(user, changes, old, new),
         }}
     }
     .into_any()
@@ -565,17 +588,23 @@ async fn restore_page(
         section: PATH,
         user: Some(user),
     };
-    let may_restore = user.can("releases.restore");
-    page(of, move || restore_view(one, may_restore, refused)).await
+    let actor = user.clone();
+    page(of, move || restore_view(one, &actor, refused)).await
 }
 
-fn restore_view(one: OneRelease, may_restore: bool, refused: Option<Error>) -> AnyView {
+fn restore_view(one: OneRelease, user: &User, refused: Option<Error>) -> AnyView {
     let (id, next) = (one.release.id, one.latest + 1);
     let changes = compare(&one.drafts, &one.documents);
     let refused = refused.map(|refused| match refused {
         Error::Invalid(problems) => {
+            let (problems, left_out) = problems_for(user, &problems);
             let problems = problem_links(&problems, &release_path(id));
-            notice("crit", t("restore.invalid"), problems).into_any()
+            notice(
+                "crit",
+                t("restore.invalid"),
+                view! { {problems} {left_out} },
+            )
+            .into_any()
         }
         _ => notice("warn", t("restore.moved"), ()).into_any(),
     });
@@ -584,7 +613,7 @@ fn restore_view(one: OneRelease, may_restore: bool, refused: Option<Error>) -> A
         false => t("restore.warning"),
     };
     let warning = warning.with("n", id).with("next", next);
-    let action = match may_restore {
+    let action = match user.can("releases.restore") {
         false => notice("info", t("restore.not_allowed"), ()).into_any(),
         true => {
             let action = format!("{}/restore", release_path(id));
@@ -614,7 +643,7 @@ fn restore_view(one: OneRelease, may_restore: bool, refused: Option<Error>) -> A
         {header(head)}
         {refused}
         {action}
-        {(!changes.is_empty()).then(|| changes_view(changes, t("publish.draft"), name(id)))}
+        {(!changes.is_empty()).then(|| changes_for(user, changes, t("publish.draft"), name(id)))}
     }
     .into_any()
 }

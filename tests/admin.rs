@@ -326,6 +326,56 @@ async fn only_who_may_publishes_and_restores_what_was_on_the_page() {
     site.db.drop().await;
 }
 
+/// A role of its own can have the releases and not the texts in them.
+#[tokio::test]
+async fn release_pages_leave_out_what_the_person_may_not_view() {
+    let Some(site) = site("admin_left_out").await else {
+        return;
+    };
+    let app = &site.app;
+    let saved = post(app, HERO, &site.editor, &hero(1, "Secret official title")).await;
+    assert_eq!(saved.status, 303);
+    let holding = |more: &[&str]| {
+        let permissions = [
+            &["releases.view", "releases.publish", "releases.restore"],
+            more,
+        ]
+        .concat();
+        cookie(&signed("test", &claims("a", &permissions)))
+    };
+    let (left_out, same) = (
+        "Some documents are not shown here",
+        "There are no differences.",
+    );
+    let pages = [
+        "/admin/publish",
+        "/admin/releases/1?against=drafts",
+        "/admin/releases/1/restore",
+    ];
+    for path in pages {
+        for (who, sees) in [
+            (holding(&["content.view"]), true),
+            (holding(&["station_facts.view"]), false),
+            (holding(&[]), false),
+        ] {
+            let page = get(app, path, &who).await;
+            assert_eq!(page.status, 200, "{path}");
+            assert_eq!(page.has("Secret official title"), sees, "{path}");
+            assert_eq!(page.has(left_out), !sees, "{path}");
+            assert!(!page.has(same), "{path}");
+        }
+    }
+    // What blocks publishing quotes the text.
+    let problem = "Remove the word “official”";
+    let who = holding(&["station_facts.view"]);
+    let blocked = get(app, "/admin/publish", &who).await;
+    assert!(blocked.has("Cannot be published yet, problems: 2") && !blocked.has(problem));
+    assert!(get(app, "/admin/publish", &site.owner).await.has(problem));
+    let restore = get(app, "/admin/releases/1/restore", &who).await;
+    assert!(restore.has("also those that your account may not change"));
+    site.db.drop().await;
+}
+
 #[tokio::test]
 async fn publishing_asks_auth_at_that_moment() {
     let Some(site) = site("admin_ask").await else {
