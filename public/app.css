@@ -1713,7 +1713,11 @@ html.live .not-live {
   overflow-x: auto;
   border: var(--hairline) solid var(--grid);
   border-radius: var(--radius-control);
-  background: var(--surface);
+  /* A shaded right edge while columns are hidden there: the first layer scrolls along and covers it at the end. */
+  background:
+    linear-gradient(to left, var(--surface) 50%, transparent) 100% 0 / 48px 100% no-repeat local,
+    linear-gradient(to left, color-mix(in srgb, var(--text) 18%, transparent), transparent) 100% 0 / 24px 100% no-repeat,
+    var(--surface);
   scrollbar-width: thin;
 }
 
@@ -1757,6 +1761,7 @@ html.live .not-live {
 @media (width >= 1200px) {
   .table-scroll:not(.matrix-scroll) {
     overflow: visible;
+    background: var(--surface);
   }
   .table-scroll:not(.matrix-scroll) thead th {
     position: sticky;
