@@ -59,11 +59,11 @@ docker run -d --name cms-demo --network cms-demo -p 127.0.0.1:8082:8082 \
   -e CMS_POSTGRES_DSN='postgres://mrt3d@cms-demo-db:5432/mrt3d?sslmode=disable' \
   -e CMS_AUTH_JWKS_URL=http://cms-demo-auth:8083/.well-known/jwks.json \
   -e CMS_AUTH_GRPC_URL=http://cms-demo-auth:9083 \
-  -e CMS_PREVIEW_KEY=local-demo cms
+  -e CMS_PREVIEW_KEY=local-demo-key-of-32-characters-or-more cms
 curl localhost:8082/readyz        # {"checks":{"postgres":"ok"},"status":"ready"}
 docker exec -i cms-demo /cms seed < seed/bundle.json
 curl -i localhost:8082/api/v1/releases/latest
-curl -H 'Authorization: Bearer local-demo' localhost:8082/api/v1/preview
+curl -H 'Authorization: Bearer local-demo-key-of-32-characters-or-more' localhost:8082/api/v1/preview
 docker exec -it cms-demo-auth /auth user create --login me --role owner     # asks for at least 15 characters
 docker logs cms-demo
 ```
@@ -85,7 +85,7 @@ The full stack (simulator, api, web and the others) starts with `make up` in the
 |---|---|---|
 | `CMS_POSTGRES_DSN` | none, required | PostgreSQL URL. Never logged; an invalid value is reported without the value |
 | `CMS_ADDR` | `0.0.0.0:8082` | IP address and port to listen on |
-| `CMS_PREVIEW_KEY` | none | Key for `GET /api/v1/preview`, sent as `Authorization: Bearer <key>`. Without it the answer is always 401 |
+| `CMS_PREVIEW_KEY` | none | Key for `GET /api/v1/preview`, sent as `Authorization: Bearer <key>`; at least 32 characters. Without it only a signed-in person with both view rights gets an answer |
 | `CMS_PUBLIC_ORIGIN` | `http://localhost:8082` | Origin of this service in the browser. A request that is not GET or HEAD must send it as `Origin` |
 | `CMS_LANDING_URL` | `http://localhost:4321/` | The landing page, where the mark in the header leads |
 | `CMS_AUTH_URL` | `http://localhost:8083` | Origin of `auth` in the browser; also the issuer that its tokens must name |
@@ -197,16 +197,21 @@ sees only the items, buttons and pages that the rights of the account allow.
   meantime, nothing is published and the page shows the new state.
 - **Islands instead of a single-page app.** Leptos hydrates a few small components (`src/islands/`), not whole pages. Its server functions are
   not used: without WASM they answer a form with a redirect, and the text of a refused save would be gone.
-- **Headers:** a content security policy with a nonce and no inline scripts or styles, no framing, `no-store`, and no CORS.
+- **Headers:** a content security policy with a nonce and no inline scripts or styles, no framing, `no-store`, and no CORS; `nosniff` on every
+  answer of the service.
 
 ## Sign-in and rights
 
 People sign in at `auth`, which gives their browser an access token (a JWT that lives ten minutes) in a cookie. This service
-checks it with the public keys of `auth`, without a call for each request.
+checks it with the public keys of `auth`, without a call for each request. Keys count for at most 15 minutes after the last good answer
+of `auth`.
 
 - **Pages:** without a valid token a page sends the browser to `auth`, which refreshes the session or asks to sign in, and sends
   it back to the same address. An open page refreshes the session every five minutes.
-- **Forms:** a form is never sent away. Without a valid token it comes back with what was typed and a link to sign in.
+- **Forms:** a form is never sent away. Without a valid token it comes back with what was typed and a link to sign in; only one over
+  128 KiB then gets the page that says so.
+- **Cookies:** up to eight cookies with the name of the access token are tried, because a page on a neighbouring sub-domain can add one. When
+  hosted, the apps need a sub-domain (the cookie domain of `auth`, such as `sim.example.org`) that is used for nothing else, never the main domain.
 - **Rights**, from the token: `content.view` and `content.update` for the texts, `station_facts.view` and `station_facts.update`
   for the station, `releases.view` for reviewing and the releases, `revisions.view` for the saves of the documents that the
   person may read. The preview shows both, so it needs `content.view` and `station_facts.view`, or the preview key.
@@ -229,6 +234,7 @@ checks it with the public keys of `auth`, without a call for each request.
 |---|---|
 | Database not there at start | Retries a refused connection for 30 s, then exits with code 1. Nothing listens on the port until the migrations are done |
 | Database goes away later | The process stays up: `/healthz` 200, `/readyz` 503. It recovers without a restart |
+| The role may not create schemas | Works when it owns an empty or used schema `cms`; otherwise it creates the schema itself |
 | Database hangs | `/readyz` and the content endpoints answer 503 after 2 s |
 | `cms seed` on a cms with a draft or a release | Says so, changes nothing and exits with code 0; `cms import` exits with code 1 |
 | A statement changes or deletes a release | The database refuses it (trigger) |
@@ -238,7 +244,8 @@ checks it with the public keys of `auth`, without a call for each request.
 | SIGTERM or SIGINT | Finishes open requests for up to 5 s, then exits with code 0. A push is cut off; `cms push` repeats it |
 
 Logs are one JSON object per line on stdout with `ts`, `level`, `service` and `msg`. Every response has an
-`X-Request-ID`, taken from the request when it is valid; log lines of that request carry it as `request_id`.
+`X-Request-ID` that this service made; log lines of that request carry it as `request_id`, and `auth` gets it with each call. An id in the
+request does not count.
 
 `/healthz` never asks the database. The OpenAPI contract lives in the private companion repo `platform`
 (members only) and is authoritative.

@@ -61,6 +61,13 @@ docker exec -it cms-auth /auth user create --login me --role owner     # asks fo
 
 In the compose stack of `platform` it is there already: `docker compose exec auth /auth user create --login me --role owner`.
 
+On a server that other services use too, the role of this service needs no more than its own schema:
+`CREATE SCHEMA cms AUTHORIZATION mrt3d_cms`. At RabbitMQ its user needs configure and read on `^(mrt3d\.auth|amq\.gen-.*)$` and write on
+`^amq\.gen-.*$`.
+
+When hosted, give the apps a sub-domain that is used for nothing else and make it the cookie domain of `auth`: any other page below the
+same domain could add cookies to the requests of the admin.
+
 `AUTH_DEV_MODE` lets `auth` make its own signing key, which is only for your own machine.
 
 The variables are read from the process environment only; nothing loads `.env` by itself. To use one:
@@ -99,7 +106,8 @@ docker run --rm --network container:cms-testdb -v "$(dirname "$PWD")":/w -w "/w/
   sh -c 'cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked'
 ```
 
-Licences and advisories: `brew install cargo-deny`, then `cargo deny check`. CI runs it too.
+Licences and advisories, also before every push: `brew install cargo-audit cargo-deny`, then `cargo audit` and `cargo deny check`. CI runs
+`cargo deny check` too.
 
 The admin interface in a browser (Docker, Node 24 or newer and pnpm; it starts its own PostgreSQL, RabbitMQ, mail server (Mailpit) and
 services on the ports from 18200 and removes them, but tests the images `cms` and `auth`, so build those first; `AUTH_IMAGE` names another one than `auth`):
