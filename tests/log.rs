@@ -40,23 +40,15 @@ async fn lines_have_the_shared_fields_and_the_request_id() {
 
     // Port 1 refuses the connection, so `/readyz` answers 503 and logs the cause.
     let pool = PgPool::connect_lazy("postgres://cms:hunter2@127.0.0.1:1/cms").unwrap();
-    for (sent, kept) in [
-        (Some("web-42_a.B"), true),
-        (Some("two words"), false),
-        (None, false),
-    ] {
-        let mut request = Request::get("/readyz");
-        if let Some(id) = sent {
-            request = request.header("X-Request-ID", id);
-        }
+    for sent in ["web-42", "two words"] {
+        let request = Request::get("/readyz").header("X-Request-ID", sent);
         let response = cms::router(pool.clone(), common::config(None))
             .oneshot(request.body(Body::empty()).unwrap())
             .await
             .unwrap();
         assert_eq!(response.status(), 503);
         let id = response.headers()["x-request-id"].to_str().unwrap();
-        assert_eq!(sent == Some(id), kept, "{sent:?} became {id}");
-        assert!((1..=64).contains(&id.len()));
+        assert!(id != sent && id.len() == 16, "{sent:?} became {id}");
 
         let lines = log.take();
         assert_eq!(lines.len(), 1, "{lines:?}");

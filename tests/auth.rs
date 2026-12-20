@@ -299,12 +299,14 @@ async fn the_request_id_goes_to_auth_and_no_token_to_the_log() {
     request.headers_mut().extend(headers);
     let answer = app.oneshot(request).await.unwrap();
     assert_eq!(answer.status(), 503);
+    let id = answer.headers()["x-request-id"].to_str().unwrap();
+    assert_ne!(id, "web-42");
     let asked = &fake.state().questions[0].0;
-    assert_eq!(asked.get("x-request-id").unwrap(), "web-42");
+    assert_eq!(asked.get("x-request-id").unwrap(), id);
     let lines = log.take();
     let errors: Vec<_> = lines.iter().filter(|l| l["level"] == "ERROR").collect();
     assert_eq!(errors.len(), 1, "{lines:?}");
-    assert_eq!(errors[0]["request_id"], "web-42");
+    assert_eq!(errors[0]["request_id"], id);
     for part in jwt.split(['=', '.']).skip(1) {
         assert!(!json!(lines).to_string().contains(part));
     }

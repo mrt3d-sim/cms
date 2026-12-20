@@ -28,14 +28,11 @@ tokio::task_local! {
     static REQUEST_ID: String;
 }
 
-/// Middleware: keeps a valid `X-Request-ID` or makes one, logs with it and returns it.
+/// Middleware: makes an id for the request, logs with it and returns it. One that the browser sent does not count: the id
+/// goes on to `auth`, whose audit log must not have one that somebody chose.
 pub async fn request_id(request: Request, next: Next) -> Response {
-    let id = request
-        .headers()
-        .get(X_REQUEST_ID)
-        .and_then(|v| v.to_str().ok())
-        .filter(|v| is_request_id(v))
-        .map_or_else(new_request_id, str::to_owned);
+    // The keys of `RandomState` are random per process and differ per call; an id to search logs by needs no more.
+    let id = format!("{:016x}", RandomState::new().build_hasher().finish());
     let header = HeaderValue::from_str(&id).expect("a request id is plain ASCII");
     let mut response = REQUEST_ID.scope(id, next.run(request)).await;
     response.headers_mut().insert(X_REQUEST_ID, header);
@@ -45,18 +42,6 @@ pub async fn request_id(request: Request, next: Next) -> Response {
 /// Of the request that this task answers.
 pub fn current_request_id() -> Option<String> {
     REQUEST_ID.try_with(String::clone).ok()
-}
-
-fn is_request_id(value: &str) -> bool {
-    (1..=64).contains(&value.len())
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-}
-
-/// The keys of `RandomState` are random per process and differ per call; an id to search logs by needs no more.
-fn new_request_id() -> String {
-    format!("{:016x}", RandomState::new().build_hasher().finish())
 }
 
 /// One flat JSON object per line. The JSON format of tracing-subscriber cannot rename its fields.
@@ -123,21 +108,5 @@ impl Visit for Line {
     }
     fn record_f64(&mut self, field: &Field, value: f64) {
         self.insert(field, value.into());
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn request_ids() {
-        for valid in ["a", "A-z.0_9", &"x".repeat(64), &new_request_id()] {
-            assert!(is_request_id(valid), "{valid}");
-        }
-        for invalid in ["", "a b", "a\"b", "é", &"x".repeat(65)] {
-            assert!(!is_request_id(invalid), "{invalid}");
-        }
-        assert_ne!(new_request_id(), new_request_id());
     }
 }
