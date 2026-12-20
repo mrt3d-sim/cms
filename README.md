@@ -296,4 +296,7 @@ missing. [SETUP.md](SETUP.md) has the commands, also without a Rust installation
 Code: MIT ([LICENSE](LICENSE)). Docs: CC BY 4.0 ([LICENSE-docs](LICENSE-docs)). Third-party crates keep
 their own licences (checked by `cargo deny`, see `deny.toml`). `public/` also holds the font Archivo (SIL Open Font License 1.1,
 `public/archivo-OFL.txt`) and icons in `src/icons.rs` are from Lucide (ISC). The mark is made for this project
-(`public/logo-*.provenance.json`). Public repo; no deploy, no hosting.
+(`public/logo-*.provenance.json`).
+
+Public repo. The service can be hosted: CI publishes the image of each green commit on `main` as `ghcr.io/mrt3d-sim/cms`
+(linux/amd64, tags `main` and the full commit SHA).
