@@ -111,7 +111,7 @@ Licences and advisories, also before every push: `brew install cargo-audit cargo
 `cargo deny check` too.
 
 The admin interface in a browser (Docker, Node 24 or newer and pnpm; it starts its own PostgreSQL, RabbitMQ, mail server (Mailpit) and
-services on the ports from 18200 and removes them, but tests the images `cms` and `auth`, so build those first; `AUTH_IMAGE` names another one than `auth`):
+services on the ports from 18200 and removes them, but tests the images `cms` and `auth`, so build those first):
 
 ```bash
 docker build -t cms . && docker build -t auth ../auth
@@ -119,6 +119,10 @@ cd e2e && pnpm install && pnpm exec playwright install chromium
 pnpm typecheck && pnpm e2e
 pnpm sync:upstream --check     # tokens.css, the gRPC contract and the mark are those of platform and assets
 ```
+
+The CI of `auth` publishes an image of each green commit, `ghcr.io/mrt3d-sim/auth:<commit>`, for amd64 only. Once that package is public, an
+amd64 machine can pull it instead of building: `AUTH_IMAGE=ghcr.io/mrt3d-sim/auth:<commit> pnpm e2e`. Until then GitHub refuses the pull. On
+Apple silicon, build it. The commit that CI tests with stands in `.github/workflows/ci.yml`.
 
 On Linux a test can stop with `ERR_NETWORK_CHANGED`: new container interfaces disturb Chrome. CI avoids it with
 `sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1`.

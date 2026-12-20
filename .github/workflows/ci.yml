@@ -75,8 +75,73 @@ jobs:
         with:
           manifest-path: cms/Cargo.toml
 
-  e2e:
+  image:
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: docker build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          outputs: type=docker,dest=${{ runner.temp }}/cms.tar
+          tags: cms
+          cache-from: type=gha,scope=cms-image
+          cache-to: type=gha,scope=cms-image,mode=max
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-cms
+          path: ${{ runner.temp }}/cms.tar
+          retention-days: 1
+
+  # The service that people sign in at, published by its own CI for each green commit. A newer commit comes in by hand.
+  auth:
+    runs-on: ubuntu-latest
+    env:
+      AUTH_COMMIT: 8fa5d37128847a4dc29bc93c3e3c17277d84751c
+    steps:
+      - id: pull
+        run: |
+          if docker pull "ghcr.io/mrt3d-sim/auth:$AUTH_COMMIT"; then
+            docker tag "ghcr.io/mrt3d-sim/auth:$AUTH_COMMIT" auth
+            echo "pulled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::The package ghcr.io/mrt3d-sim/auth is private, or has no image of this commit; building it."
+          fi
+      # shortcut: the build is only for as long as the package is private, remove when the package is public.
+      - if: steps.pull.outputs.pulled != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: mrt3d-sim/auth
+          ref: ${{ env.AUTH_COMMIT }}
+          persist-credentials: false
+      - if: steps.pull.outputs.pulled != 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: docker build
+        if: steps.pull.outputs.pulled != 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: auth
+          cache-from: type=gha,scope=auth
+          cache-to: type=gha,scope=auth,mode=max
+      - run: docker save auth -o "$RUNNER_TEMP/auth.tar"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-auth
+          path: ${{ runner.temp }}/auth.tar
+          retention-days: 1
+
+  e2e:
+    needs: [image, auth]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     defaults:
       run:
         working-directory: cms/e2e
@@ -96,30 +161,12 @@ jobs:
           repository: mrt3d-sim/web
           path: web
           persist-credentials: false
-      # The service that people sign in at. A newer commit comes in by hand.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          repository: mrt3d-sim/auth
-          ref: 601a38acd9f800c1dfb179a175a5171b1cbb7bdc
-          path: auth
-          persist-credentials: false
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: docker build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: cms
-          load: true
-          tags: cms
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-      - name: docker build auth
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: auth
-          load: true
-          tags: auth
-          cache-from: type=gha,scope=auth
-          cache-to: type=gha,scope=auth,mode=max
+          pattern: image-*
+          path: ${{ runner.temp }}
+          merge-multiple: true
+      - run: docker load -i "$RUNNER_TEMP/cms.tar" && docker load -i "$RUNNER_TEMP/auth.tar"
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
         with:
           version: 11.9.0
@@ -136,7 +183,7 @@ jobs:
       # Each test starts containers. The IPv6 address of their new interfaces makes Chrome drop the page it is loading
       # (ERR_NETWORK_CHANGED), so new interfaces get none.
       - run: sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1
-      - run: pnpm e2e
+      - run: pnpm e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}
         env:
           CMS_REQUIRE_WEB: "1"
       - name: what a failed test saw

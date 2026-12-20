@@ -11,7 +11,7 @@ export const MAIL = `${NETWORK}-mail`;
 export const PORT = Number(process.env['CMS_E2E_PORT'] ?? 18200);
 export const MAILPIT = `http://localhost:${PORT + 90}`;
 export const CMS_IMAGE = process.env['CMS_IMAGE'] ?? 'cms';
-/** The service that people sign in at. CI builds it from the commit in `.github/workflows/ci.yml`. */
+/** The service that people sign in at. CI takes the image of the commit in `.github/workflows/ci.yml`. */
 export const AUTH_IMAGE = process.env['AUTH_IMAGE'] ?? 'auth';
 /** The database that every test gets a copy of: the landing page as release 1, and one account per role at `auth`. */
 export const TEMPLATE = 'template_cms';
