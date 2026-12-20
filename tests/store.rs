@@ -33,6 +33,47 @@ async fn foreign_objects(pool: &PgPool) -> Vec<String> {
     .unwrap()
 }
 
+/// On a shared server each service has a role that owns its schema and cannot make another one.
+#[tokio::test]
+async fn migrations_run_as_a_role_that_may_not_create_a_schema() {
+    let Some(db) = TestDb::create("migrate_role").await else {
+        return;
+    };
+    let admin = db.pool().await;
+    for sql in [
+        "DROP ROLE IF EXISTS cms_test_migrate",
+        "CREATE ROLE cms_test_migrate",
+        "CREATE SCHEMA cms AUTHORIZATION cms_test_migrate",
+    ] {
+        sqlx::raw_sql(sql).execute(&admin).await.unwrap();
+    }
+    let options = db.options.clone().options([("role", "cms_test_migrate")]);
+    let pool = PgPool::connect_with(options).await.unwrap();
+    let refused = sqlx::raw_sql("CREATE SCHEMA IF NOT EXISTS cms").execute(&pool);
+    assert!(refused.await.is_err());
+
+    // An empty schema, and a second start.
+    for _ in 0..2 {
+        cms::migrate(&pool).await.unwrap();
+    }
+    let owner =
+        "SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'cms.releases'::regclass";
+    let owner: String = sqlx::query_scalar(owner).fetch_one(&admin).await.unwrap();
+    assert_eq!(owner, "cms_test_migrate");
+    // The same history as with a role that made the schema.
+    let sum = "SELECT checksum FROM cms._sqlx_migrations WHERE version = 1";
+    let sum: Vec<u8> = sqlx::query_scalar(sum).fetch_one(&pool).await.unwrap();
+    assert_eq!(sum, *sqlx::migrate!().iter().next().unwrap().checksum);
+
+    pool.close().await;
+    sqlx::raw_sql("DROP OWNED BY cms_test_migrate; DROP ROLE cms_test_migrate")
+        .execute(&admin)
+        .await
+        .unwrap();
+    admin.close().await;
+    db.drop().await;
+}
+
 #[tokio::test]
 async fn migrations_continue_from_m1_and_leave_other_schemas_alone() {
     let Some(db) = TestDb::create("migrations").await else {

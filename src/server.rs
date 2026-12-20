@@ -22,7 +22,14 @@ pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(2);
 /// Runs the embedded migrations. The database is shared, so SQLx's own table lives in `cms` too.
 pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::Error> {
     let mut migrator = sqlx::migrate!();
-    migrator.create_schema("cms");
+    // On a shared server the role owns the schema and may not create one. PostgreSQL then refuses CREATE SCHEMA even
+    // when IF NOT EXISTS has nothing to do, so version 1, which is only that, does nothing. Its checksum stays.
+    let has_schema = "SELECT to_regnamespace('cms') IS NOT NULL";
+    if sqlx::query_scalar(has_schema).fetch_one(pool).await? {
+        migrator.migrations.to_mut()[0].sql = sqlx::SqlStr::from_static("SELECT 1");
+    } else {
+        migrator.create_schema("cms");
+    }
     migrator.dangerous_set_table_name("cms._sqlx_migrations");
     migrator.run(pool).await?;
     store::upgrade_drafts(pool).await
