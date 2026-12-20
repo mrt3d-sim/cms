@@ -25,6 +25,7 @@ test.describe('with mail and account events', () => {
       cms,
       browser,
     }, info) => {
+      test.slow();
       const login = `nia-${info.project.name}-${javaScriptEnabled ? 'a' : 'b'}`;
       const owner = await cms.signIn('owner', { javaScriptEnabled });
       await owner.goto('/admin/invitations');
@@ -36,7 +37,9 @@ test.describe('with mail and account events', () => {
       await expect(owner.getByRole('alert')).toContainText('Pilih paling sedikit satu peran.');
       await owner.getByRole('checkbox', { name: 'viewer' }).check();
       await owner.getByRole('button', { name: 'Buat undangan' }).click();
-      await expect(owner.locator('.notice')).toContainText(`dikirim ke ${login}@example.org`);
+      // `auth` may wait 8 s for the mail server, and the page 12 s for `auth`.
+      const sent = owner.locator('.notice');
+      await expect(sent).toContainText(`dikirim ke ${login}@example.org`, { timeout: 15_000 });
       const link = await owner.locator('#link').inputValue();
       expect(await mailedLink(`${login}@example.org`)).toBe(link);
       expect(owner.url()).toBe(`${cms.origin}/admin/invitations/new`);
