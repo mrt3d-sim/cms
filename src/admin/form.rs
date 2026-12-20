@@ -8,6 +8,9 @@ use crate::content::{
     StationFacts, TEXTS, Target, Texts,
 };
 
+/// Most fields of a form: some 200 facts, each with 9.
+const FIELDS: usize = 2000;
+
 /// What the form of the editor sends.
 pub struct Submitted {
     pub rev: i32,
@@ -16,8 +19,11 @@ pub struct Submitted {
     pub change: Option<String>,
 }
 
-/// `None` when a field is missing or left over: a form that did not arrive whole must not empty or drop anything.
+/// `None` when a field is missing or left over, or when there are too many: a form that did not arrive whole must not empty or drop anything.
 pub fn read(document: &str, pairs: Vec<(String, String)>) -> Option<Submitted> {
+    if pairs.len() > FIELDS {
+        return None;
+    }
     let mut form = Form(pairs.into_iter().collect());
     let rev = form.take("rev")?.parse().ok()?;
     let change = form.take("change");
@@ -318,6 +324,19 @@ mod tests {
                 assert!(read(document, cut).is_none(), "{name}");
             }
         }
+    }
+
+    /// Each field costs a search among the problems and each fact a list of all sources, so their number has an end.
+    #[test]
+    fn a_form_has_a_longest_length() {
+        let read = |facts: usize| {
+            let mut station = StationFacts::default();
+            station.groups.push(FactGroup::default());
+            station.groups[0].facts = vec![Fact::default(); facts];
+            read("station.BHI", pairs("station.BHI", &Body::Station(station)))
+        };
+        assert!(read(200).is_some());
+        assert!(read(250).is_none());
     }
 
     #[test]
