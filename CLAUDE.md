@@ -46,7 +46,7 @@ Platform docs (same private repo): `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/
 - Every write goes through `src/store.rs`, whose transactions take one lock first. A release never changes; a trigger enforces it. The sha256 is of the stored bytes, so never format a bundle again when serving it.
 - Never edit an applied migration; add a new file to `migrations/`.
 - Use SQLx queries checked at run time (`sqlx::query`), not the macros that need a database while compiling: check-secrets.sh rejects the name of the variable they use.
-- `/healthz` never asks the database; every other endpoint answers within about 2 s.
+- `/healthz` never asks the database; every other endpoint answers within about 2 s, except the three forms for which `auth` sends mail (12 s, decision 305).
 - Who may write is decided by types: `store` takes `&Editor`, `&Publisher` or `&Restorer`, made in `src/auth/` from a `User` with the right; publishing and restoring ask `auth` at that moment. Never make another way; `Publisher::of_the_command_line` is only for `main.rs`.
 - Routes behind the sign-in go into `private` of `src/server.rs` (no-store), pages through `admin::routes`. The origin check covers the whole router; a GET must not change anything.
 - People sign in at `auth` (ADR 0014); there are no accounts, sessions or sign-in pages here. `src/auth/` checks the token and calls `auth`; a page without a token goes to `auth` (GET only), a form comes back with its text. check-secrets.sh allows sign-in wording only in `src/auth/`.
