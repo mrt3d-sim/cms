@@ -36,7 +36,7 @@ const CLAIMS: [&str; 5] = [
     "unofficially",
 ];
 
-/// Parts of the Lebak Bulus text and of the Metromini entries that stand on the Bundaran HI source page by mistake.
+/// Parts of the "Tentang Stasiun" description and its Metromini integration, which are not used for Bundaran HI.
 /// Only what no true text about the line would say: "depo" or "layang" alone are fine.
 /// "12 45 m" is the platform height "12,45 m"; see `words`.
 const DENIED: [&str; 6] = [
