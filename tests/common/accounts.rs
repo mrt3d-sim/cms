@@ -54,7 +54,7 @@ impl Accounts {
             ..Default::default()
         };
         Self {
-            users: vec![user("dida", "owner"), user("edi", "editor")],
+            users: vec![user("tester-a", "owner"), user("tester-b", "editor")],
             roles: ["owner", "editor", "operator", "viewer"].map(role).into(),
             invitations: vec![Invitation {
                 id: "inv-1".into(),
@@ -69,7 +69,7 @@ impl Accounts {
             events: vec![AuditEvent {
                 id: 7,
                 at: Some(at(1)),
-                actor_login: "dida".into(),
+                actor_login: "tester-a".into(),
                 action: "role.permissions_changed".into(),
                 target_type: "role".into(),
                 target_id: "editor".into(),

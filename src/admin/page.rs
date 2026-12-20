@@ -433,8 +433,8 @@ mod tests {
     #[test]
     fn initials_of_a_name() {
         for (name, letters) in [
-            ("Dida Adnan Rahman", "DR"),
-            ("didi", "D"),
+            ("Satu Dua Tiga", "ST"),
+            ("satu", "S"),
             ("  élan  vital ", "ÉV"),
             ("", ""),
         ] {

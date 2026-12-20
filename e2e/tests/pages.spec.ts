@@ -59,12 +59,12 @@ async function everyPage(page: Page, cms: Cms, look: (name: string) => Promise<v
   await page.goto(`${userPath(cms, 'owner')}/delete`);
   await look('a question that would be refused');
   await page.goto('/admin/invitations/new');
-  await page.locator('#email').fill('nia@');
-  await page.locator('#login').fill('nia');
+  await page.locator('#email').fill('uji@');
+  await page.locator('#login').fill('uji');
   await page.locator('input[value="viewer"]').check();
   await page.locator('form .btn-primary').click();
   await look('a form that was refused');
-  await page.locator('#email').fill('nia@example.org');
+  await page.locator('#email').fill('uji@example.org');
   await page.locator('form .btn-primary').click();
   await expect(page.locator('#link')).toHaveValue(/invitations/);
   await look('a link that is shown once');

@@ -181,10 +181,10 @@ test('an account without admin rights has no link to the admin in its menu', asy
   await page.locator('.account-button').click();
   await expect(page.locator('.account-menu')).toContainText('Operator');
   await expect(page.getByRole('menuitem')).toHaveText([/Akun saya/, /Keluar/]);
-  cms.sql("UPDATE auth.users SET display_name = 'Sari Dewi' WHERE login = 'viewer'");
+  cms.sql("UPDATE auth.users SET display_name = 'Satu Dua' WHERE login = 'viewer'");
   const named = await cms.signIn('viewer');
   await expect(named.locator('.avatar')).toHaveText('SD');
-  await expect(named.locator('.account-menu b')).toHaveText('Sari Dewi');
+  await expect(named.locator('.account-menu b')).toHaveText('Satu Dua');
 });
 
 test('a question is asked in a dialog, with the cancel first, and its page stays', async ({ cms }) => {

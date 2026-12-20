@@ -376,7 +376,7 @@ pub fn review_link() -> AnyView {
     link_button(Kind::Primary, "/admin/publish", None, t("documents.review"))
 }
 
-/// "Revisi 3, 19 Desember 2026 14.05 WIB, oleh dida"
+/// "Revisi 3, 19 Desember 2026 14.05 WIB, oleh tester-a"
 pub fn saved_by(save: Option<&Revision>) -> AnyView {
     both(match save {
         Some(save) => t("editor.revision")

@@ -50,7 +50,7 @@ struct Site {
     editor: HeaderMap,
 }
 
-/// The landing page as release 1, an owner `dida` and an editor `edi`, both signed in.
+/// The landing page as release 1, an owner `tester-a` and an editor `tester-b`, both signed in.
 async fn site(test: &str) -> Option<Site> {
     let db = TestDb::create(test).await?;
     let pool = db.pool().await;
@@ -60,8 +60,8 @@ async fn site(test: &str) -> Option<Site> {
         .unwrap();
     let auth = FakeAuth::start().await;
     Some(Site {
-        owner: session("dida", "owner"),
-        editor: session("edi", "editor"),
+        owner: session("tester-a", "owner"),
+        editor: session("tester-b", "editor"),
         app: cms::router(pool.clone(), auth.config(&[])),
         auth,
         pool,
@@ -174,7 +174,7 @@ async fn a_text_is_saved_or_comes_back() {
     // Somebody else was faster: both texts are in the page, and nothing is written.
     let conflict = post(app, HERO, &site.owner, &hero(1, "Mine")).await;
     assert_eq!(conflict.status, 409);
-    assert!(conflict.has("edi saved revision 2 on"));
+    assert!(conflict.has("tester-b saved revision 2 on"));
     assert!(conflict.has(r#"value="Mine""#) && conflict.has(escaped));
     assert!(!conflict.has("<script>alert"));
     assert_eq!(conflict.hidden("rev"), "2");
@@ -186,9 +186,9 @@ async fn a_text_is_saved_or_comes_back() {
     // The session is over: the text comes back, without anything from the database.
     let over = post(app, HERO, &HeaderMap::new(), &hero(2, "Typed")).await;
     assert_eq!(over.status, 401);
-    assert!(conflict.has("by edi"));
+    assert!(conflict.has("by tester-b"));
     assert!(over.has(r#"value="Typed""#) && over.has("Your session ended"));
-    assert!(!over.has("by edi") && !over.has("alert("));
+    assert!(!over.has("by tester-b") && !over.has("alert("));
     assert!(over.has(&resume("/admin")) && over.has(r#"target="_blank""#));
     // But a large form of nobody is not even read.
     let long = hero(2, &"x".repeat(50_000));
@@ -542,7 +542,7 @@ async fn the_text_comes_back_when_postgres_or_auth_is_away() {
     let pool = || PgPool::connect_lazy("postgres://cms@127.0.0.1:1/cms").unwrap();
     let auth = FakeAuth::start().await;
     let app = cms::router(pool(), auth.config(&[]));
-    let who = session("edi", "editor");
+    let who = session("tester-b", "editor");
     let page = post(&app, HERO, &who, &hero(1, "Typed")).await;
     assert_eq!(page.status, 503);
     assert!(page.has(r#"value="Typed""#) && page.has("The database does not answer"));
@@ -624,7 +624,7 @@ async fn revisions_and_releases_say_what_happened() {
     assert!(first.has(r#"aria-sort="descending""#));
     let last = list("?page=9").await;
     assert!(last.has("Page 2 of 2") && last.has("/admin/revisions/hero/2\""));
-    let own = list("?author=edi&document=hero&size=50").await;
+    let own = list("?author=tester-b&document=hero&size=50").await;
     assert!(own.has("Page 1 of 1 \u{b7} 26 rows") && !own.has("command line"));
     assert!(
         list("?document=story")
@@ -806,7 +806,7 @@ async fn content_of_version_1_is_shown_compared_and_restored() {
     cms::migrate(&pool).await.unwrap();
     let auth = FakeAuth::start().await;
     let app = &cms::router(pool.clone(), auth.config(&[]));
-    let owner = &session("dida", "owner");
+    let owner = &session("tester-a", "owner");
 
     // Nothing differs, but `web` needs a release that it can read.
     let page = get(app, "/admin/publish", owner).await;

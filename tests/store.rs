@@ -96,7 +96,7 @@ async fn migrations_continue_from_m1_and_leave_other_schemas_alone() {
     migrate_to(&pool, 1).await;
     // The accounts from before `auth` go (decision 249).
     migrate_to(&pool, 5).await;
-    let account = "INSERT INTO cms.users (login, role, hash) VALUES ('dida', 'owner', 'x')";
+    let account = "INSERT INTO cms.users (login, role, hash) VALUES ('tester-a', 'owner', 'x')";
     sqlx::query(account).execute(&pool).await.unwrap();
 
     for _ in 0..2 {
@@ -230,14 +230,14 @@ async fn the_import_is_release_1_and_publishing_it_again_changes_nothing() {
         store::import(&pool, SEED, &Publisher::of_the_command_line()).await,
         Err(Error::NotEmpty)
     ));
-    let publisher = FakeAuth::start().await.publisher("dida").await;
+    let publisher = FakeAuth::start().await.publisher("tester-a").await;
     assert_eq!(store::publish(&pool, None, &publisher).await.unwrap(), 2);
 
     let all = releases(&pool).await;
     assert_eq!((all[0].id, all[1].id), (2, 1));
     assert_eq!(all[0].sha256, all[1].sha256);
     assert_eq!(all[1].author, "command line");
-    assert_eq!(all[0].author, "dida");
+    assert_eq!(all[0].author, "tester-a");
     let latest = store::latest_release(&pool).await.unwrap().unwrap();
     assert_eq!((latest.id, latest.bundle.as_slice()), (2, SEED));
     db.drop().await;
@@ -378,7 +378,7 @@ async fn lists_are_filtered_sorted_and_paged_in_the_database() {
         return;
     };
     let auth = FakeAuth::start().await;
-    for author in ["edi", "dida"] {
+    for author in ["tester-b", "tester-a"] {
         let (rev, json) = facts_with_title(&pool, author).await;
         let editor = auth.editor(author, "facts").await;
         store::save_draft(&pool, rev, &json, &editor).await.unwrap();
@@ -431,16 +431,16 @@ async fn lists_are_filtered_sorted_and_paged_in_the_database() {
     assert_eq!(ids(filter(&["hero"], ""), by_document).await, "hero 1 / 1");
     // Part of a name, not a pattern.
     assert_eq!(
-        ids(filter(&DOCUMENTS, "DID"), by_document).await,
+        ids(filter(&DOCUMENTS, "TER-A"), by_document).await,
         "facts 3 / 1"
     );
-    for pattern in ["%", "_", "e.i", "'"] {
+    for pattern in ["%", "_", "t.s", "'"] {
         assert_eq!(ids(filter(&DOCUMENTS, pattern), by_document).await, " / 0");
     }
-    let mut until = filter(&["facts"], "i");
+    let mut until = filter(&["facts"], "TER");
     until.before = Some(midnight);
     assert_eq!(ids(until, by_document).await, "facts 2 / 1");
-    let mut from = filter(&["facts"], "edi");
+    let mut from = filter(&["facts"], "tester-b");
     from.from = Some(midnight);
     assert_eq!(ids(from, by_document).await, " / 0");
     let by_author = slice(RevisionSort::Author, true, 1, 0);
@@ -448,14 +448,14 @@ async fn lists_are_filtered_sorted_and_paged_in_the_database() {
 
     // A save with the text before it, and the first one without.
     let third = store::revision(&pool, "facts", 3).await.unwrap().unwrap();
-    assert_eq!(third.revision.author, "dida");
-    assert!(third.body.contains("dida") && third.previous.unwrap().contains("edi"));
+    assert_eq!(third.revision.author, "tester-a");
+    assert!(third.body.contains("tester-a") && third.previous.unwrap().contains("tester-b"));
     let first = store::revision(&pool, "facts", 1).await.unwrap().unwrap();
     assert!(first.previous.is_none());
     assert!(store::revision(&pool, "facts", 4).await.unwrap().is_none());
 
     // Only what `record_push` noted reached `web`.
-    let publisher = auth.publisher("dida").await;
+    let publisher = auth.publisher("tester-a").await;
     assert_eq!(store::publish(&pool, None, &publisher).await.unwrap(), 2);
     store::record_push(&pool, 2, Some("abc")).await.unwrap();
     let first = Slice {
@@ -529,7 +529,7 @@ async fn content_of_version_1_can_be_published_without_an_edit() {
             assert_eq!(saves[0].author, "command line");
         }
 
-        let publisher = FakeAuth::start().await.publisher("dida").await;
+        let publisher = FakeAuth::start().await.publisher("tester-a").await;
         assert_eq!(store::publish(&pool, None, &publisher).await.unwrap(), 2);
         let release = store::latest_release(&pool).await.unwrap().unwrap();
         let old: Value = serde_json::from_slice(&old).unwrap();
@@ -581,18 +581,18 @@ async fn a_release_of_version_1_comes_back_in_the_version_of_today() {
     };
     let (rev, mut navbar) = draft("navbar").await;
     navbar.as_array_mut().unwrap().truncate(2);
-    let editor = auth.editor("edi", "navbar").await;
+    let editor = auth.editor("tester-b", "navbar").await;
     store::save_draft(&pool, rev, &navbar.to_string(), &editor)
         .await
         .unwrap();
     let (rev, mut cards) = draft("app_links").await;
     cards[0]["description"]["id"] = "Sekarang".into();
-    let editor = auth.editor("edi", "app_links").await;
+    let editor = auth.editor("tester-b", "app_links").await;
     store::save_draft(&pool, rev, &cards.to_string(), &editor)
         .await
         .unwrap();
 
-    let restorer = auth.restorer("dida").await;
+    let restorer = auth.restorer("tester-a").await;
     assert_eq!(store::restore(&pool, 1, None, &restorer).await.unwrap(), 2);
     let release = store::release(&pool, 2).await.unwrap().unwrap();
     let bundle: Value = serde_json::from_slice(&release.bundle).unwrap();

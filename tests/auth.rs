@@ -194,7 +194,7 @@ async fn a_post_needs_the_origin_of_the_service() {
         Some("http://localhost:8082.example.org"),
         Some(ORIGIN),
     ] {
-        let mut headers = session("dida", "owner");
+        let mut headers = session("tester-a", "owner");
         if let Some(origin) = origin {
             headers.insert(header::ORIGIN, origin.parse().unwrap());
         }
@@ -239,10 +239,13 @@ async fn the_preview_needs_a_right_or_the_key() {
 async fn auth_is_asked_with_the_token_of_the_person() {
     let fake = FakeAuth::start().await;
     let auth = Auth::new(&fake.config(&[]));
-    let who = session("dida", "owner");
+    let who = session("tester-a", "owner");
     let user = auth.user(&who).await.unwrap();
-    assert_eq!(auth.publisher(&user).await.ok().unwrap().login(), "dida");
-    assert_eq!(auth.restorer(&user).await.ok().unwrap().login(), "dida");
+    assert_eq!(
+        auth.publisher(&user).await.ok().unwrap().login(),
+        "tester-a"
+    );
+    assert_eq!(auth.restorer(&user).await.ok().unwrap().login(), "tester-a");
     {
         let state = fake.state();
         let asked: Vec<_> = state.questions.iter().map(|(_, p)| p.as_str()).collect();
@@ -256,7 +259,7 @@ async fn auth_is_asked_with_the_token_of_the_person() {
             .1;
         assert_eq!(sent.to_str().unwrap(), format!("Bearer {jwt}"));
     }
-    let editor = auth.user(&session("edi", "editor")).await.unwrap();
+    let editor = auth.user(&session("tester-b", "editor")).await.unwrap();
     let refused = auth.publisher(&editor).await.err();
     assert_eq!(refused, Some(Reason::PermissionDenied));
 
@@ -274,10 +277,10 @@ async fn auth_is_asked_with_the_token_of_the_person() {
     fake.state().security_version = 2;
     assert!(auth.publisher(&user).await.is_ok());
     assert_eq!(auth.user(&who).await.err(), Some(NoUser::SignedOut));
-    let mut newer = claims("dida", &[]);
+    let mut newer = claims("tester-a", &[]);
     newer["ver"] = json!(2);
     assert!(auth.user(&cookie(&signed("test", &newer))).await.is_ok());
-    assert!(auth.user(&session("edi", "editor")).await.is_ok());
+    assert!(auth.user(&session("tester-b", "editor")).await.is_ok());
 }
 
 #[tokio::test]
@@ -404,14 +407,14 @@ async fn every_account_event_ends_older_tokens() {
 #[tokio::test]
 async fn a_token_can_name_the_person_and_the_roles() {
     let auth = Auth::new(&FakeAuth::start().await.config(&[]));
-    let mut with = claims("dida", &["content.view"]);
+    let mut with = claims("tester-a", &["content.view"]);
     // An `auth` from before has neither claim.
     let user = auth.user(&cookie(&signed("test", &with))).await.unwrap();
-    assert_eq!((user.name(), user.roles().len()), ("dida", 0));
-    with["name"] = "Dida Patria".into();
+    assert_eq!((user.name(), user.roles().len()), ("tester-a", 0));
+    with["name"] = "Tester A".into();
     with["roles"] = json!(["owner", "editor"]);
     let user = auth.user(&cookie(&signed("test", &with))).await.unwrap();
-    assert_eq!((user.login(), user.name()), ("dida", "Dida Patria"));
+    assert_eq!((user.login(), user.name()), ("tester-a", "Tester A"));
     assert_eq!(user.roles(), ["owner", "editor"]);
 }
 

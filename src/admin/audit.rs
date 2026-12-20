@@ -116,7 +116,7 @@ fn actor(event: &AuditEvent) -> Localized {
     }
 }
 
-/// "Akun didi"
+/// "Akun contoh"
 fn target(event: &AuditEvent) -> AnyView {
     if event.target_type.is_empty() {
         return view! { <span class="muted">{tr("diff.none")}</span> }.into_any();
@@ -311,7 +311,7 @@ mod tests {
             };
             actor(&event).en
         };
-        assert_eq!(of("didi", "user.disabled"), "didi");
+        assert_eq!(of("contoh", "user.disabled"), "contoh");
         assert_eq!(of("", "token.minted"), "command line");
         assert_eq!(of("", "session.throttled"), "not signed in");
     }

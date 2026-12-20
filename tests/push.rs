@@ -158,7 +158,7 @@ async fn site(test: &str, api_url: &str, key: &str) -> Option<Site> {
     let config = auth.config(&[("CMS_GITHUB_KEY", key), ("CMS_GITHUB_API_URL", api_url)]);
     let (log, _guard) = Log::start();
     Some(Site {
-        owner: session("dida", "owner"),
+        owner: session("tester-a", "owner"),
         app: cms::router(pool.clone(), config),
         auth,
         pool,
@@ -174,7 +174,7 @@ impl Site {
         let draft = drafts.into_iter().find(|d| d.document == "facts").unwrap();
         let mut body = serde_json::to_value(&draft.body).unwrap();
         body["facts.title"]["id"] = title.into();
-        let editor = self.auth.editor("edi", "facts").await;
+        let editor = self.auth.editor("tester-b", "facts").await;
         store::save_draft(&self.pool, draft.rev, &body.to_string(), &editor)
             .await
             .unwrap();
@@ -522,7 +522,7 @@ async fn a_release_of_version_1_is_not_pushed() {
     assert!(error.contains("publish once in the admin"), "{error}");
     assert!(github.repo().commits.is_empty());
 
-    let publisher = FakeAuth::start().await.publisher("dida").await;
+    let publisher = FakeAuth::start().await.publisher("tester-a").await;
     store::publish(&pool, None, &publisher).await.unwrap();
     pusher.push(&pool).await.unwrap();
     assert_eq!(github.repo().commits.len(), 1);

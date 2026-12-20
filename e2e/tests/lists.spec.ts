@@ -4,7 +4,7 @@ import { HERO, STATION, choose, expect, test } from '../cms.ts';
 const SAVES = `
   INSERT INTO cms.revisions (document, rev, schema_version, body, saved_at, author)
   SELECT 'hero', n, 2, (SELECT body FROM cms.revisions WHERE document = 'hero' AND rev = 1),
-    '2026-11-01T05:00:00Z'::timestamptz + n * interval '1 day', CASE WHEN n % 2 = 0 THEN 'edi' ELSE 'dida' END
+    '2026-11-01T05:00:00Z'::timestamptz + n * interval '1 day', CASE WHEN n % 2 = 0 THEN 'tester-b' ELSE 'tester-a' END
   FROM generate_series(2, 37) n`;
 
 for (const javaScriptEnabled of [true, false]) {
@@ -25,17 +25,17 @@ for (const javaScriptEnabled of [true, false]) {
 
     if (javaScriptEnabled) await choose(page, page.getByLabel('Dokumen'), 'Hero');
     else await page.getByLabel('Dokumen').selectOption('hero');
-    await page.getByLabel('Oleh').fill('EDI');
+    await page.getByLabel('Oleh').fill('TESTER-B');
     await page.getByLabel('Dari tanggal').fill('2026-11-05');
     await page.getByLabel('Sampai tanggal').fill('2026-11-09');
     await page.getByRole('button', { name: 'Terapkan' }).click();
     await expect(rows).toHaveText([/Revisi 8/, /Revisi 6/, /Revisi 4/]);
-    await expect(page.getByLabel('Oleh')).toHaveValue('EDI');
+    await expect(page.getByLabel('Oleh')).toHaveValue('TESTER-B');
     await header('Disimpan').getByRole('link').click();
     await expect(header('Disimpan')).toHaveAttribute('aria-sort', 'ascending');
     await expect(rows).toHaveText([/Revisi 4/, /Revisi 6/, /Revisi 8/]);
     // The order stays with another filter.
-    await page.getByLabel('Oleh').fill('dida');
+    await page.getByLabel('Oleh').fill('tester-a');
     await page.getByLabel('Oleh').press('Enter');
     await expect(rows).toHaveText([/Revisi 5/, /Revisi 7/]);
 

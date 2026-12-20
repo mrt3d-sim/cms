@@ -24,7 +24,7 @@ async fn site() -> (FakeAuth, Router, HeaderMap) {
     let pool = PgPool::connect_lazy("postgres://cms@127.0.0.1:1/cms").unwrap();
     let auth = FakeAuth::start().await;
     let app = cms::router(pool, auth.config(&[]));
-    (auth, app, session("dida", "owner"))
+    (auth, app, session("tester-a", "owner"))
 }
 
 fn holding(permissions: &[&str]) -> HeaderMap {
@@ -49,40 +49,52 @@ const NEEDS: &[(&str, &str, &[&str])] = &[
         "/admin/users/new",
         &["users.create", "users.assign_roles"],
     ),
-    ("GET", "/admin/users/edi", &["users.view"]),
-    ("GET", "/admin/users/edi/edit", &["users.view"]),
-    ("POST", "/admin/users/edi/edit", &["users.update"]),
-    ("POST", "/admin/users/edi/roles", &["users.assign_roles"]),
+    ("GET", "/admin/users/tester-b", &["users.view"]),
+    ("GET", "/admin/users/tester-b/edit", &["users.view"]),
+    ("POST", "/admin/users/tester-b/edit", &["users.update"]),
+    (
+        "POST",
+        "/admin/users/tester-b/roles",
+        &["users.assign_roles"],
+    ),
     (
         "GET",
-        "/admin/users/edi/setup-link",
+        "/admin/users/tester-b/setup-link",
         &["users.view", "users.update"],
     ),
-    ("POST", "/admin/users/edi/setup-link", &["users.update"]),
+    (
+        "POST",
+        "/admin/users/tester-b/setup-link",
+        &["users.update"],
+    ),
     (
         "GET",
-        "/admin/users/edi/end-sessions",
+        "/admin/users/tester-b/end-sessions",
         &["users.view", "users.update"],
     ),
-    ("POST", "/admin/users/edi/end-sessions", &["users.update"]),
+    (
+        "POST",
+        "/admin/users/tester-b/end-sessions",
+        &["users.update"],
+    ),
     (
         "GET",
-        "/admin/users/edi/disable",
+        "/admin/users/tester-b/disable",
         &["users.view", "users.update"],
     ),
-    ("POST", "/admin/users/edi/disable", &["users.update"]),
+    ("POST", "/admin/users/tester-b/disable", &["users.update"]),
     (
         "GET",
-        "/admin/users/edi/enable",
+        "/admin/users/tester-b/enable",
         &["users.view", "users.update"],
     ),
-    ("POST", "/admin/users/edi/enable", &["users.update"]),
+    ("POST", "/admin/users/tester-b/enable", &["users.update"]),
     (
         "GET",
-        "/admin/users/edi/delete",
+        "/admin/users/tester-b/delete",
         &["users.view", "users.delete"],
     ),
-    ("POST", "/admin/users/edi/delete", &["users.delete"]),
+    ("POST", "/admin/users/tester-b/delete", &["users.delete"]),
     ("GET", "/admin/roles", &["roles.view"]),
     ("GET", "/admin/roles/new", &["roles.view", "roles.create"]),
     ("POST", "/admin/roles/new", &["roles.create"]),
@@ -194,7 +206,7 @@ async fn unknown_things_are_not_found() {
         "/admin/users/nobody",
         "/admin/users/nobody/edit",
         "/admin/users/nobody/delete",
-        "/admin/users/edi/promote",
+        "/admin/users/tester-b/promote",
         "/admin/roles/nothing",
         "/admin/roles/nothing/delete",
         "/admin/invitations/nothing",
@@ -203,7 +215,7 @@ async fn unknown_things_are_not_found() {
     ] {
         assert_eq!(get(&app, path, &owner).await.status, 404, "{path}");
     }
-    let action = post(&app, "/admin/users/edi/promote", &owner, &[]).await;
+    let action = post(&app, "/admin/users/tester-b/promote", &owner, &[]).await;
     assert_eq!(action.status, 404);
 }
 
@@ -265,14 +277,15 @@ async fn a_list_asks_for_what_its_address_says() {
     let default = asked("/admin/invitations", "list_invitations").await;
     has(&default[0], &["sort: CreatedAt", "descending: true"]);
 
-    let path = "/admin/audit?kind=role&actor=DIDA&from=2026-12-19&to=2026-12-19&sort=at&dir=asc";
+    let path =
+        "/admin/audit?kind=role&actor=TESTER-A&from=2026-12-19&to=2026-12-19&sort=at&dir=asc";
     let events = asked(path, "list_audit_events").await;
     has(
         &events[0],
         &[
             "ascending: true",
             r#"action_prefix: "role.""#,
-            r#"actor_login: "dida""#,
+            r#"actor_login: "tester-a""#,
         ],
     );
     // The whole day in Jakarta.
@@ -384,7 +397,7 @@ async fn a_refusal_says_why_and_keeps_what_was_typed() {
             ],
         ),
         (
-            "/admin/users/edi/edit",
+            "/admin/users/tester-b/edit",
             "update_user",
             &typed[1..3],
             &[
@@ -403,7 +416,7 @@ async fn a_refusal_says_why_and_keeps_what_was_typed() {
             ],
         ),
         (
-            "/admin/users/edi/roles",
+            "/admin/users/tester-b/roles",
             "set_user_roles",
             &typed[3..],
             &[
@@ -475,7 +488,7 @@ async fn a_refusal_says_why_and_keeps_what_was_typed() {
             ],
         ),
         (
-            "/admin/users/edi/disable",
+            "/admin/users/tester-b/disable",
             "disable_user",
             &[],
             &[
@@ -552,8 +565,8 @@ async fn a_form_stays_when_auth_is_away_or_the_session_ended() {
     // A page that only shows something.
     for path in [
         "/admin/users?q=x",
-        "/admin/users/edi",
-        "/admin/users/edi/delete",
+        "/admin/users/tester-b",
+        "/admin/users/tester-b/delete",
     ] {
         let call = if path.contains('?') {
             "list_users"
@@ -591,7 +604,7 @@ async fn only_a_call_that_sends_mail_may_take_long() {
     let (user, invitation, link, list) = tokio::join!(
         post(&app, "/admin/users/new", &owner, &user),
         post(&app, "/admin/invitations/new", &owner, &user),
-        post(&app, "/admin/users/edi/setup-link", &owner, &[]),
+        post(&app, "/admin/users/tester-b/setup-link", &owner, &[]),
         get(&app, "/admin/users", &owner),
     );
     for page in [user, invitation, link] {
@@ -615,7 +628,7 @@ async fn a_link_is_in_one_answer_and_nowhere_else() {
         for (path, form) in [
             ("/admin/users/new", user.as_slice()),
             ("/admin/invitations/new", user.as_slice()),
-            ("/admin/users/edi/setup-link", &[]),
+            ("/admin/users/tester-b/setup-link", &[]),
         ] {
             for email_sent in [true, false] {
                 auth.state().accounts.email_sent = email_sent;
@@ -637,7 +650,7 @@ async fn a_link_is_in_one_answer_and_nowhere_else() {
             }
         }
         for path in [
-            "/admin/users/edi",
+            "/admin/users/tester-b",
             "/admin/invitations/inv-1",
             "/admin/users",
         ] {
@@ -654,22 +667,22 @@ async fn an_action_asks_first_and_then_does_one_thing() {
     let (auth, app, owner) = site().await;
     for (path, call, title, to) in [
         (
-            "/admin/users/edi/disable",
+            "/admin/users/tester-b/disable",
             "disable_user",
-            "Disable user edi?",
-            "/admin/users/edi?done=disable",
+            "Disable user tester-b?",
+            "/admin/users/tester-b?done=disable",
         ),
         (
-            "/admin/users/edi/delete",
+            "/admin/users/tester-b/delete",
             "delete_user",
-            "Delete user edi?",
-            "/admin/users/edi?done=delete",
+            "Delete user tester-b?",
+            "/admin/users/tester-b?done=delete",
         ),
         (
-            "/admin/users/edi/end-sessions",
+            "/admin/users/tester-b/end-sessions",
             "revoke_user_sessions",
-            "End all sessions of edi?",
-            "/admin/users/edi?done=end-sessions",
+            "End all sessions of tester-b?",
+            "/admin/users/tester-b?done=end-sessions",
         ),
         (
             "/admin/roles/editor/delete",
@@ -702,39 +715,41 @@ async fn an_action_asks_first_and_then_does_one_thing() {
         assert_eq!(get(&app, to, &owner).await.status, 200);
     }
     assert!(
-        !get(&app, "/admin/users/edi?done=disable", &owner)
+        !get(&app, "/admin/users/tester-b?done=disable", &owner)
             .await
             .has("This user is disabled and")
     );
     auth.state().accounts.users[1].status = UserStatus::Disabled.into();
-    let page = get(&app, "/admin/users/edi?done=disable", &owner).await;
-    assert!(page.has("This user is disabled and") && page.has("/admin/users/edi/enable"));
+    let page = get(&app, "/admin/users/tester-b?done=disable", &owner).await;
+    assert!(page.has("This user is disabled and") && page.has("/admin/users/tester-b/enable"));
 }
 
 /// What `auth` would refuse has no button, and its page says why.
 #[tokio::test]
 async fn what_would_be_refused_is_not_offered() {
     let (auth, app, owner) = site().await;
-    let own = get(&app, "/admin/users/dida", &owner).await;
-    assert!(own.has("/dida/edit") && !own.has("/dida/disable") && !own.has("/dida/delete"));
+    let own = get(&app, "/admin/users/tester-a", &owner).await;
+    assert!(
+        own.has("/tester-a/edit") && !own.has("/tester-a/disable") && !own.has("/tester-a/delete")
+    );
     // Their address and credentials are changed at `auth`; the form only sends the address that is stored.
     let account = "You change your own email and way of signing in on your account page.";
     let link = format!(
-        r#"{ISSUER}/account?return_to=http%3A%2F%2Flocalhost%3A8082%2Fadmin%2Fusers%2Fdida""#
+        r#"{ISSUER}/account?return_to=http%3A%2F%2Flocalhost%3A8082%2Fadmin%2Fusers%2Ftester-a""#
     );
     assert!(own.has(&link));
-    assert!(own.has(account) && !own.has("/dida/setup-link"));
-    let edit = get(&app, "/admin/users/dida/edit", &owner).await;
+    assert!(own.has(account) && !own.has("/tester-a/setup-link"));
+    let edit = get(&app, "/admin/users/tester-a/edit", &owner).await;
     assert!(edit.has(account) && !edit.has(r#"id="email""#) && edit.has(r#"id="name""#));
-    assert_eq!(edit.hidden("email"), "dida@example.com");
+    assert_eq!(edit.hidden("email"), "tester-a@example.com");
     auth.state().accounts.refuse = Some(("update_user", "self_forbidden"));
-    let form = fields(&[("name", "Dida Baru"), ("email", "other@example.com")]);
-    let page = post(&app, "/admin/users/dida/edit", &owner, &form).await;
+    let form = fields(&[("name", "Nama Baru"), ("email", "other@example.com")]);
+    let page = post(&app, "/admin/users/tester-a/edit", &owner, &form).await;
     assert_eq!(page.status, 409);
-    assert!(page.has(r#"value="Dida Baru""#) && page.hidden("email") == "dida@example.com");
+    assert!(page.has(r#"value="Nama Baru""#) && page.hidden("email") == "tester-a@example.com");
     auth.state().accounts.refuse = None;
     assert!(
-        !get(&app, "/admin/users/edi/edit", &owner)
+        !get(&app, "/admin/users/tester-b/edit", &owner)
             .await
             .has(account)
     );
@@ -744,8 +759,8 @@ async fn what_would_be_refused_is_not_offered() {
         .filter(|p| *p != "sim.control")
         .collect();
     let limited = holding(&held);
-    let other = get(&app, "/admin/users/dida", &limited).await;
-    assert!(!other.has("/dida/edit") && !other.has("/dida/setup-link"));
+    let other = get(&app, "/admin/users/tester-a", &limited).await;
+    assert!(!other.has("/tester-a/edit") && !other.has("/tester-a/setup-link"));
     assert!(other.has("This user holds permissions that you do not"));
     {
         let accounts = &mut auth.state().accounts;
@@ -760,11 +775,11 @@ async fn what_would_be_refused_is_not_offered() {
         );
     };
     refused(
-        &get(&app, "/admin/users/dida/delete", &owner).await,
+        &get(&app, "/admin/users/tester-a/delete", &owner).await,
         "You cannot do this to your own account.",
     );
     refused(
-        &get(&app, "/admin/users/dida/setup-link", &limited).await,
+        &get(&app, "/admin/users/tester-a/setup-link", &limited).await,
         "This user holds permissions",
     );
     refused(

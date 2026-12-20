@@ -26,7 +26,7 @@ test.describe('with mail and account events', () => {
       browser,
     }, info) => {
       test.slow();
-      const login = `nia-${info.project.name}-${javaScriptEnabled ? 'a' : 'b'}`;
+      const login = `uji-${info.project.name}-${javaScriptEnabled ? 'a' : 'b'}`;
       const owner = await cms.signIn('owner', { javaScriptEnabled });
       await owner.goto('/admin/invitations');
       await owner.locator('.page-head').getByRole('link', { name: 'Undang orang' }).click();
@@ -58,7 +58,7 @@ test.describe('with mail and account events', () => {
       const invited = await context.newPage();
       await invited.goto(link);
       const input = randomBytes(24).toString('base64url');
-      await invited.locator('#display_name').fill('Nia N.');
+      await invited.locator('#display_name').fill('Uji Undangan');
       for (const field of await invited.locator('input[autocomplete^="new-"]').all()) await field.fill(input);
       await invited.keyboard.press('Enter');
       await invited.waitForURL(`${cms.origin}/admin/content`);
@@ -144,23 +144,23 @@ test('an account is created and edited, and the last owner stays', async ({ cms 
   await owner.goto('/admin/users');
   await owner.getByRole('link', { name: 'Buat akun' }).click();
   await owner.locator('#login').fill('editor');
-  await owner.locator('#name').fill('Budi');
+  await owner.locator('#name').fill('Uji');
   await owner.getByRole('checkbox', { name: 'viewer' }).check();
   await owner.getByRole('button', { name: 'Buat akun' }).click();
   await expect(owner.getByRole('alert')).toContainText('sudah dipakai');
-  await expect(owner.locator('#name')).toHaveValue('Budi');
-  await owner.locator('#login').fill('budi');
+  await expect(owner.locator('#name')).toHaveValue('Uji');
+  await owner.locator('#login').fill('uji');
   await owner.getByRole('button', { name: 'Buat akun' }).click();
-  await title(owner, 'Akun budi dibuat');
+  await title(owner, 'Akun uji dibuat');
   await expect(owner.locator('.notice')).toContainText('Tidak ada email yang dikirim.');
   await expect(owner.locator('#link')).toHaveValue(new RegExp(`^${cms.auth}/setup/`));
 
   await owner.getByRole('link', { name: 'Buka akun' }).click();
   await expect(owner.locator('.page-title')).toContainText('Belum disiapkan');
   await owner.getByRole('link', { name: 'Ubah' }).click();
-  await owner.locator('#name').fill('Budi Baru');
+  await owner.locator('#name').fill('Uji Baru');
   await owner.getByRole('button', { name: 'Simpan nama dan email' }).click();
-  await expect(owner.locator('.facts').first()).toContainText('Budi Baru');
+  await expect(owner.locator('.facts').first()).toContainText('Uji Baru');
 
   const own = userPath(cms, 'owner');
   await owner.goto(own);
