@@ -96,6 +96,7 @@ The full stack (simulator, api, web and the others) starts with `make up` in the
 | `CMS_AMQP_URL` | none | RabbitMQ with the account events of `auth`. Never logged. Without it a change of rights takes effect after at most ten minutes |
 | `CMS_SITE_DIR` | `target/site` (image: `/site`) | Folder whose `pkg` holds the styles, fonts and WASM of the admin interface |
 | `CMS_GITHUB_KEY` | none | Fine-grained GitHub key that may write the contents of the repo `web`. Never logged. Without it a release is only stored |
+| `CMS_OWNER_GITHUB_EMAIL` | none | GitHub noreply address that names an owner as the author of a commit in `web` when their account (`/account` at `auth`) has none. Any other address is refused |
 | `CMS_GITHUB_API_URL` | `https://api.github.com` | Address of the GitHub API; the key is sent there, so another one is only for tests |
 | `CMS_CORS_ALLOWED_ORIGINS` | `http://localhost:4322` | Origins, separated by commas, whose pages may read the health and release endpoints. `*` is refused |
 
