@@ -7,7 +7,7 @@ use sqlx::{AssertSqlSafe, PgConnection, PgExecutor, PgPool, Postgres, Transactio
 use time::OffsetDateTime;
 
 use crate::{
-    auth::{COMMAND_LINE, Editor, Publisher, Restorer},
+    auth::{Author, COMMAND_LINE, Editor, Publisher, Restorer},
     content::{Body, DOCUMENTS, SCHEMA_VERSION, to_bundle},
     upgrade,
     validate::{Problem, today},
@@ -299,7 +299,7 @@ pub async fn publish(
             return Err(Error::Moved);
         }
     }
-    let id = insert_release(&mut tx, &bundle, publisher.login()).await?;
+    let id = insert_release(&mut tx, &bundle, publisher.login(), publisher.author()).await?;
     tx.commit().await?;
     Ok(id)
 }
@@ -342,7 +342,7 @@ pub async fn restore(
     for (document, body) in &documents {
         write_draft(&mut tx, document, body, restorer.login()).await?;
     }
-    let id = insert_release(&mut tx, &bundle, restorer.login()).await?;
+    let id = insert_release(&mut tx, &bundle, restorer.login(), restorer.author()).await?;
     tx.commit().await?;
     Ok(id)
 }
@@ -363,7 +363,7 @@ pub async fn import(pool: &PgPool, json: &[u8], publisher: &Publisher) -> Result
     for (document, body) in &documents {
         write_draft(&mut tx, document, body, publisher.login()).await?;
     }
-    let id = insert_release(&mut tx, &bundle, publisher.login()).await?;
+    let id = insert_release(&mut tx, &bundle, publisher.login(), publisher.author()).await?;
     tx.commit().await?;
     Ok(id)
 }
@@ -455,6 +455,17 @@ pub async fn release(db: impl PgExecutor<'_>, id: i32) -> Result<Option<Bundle>,
         .await
 }
 
+/// Whom the commit of a release names as its author; `None`: the cms itself.
+pub async fn commit_author(pool: &PgPool, release: i32) -> Result<Option<Author>, sqlx::Error> {
+    let found: Option<(String, String)> = sqlx::query_as(
+        "SELECT author_name, author_email FROM cms.releases WHERE id = $1 AND author_name IS NOT NULL",
+    )
+    .bind(release)
+    .fetch_optional(pool)
+    .await?;
+    Ok(found.map(|(name, email)| Author { name, email }))
+}
+
 /// The latest release and whether `record_push` was called for it.
 pub async fn latest_push(pool: &PgPool) -> Result<Option<(i32, bool)>, sqlx::Error> {
     sqlx::query_as(
@@ -532,14 +543,17 @@ async fn insert_release(
     db: &mut PgConnection,
     bundle: &[u8],
     author: &str,
+    commit_author: Option<&Author>,
 ) -> Result<i32, sqlx::Error> {
     sqlx::query_scalar(
-        "INSERT INTO cms.releases (id, bundle, author)
-         SELECT coalesce(max(id), 0) + 1, $1, $2 FROM cms.releases
+        "INSERT INTO cms.releases (id, bundle, author, author_name, author_email)
+         SELECT coalesce(max(id), 0) + 1, $1, $2, $3, $4 FROM cms.releases
          RETURNING id",
     )
     .bind(bundle)
     .bind(author)
+    .bind(commit_author.map(|a| &a.name))
+    .bind(commit_author.map(|a| &a.email))
     .fetch_one(db)
     .await
 }

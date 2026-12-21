@@ -31,6 +31,8 @@ pub struct Config {
     pub github_key: Option<String>,
     /// Another one than GitHub's only in tests.
     pub github_api_url: String,
+    /// The author of the commits of the owner whose account names no GitHub address of its own.
+    pub owner_github_email: Option<String>,
 }
 
 impl Config {
@@ -108,6 +110,12 @@ impl Config {
         if !is_origin(&github_api_url) {
             return Err("CMS_GITHUB_API_URL must be an origin like https://api.github.com");
         }
+        let owner_github_email = value("CMS_OWNER_GITHUB_EMAIL");
+        if !owner_github_email.iter().all(|email| is_noreply(email)) {
+            return Err(
+                "CMS_OWNER_GITHUB_EMAIL must be a GitHub noreply address like 12345+name@users.noreply.github.com",
+            );
+        }
         Ok(Self {
             postgres: dsn
                 .parse()
@@ -127,6 +135,7 @@ impl Config {
             site_dir: or("CMS_SITE_DIR", "target/site"),
             github_key,
             github_api_url,
+            owner_github_email,
         })
     }
 }
@@ -138,6 +147,29 @@ impl Config {
         let back: String = byte_serialize(back.as_bytes()).collect();
         format!("{}{page}?return_to={back}", self.auth_url)
     }
+}
+
+/// `<id>+<login>@users.noreply.github.com` or `<login>@users.noreply.github.com`, in lower case: an address that names
+/// nobody's mailbox and still gives a commit the GitHub account. The same rule as in `auth`.
+pub fn is_noreply(email: &str) -> bool {
+    let Some(name) = email.strip_suffix("@users.noreply.github.com") else {
+        return false;
+    };
+    let login = match name.split_once('+') {
+        Some((id, login))
+            if (1..=20).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            login
+        }
+        Some(_) => return false,
+        None => name,
+    };
+    let letter = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-';
+    (1..=39).contains(&login.len())
+        && login.bytes().all(letter)
+        && !login.starts_with('-')
+        && !login.ends_with('-')
+        && !login.contains("--")
 }
 
 /// Exactly as a browser writes it in `Origin`, because it is compared as text.
@@ -186,6 +218,26 @@ mod tests {
     }
 
     #[test]
+    fn noreply_addresses() {
+        for email in [
+            "12345+sample-p@users.noreply.github.com",
+            "sample@users.noreply.github.com",
+        ] {
+            assert!(is_noreply(email), "{email}");
+            let config = config(&[("CMS_OWNER_GITHUB_EMAIL", email)]).ok().unwrap();
+            assert_eq!(config.owner_github_email.as_deref(), Some(email));
+        }
+        for email in [
+            "",
+            "a@b",
+            "sample@users.noreply.github.com.example.org",
+            "a+b+c@users.noreply.github.com",
+        ] {
+            assert!(!is_noreply(email), "{email}");
+        }
+    }
+
+    #[test]
     fn unset_and_empty_values_have_defaults() {
         let empty = [
             ("CMS_ADDR", ""),
@@ -201,6 +253,7 @@ mod tests {
             ("CMS_SITE_DIR", ""),
             ("CMS_GITHUB_KEY", ""),
             ("CMS_GITHUB_API_URL", ""),
+            ("CMS_OWNER_GITHUB_EMAIL", ""),
         ];
         for variables in [&[][..], &empty] {
             let config = config(variables).ok().unwrap();
@@ -220,6 +273,7 @@ mod tests {
             assert_eq!(config.site_dir, "target/site");
             assert_eq!(config.github_key, None);
             assert_eq!(config.github_api_url, "https://api.github.com");
+            assert_eq!(config.owner_github_email, None);
         }
         assert_eq!(
             Config::new(|_| None).err(),
@@ -322,6 +376,17 @@ mod tests {
             ),
             ("CMS_PREVIEW_KEY", &["0123456789012345678901234567890"]),
             ("CMS_GITHUB_KEY", &["a b", "a\n", "é"]),
+            (
+                "CMS_OWNER_GITHUB_EMAIL",
+                &[
+                    "owner@example.org",
+                    "owner@noreply.github.com",
+                    "Owner@users.noreply.github.com",
+                    "x1+owner@users.noreply.github.com",
+                    "1+-owner@users.noreply.github.com",
+                    "1+ow--ner@users.noreply.github.com",
+                ],
+            ),
             (
                 "CMS_GITHUB_API_URL",
                 &["api.github.com", "https://api.github.com/"],

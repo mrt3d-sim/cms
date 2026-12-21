@@ -405,7 +405,7 @@ async fn process_migrates_serves_and_stops_on_sigterm() {
         .fetch_one(&db.pool().await)
         .await
         .unwrap();
-    assert_eq!(tables, 7);
+    assert_eq!(tables, 8);
 
     let kill = format!("kill -TERM {}", process.id());
     assert!(

@@ -274,7 +274,7 @@ async fn only_a_change_is_committed_and_a_restore_too() {
         assert_eq!(repo.file, bytes);
         let who = json!({ "name": "MRT3D Sim cms", "email": "cms@mrt3d-sim.invalid" });
         let commit = json!({
-            "message": "chore(content): release 3",
+            "message": "chore(content): release 3\n\nPublished from MRT3D Sim CMS, release 3",
             "branch": "main",
             "sha": sha,
             "content": BASE64_STANDARD.encode(&bytes),
@@ -295,6 +295,36 @@ async fn only_a_change_is_committed_and_a_restore_too() {
         (4, Some("commit-2".into())),
     ];
     assert_eq!(site.pushes().await, pushes);
+    site.db.drop().await;
+}
+
+/// GitHub shows the person who published as the author, by the noreply address of their account; the cms stays the
+/// committer. A restore names who restored.
+#[tokio::test]
+async fn the_commit_names_who_published() {
+    const EMAIL: &str = "12345+tester-a@users.noreply.github.com";
+    let github = GitHub::start(SEED).await;
+    let Some(site) = site("push_author", &github.url, KEY).await else {
+        return;
+    };
+    site.auth.state().accounts.users[0].commit_email = EMAIL.into();
+    site.edit("Judul lain").await;
+    assert_eq!(site.publish().await, 2);
+    assert_eq!(site.wait(2).await.1, "pushed");
+    site.post("/admin/releases/1/restore", "latest=2".into())
+        .await;
+    assert_eq!(site.wait(3).await.1, "pushed");
+    let commits = github.repo().commits.clone();
+    assert_eq!(commits.len(), 2);
+    for (commit, release) in commits.iter().zip([2, 3]) {
+        let author = json!({ "name": "Name of tester-a", "email": EMAIL });
+        let committer = json!({ "name": "MRT3D Sim cms", "email": "cms@mrt3d-sim.invalid" });
+        assert_eq!(commit["author"], author);
+        assert_eq!(commit["committer"], committer);
+        let message = commit["message"].as_str().unwrap();
+        let last = format!("Published from MRT3D Sim CMS, release {release}");
+        assert_eq!(message.lines().last(), Some(&*last));
+    }
     site.db.drop().await;
 }
 

@@ -74,6 +74,11 @@ struct Answer {
     body: Value,
 }
 
+/// The last line says where the commit came from, also when GitHub shows a person as its author.
+fn message(release: i32) -> String {
+    format!("chore(content): release {release}\n\nPublished from MRT3D Sim CMS, release {release}")
+}
+
 /// Pushes in the background. Without a key the release is only stored.
 pub fn start(app: &App, release: i32) {
     let Some(pusher) = app.pusher.clone() else {
@@ -160,19 +165,24 @@ impl Pusher {
             });
         }
         let new = BASE64_STANDARD.encode(&bundle.bundle);
+        let author = query(Some(release), store::commit_author(pool, release)).await?;
 
         // GitHub breaks the lines of its Base64.
         let commit = if old.replace('\n', "") == new {
             None
         } else {
-            let who = json!({ "name": NAME, "email": EMAIL });
+            let committer = json!({ "name": NAME, "email": EMAIL });
+            let author = match author {
+                Some(author) => json!({ "name": author.name, "email": author.email }),
+                None => committer.clone(),
+            };
             let change = json!({
-                "message": format!("chore(content): release {release}"),
+                "message": message(release),
                 "content": new,
                 "sha": sha,
                 "branch": BRANCH,
-                "author": who,
-                "committer": who,
+                "author": author,
+                "committer": committer,
             });
             let answer = self.request(release, Some(change)).await?;
             let Some(commit) = answer["commit"]["sha"].as_str() else {

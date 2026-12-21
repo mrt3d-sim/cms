@@ -105,7 +105,7 @@ async fn migrations_continue_from_m1_and_leave_other_schemas_alone() {
             .fetch_one(&pool)
             .await
             .unwrap();
-        assert_eq!(applied, 7);
+        assert_eq!(applied, 8);
     }
     store::import(&pool, SEED, &Publisher::of_the_command_line())
         .await

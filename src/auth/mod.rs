@@ -14,7 +14,10 @@ use std::{hint::black_box, sync::Arc};
 
 use axum::http::{HeaderMap, header::COOKIE};
 
-use crate::{ANSWER_TIMEOUT, config::Config};
+use crate::{
+    ANSWER_TIMEOUT,
+    config::{Config, is_noreply},
+};
 use client::Client;
 use keys::Tokens;
 
@@ -40,6 +43,7 @@ pub(crate) const COMMAND_LINE: &str = "command line";
 pub struct Auth {
     tokens: Tokens,
     client: Client,
+    owner_github_email: Option<String>,
 }
 
 impl Auth {
@@ -48,6 +52,7 @@ impl Auth {
         let auth = Arc::new(Self {
             tokens: Tokens::new(config),
             client: Client::new(config),
+            owner_github_email: config.owner_github_email.clone(),
         });
         if let Some(broker) = config.amqp_url.clone() {
             tokio::spawn(events::listen(broker, auth.clone()));
@@ -72,13 +77,32 @@ impl Auth {
     /// Asks `auth`, because a release goes to the public site and a token can be ten minutes old.
     pub async fn publisher(&self, user: &User) -> Result<Publisher, Reason> {
         self.check_now(user, "releases.publish").await?;
-        Ok(Publisher(user.login.clone()))
+        let author = self.author(user).await;
+        Ok(Publisher(user.login.clone(), author))
     }
 
     /// As `publisher`.
     pub async fn restorer(&self, user: &User) -> Result<Restorer, Reason> {
         self.check_now(user, "releases.restore").await?;
-        Ok(Restorer(user.login.clone()))
+        let author = self.author(user).await;
+        Ok(Restorer(user.login.clone(), author))
+    }
+
+    /// The author of the commit in `web`. Without an answer of `auth` the cms itself: a release does not wait for that.
+    async fn author(&self, user: &User) -> Option<Author> {
+        let request = proto::GetUserRequest {
+            user_id: user.id.clone(),
+        };
+        match self.get_user(user, request).await {
+            Ok(answer) => author_of(&answer.user?, self.owner_github_email.as_deref()),
+            Err(reason) => {
+                tracing::warn!(
+                    ?reason,
+                    "the commit names the cms: the account was not read"
+                );
+                None
+            }
+        }
     }
 
     async fn check_now(&self, user: &User, permission: &str) -> Result<(), Reason> {
@@ -194,26 +218,55 @@ impl Editor {
     }
 }
 
+/// Whom a commit in `web` names as its author, so that GitHub shows their picture. The committer stays the cms.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Author {
+    pub name: String,
+    /// A GitHub noreply address, never another one: the repo is public.
+    pub email: String,
+}
+
+/// The address of the account, or for an owner without one the address of the config; otherwise none.
+fn author_of(account: &proto::User, owner_github_email: Option<&str>) -> Option<Author> {
+    let owner = account.role_codes.iter().any(|role| role == "owner");
+    let email = match &*account.commit_email {
+        "" if owner => owner_github_email?,
+        email => email,
+    };
+    is_noreply(email).then(|| Author {
+        name: account.display_name.clone(),
+        email: email.into(),
+    })
+}
+
 /// May publish: `auth` said so a moment ago.
-pub struct Publisher(String);
+pub struct Publisher(String, Option<Author>);
 
 impl Publisher {
     /// Only for the command line: who can run the binary with its DSN owns the database anyway.
     pub fn of_the_command_line() -> Self {
-        Self(COMMAND_LINE.into())
+        Self(COMMAND_LINE.into(), None)
     }
 
     pub fn login(&self) -> &str {
         &self.0
+    }
+
+    pub fn author(&self) -> Option<&Author> {
+        self.1.as_ref()
     }
 }
 
 /// May restore a release: `auth` said so a moment ago.
-pub struct Restorer(String);
+pub struct Restorer(String, Option<Author>);
 
 impl Restorer {
     pub fn login(&self) -> &str {
         &self.0
+    }
+
+    pub fn author(&self) -> Option<&Author> {
+        self.1.as_ref()
     }
 }
 
@@ -255,6 +308,40 @@ mod tests {
         let two = "a=b; mrt3d_access=2;c; mrt3d_access=3";
         headers.append(COOKIE, two.parse().unwrap());
         assert!(cookies(&headers, ACCESS).eq(["2", "3"]));
+    }
+
+    #[test]
+    fn the_author_of_a_commit() {
+        const OWN: &str = "1+own@users.noreply.github.com";
+        const CONFIG: &str = "2+config@users.noreply.github.com";
+        let account = |role: &str, email: &str| proto::User {
+            display_name: "Sample Person".into(),
+            role_codes: vec![role.into()],
+            commit_email: email.into(),
+            ..Default::default()
+        };
+        let author = |email: &str| {
+            Some(Author {
+                name: "Sample Person".into(),
+                email: email.into(),
+            })
+        };
+        assert_eq!(
+            author_of(&account("editor", OWN), Some(CONFIG)),
+            author(OWN)
+        );
+        assert_eq!(author_of(&account("owner", OWN), Some(CONFIG)), author(OWN));
+        assert_eq!(
+            author_of(&account("owner", ""), Some(CONFIG)),
+            author(CONFIG)
+        );
+        assert_eq!(author_of(&account("owner", ""), None), None);
+        assert_eq!(author_of(&account("editor", ""), Some(CONFIG)), None);
+        // `auth` takes no other address; if one came, it would not reach the public repo.
+        assert_eq!(
+            author_of(&account("owner", "me@example.org"), Some(CONFIG)),
+            None
+        );
     }
 
     #[test]
