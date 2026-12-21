@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use crate::content::{
-    Body, CHAPTERS, Fact, FactGroup, FactSource, Footer, FooterGroup, Link, Localized,
+    Body, CHAPTERS, Fact, FactGroup, FactSource, Footer, FooterGroup, Link, Localized, Profiles,
     StationFacts, TEXTS, Target, Texts,
 };
 
@@ -122,6 +122,13 @@ impl Form {
                     visible: form.visible(at)?,
                 })
             })?,
+            profiles: Profiles {
+                github_org: self.take("footer.github_org")?,
+                github: self.take("footer.github")?,
+                linkedin: self.take("footer.linkedin")?,
+                threads: self.take("footer.threads")?,
+                instagram: self.take("footer.instagram")?,
+            },
         })
     }
 
@@ -274,6 +281,9 @@ mod tests {
             }
             Body::Footer(footer) => {
                 text(&mut add, "footer.note", &footer.note);
+                for (network, address) in footer.profiles.entries() {
+                    add(&format!("footer.{network}"), address);
+                }
                 for (i, group) in footer.groups.iter().enumerate() {
                     let at = format!("groups[{i}]");
                     add(&format!("{at}.key"), &group.key);

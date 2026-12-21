@@ -194,6 +194,42 @@ pub struct Target {
 pub struct Footer {
     pub note: Localized,
     pub groups: Vec<FooterGroup>,
+    /// Added inside version 2 (contract 0.5.0): a bundle without it is still whole.
+    #[serde(skip_serializing_if = "Profiles::is_empty")]
+    pub profiles: Profiles,
+}
+
+/// `Profiles` in the contract. An empty address is not shown and not written.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Profiles {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub github_org: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub github: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub linkedin: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub threads: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub instagram: String,
+}
+
+impl Profiles {
+    pub fn is_empty(&self) -> bool {
+        self.entries().iter().all(|(_, address)| address.is_empty())
+    }
+
+    /// Each network with its address, in the order of the page.
+    pub fn entries(&self) -> [(&'static str, &String); 5] {
+        [
+            ("github_org", &self.github_org),
+            ("github", &self.github),
+            ("linkedin", &self.linkedin),
+            ("threads", &self.threads),
+            ("instagram", &self.instagram),
+        ]
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

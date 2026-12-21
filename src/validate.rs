@@ -17,7 +17,7 @@ pub const FACT_NOTE: usize = 180;
 pub const LINK_LABEL: usize = 24;
 pub const CARD_DESCRIPTION: usize = 140;
 pub const FOOTER_LABEL: usize = 80;
-pub const FOOTER_NOTE: usize = 40;
+pub const FOOTER_NOTE: usize = 120;
 
 /// Longest address and longest lists, as in the contract.
 const ADDRESS: usize = 300;
@@ -146,6 +146,8 @@ pub enum Rule {
     },
     /// Every chapter of the story once.
     Chapters,
+    /// A profile is not an https page on its own site, which is named here.
+    Profile(&'static str),
 }
 
 impl fmt::Display for Problem {
@@ -198,6 +200,7 @@ impl fmt::Display for Problem {
                 "has {length} characters in its visible {language} labels, more than {max}"
             ),
             Rule::Chapters => write!(f, "must have {} once each", CHAPTERS.join(", ")),
+            Rule::Profile(site) => write!(f, "must be an https page on {site}"),
         }
     }
 }
@@ -449,6 +452,12 @@ impl Found<'_> {
             let list = format!("{at}.links");
             self.links(&list, &group.links, FOOTER_LINKS, FOOTER_LABEL, None);
         }
+        for (network, address) in footer.profiles.entries() {
+            let (site, starts) = profile_sites(network);
+            if !address.is_empty() && !is_profile(address, starts) {
+                self.add(&format!("footer.{network}"), None, Rule::Profile(site));
+            }
+        }
     }
 
     fn station(&mut self, station: &StationFacts, today: Date) {
@@ -607,6 +616,48 @@ fn is_source_url(url: &str) -> bool {
     })
 }
 
+/// The site of a network of `Profiles` as the admin names it, and the addresses its pages start with.
+fn profile_sites(network: &str) -> (&'static str, &'static [&'static str]) {
+    match network {
+        "github_org" | "github" => (
+            "github.com",
+            &["https://github.com/", "https://www.github.com/"],
+        ),
+        "linkedin" => (
+            "linkedin.com",
+            &["https://linkedin.com/", "https://www.linkedin.com/"],
+        ),
+        "threads" => (
+            "threads.net / threads.com",
+            &[
+                "https://threads.net/",
+                "https://www.threads.net/",
+                "https://threads.com/",
+                "https://www.threads.com/",
+            ],
+        ),
+        _ => (
+            "instagram.com",
+            &["https://instagram.com/", "https://www.instagram.com/"],
+        ),
+    }
+}
+
+/// A page on the site, as `Profiles` in the contract: the slash right after the host leaves no room for a port, user
+/// data or a longer host name.
+fn is_profile(address: &str, starts: &[&str]) -> bool {
+    address.len() <= ADDRESS
+        && starts
+            .iter()
+            .filter_map(|start| address.strip_prefix(start))
+            .any(|rest| {
+                !rest.is_empty()
+                    && rest
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"-._~/?#&=%+,:;@".contains(&b))
+            })
+}
+
 /// A date as `2026-12-19`.
 pub fn date(text: &str) -> Option<Date> {
     Date::parse(text, &Iso8601::DATE)
@@ -618,7 +669,7 @@ pub fn date(text: &str) -> Option<Date> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::content::{Fact, FactGroup, FactSource, FooterGroup, Target, from_bundle};
+    use crate::content::{Fact, FactGroup, FactSource, FooterGroup, Profiles, Target, from_bundle};
 
     fn day(text: &str) -> Date {
         date(text).unwrap()
@@ -1204,7 +1255,7 @@ mod tests {
                 "cards[0].description",
                 140,
             ),
-            (footer(|f| f.note = long(40)), "footer.note", 40),
+            (footer(|f| f.note = long(120)), "footer.note", 120),
             (
                 footer(|f| f.groups[0].title = long(40)),
                 "groups[0].title",
@@ -1225,6 +1276,82 @@ mod tests {
         );
         let found = links(|l| l[0].description = Some(both("x")));
         assert!(matches!(&found[..], [(_, Rule::Shape(_))]), "{found:?}");
+    }
+
+    #[test]
+    fn profiles_are_https_pages_on_their_own_site() {
+        let set = |network: &str, address: &str| {
+            footer(|f| {
+                f.profiles = Profiles::default();
+                let field = match network {
+                    "github_org" => &mut f.profiles.github_org,
+                    "github" => &mut f.profiles.github,
+                    "linkedin" => &mut f.profiles.linkedin,
+                    "threads" => &mut f.profiles.threads,
+                    _ => &mut f.profiles.instagram,
+                };
+                *field = address.into();
+            })
+        };
+        // Empty: not shown, so nothing to check.
+        assert_eq!(footer(|f| f.profiles = Profiles::default()), []);
+        for (network, address) in [
+            ("github_org", "https://github.com/mrt3d-sim"),
+            ("github", "https://www.github.com/someone/"),
+            ("linkedin", "https://www.linkedin.com/in/some-one-123"),
+            ("linkedin", "https://linkedin.com/in/someone/?locale=en_US"),
+            ("threads", "https://www.threads.net/@some.one"),
+            ("threads", "https://threads.com/@some_one"),
+            ("instagram", "https://www.instagram.com/some.one/?igsh=abc"),
+            ("instagram", "https://instagram.com/someone"),
+        ] {
+            assert_eq!(set(network, address), [], "{address}");
+        }
+        for (network, address, site) in [
+            ("github_org", "http://github.com/mrt3d-sim", "github.com"),
+            ("github", "https://github.com/", "github.com"),
+            ("github", "https://github.com", "github.com"),
+            ("github", "https://gist.github.com/someone", "github.com"),
+            ("github", "https://github.com.example.org/x", "github.com"),
+            ("github", "https://github.com@example.org/x", "github.com"),
+            ("github", "https://github.com:8443/x", "github.com"),
+            (
+                "github",
+                "https://example.org/https://github.com/x",
+                "github.com",
+            ),
+            ("github", " https://github.com/x", "github.com"),
+            ("github", "https://github.com/a b", "github.com"),
+            ("github", "https://github.com/\"><script>", "github.com"),
+            ("linkedin", "https://github.com/someone", "linkedin.com"),
+            (
+                "linkedin",
+                "https://id.linkedin.com/in/someone",
+                "linkedin.com",
+            ),
+            (
+                "threads",
+                "https://threads.org/@x",
+                "threads.net / threads.com",
+            ),
+            ("instagram", "https://instagr.am/someone", "instagram.com"),
+            ("instagram", "javascript:alert(1)", "instagram.com"),
+        ] {
+            let key = format!("footer.{network}");
+            assert_eq!(
+                set(network, address),
+                one(&key, Rule::Profile(site)),
+                "{address}"
+            );
+        }
+        let long = format!("https://github.com/{}", "a".repeat(281));
+        assert_eq!(long.len(), 300);
+        assert_eq!(set("github", &long), []);
+        let key = "footer.github";
+        assert_eq!(
+            set("github", &format!("{long}a")),
+            one(key, Rule::Profile("github.com"))
+        );
     }
 
     #[test]

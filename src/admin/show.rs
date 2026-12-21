@@ -291,12 +291,25 @@ fn footer_view(footer: &Footer) -> AnyView {
             view! { <ol class="card-grid">{groups.collect_view()}</ol> }.into_any()
         }
     };
+    let profiles = footer.profiles.entries().into_iter();
+    let profiles = profiles.filter(|(_, address)| !address.is_empty());
+    let profile = |(network, address): (&str, &String)| {
+        let shown = view! { {address.clone()} }.into_any();
+        view! {
+            <li>
+                <b>{tr(&format!("field.footer.{network}"))}</b>
+                " "
+                {self::link(address, shown)}
+            </li>
+        }
+    };
     view! {
         <p class="card">
             <span class="muted">{tr("field.footer.note")}</span>
             <br />
             {text_or_empty(&footer.note)}
         </p>
+        <ul class="card link-list">{profiles.map(profile).collect_view()}</ul>
         {section_head(t("entry.groups"), None, None)}
         {groups}
     }

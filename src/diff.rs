@@ -118,6 +118,11 @@ impl Fields {
             self.visible(&format!("groups.{name}"), group.visible);
             self.links("links", Some(name), &group.links);
         }
+        for (network, address) in footer.profiles.entries() {
+            if !address.is_empty() {
+                self.plain(format!("footer.{network}"), address);
+            }
+        }
     }
 
     fn station(&mut self, station: &StationFacts) {

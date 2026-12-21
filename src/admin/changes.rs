@@ -49,6 +49,7 @@ pub fn advice(rule: &Rule) -> Localized {
             .with("n", *length)
             .with("max", *max),
         Rule::Chapters => t("rule.chapters"),
+        Rule::Profile(site) => t("rule.profile").with("site", *site),
     }
 }
 
@@ -62,7 +63,7 @@ pub fn field_id(problem: &Problem) -> String {
 
 /// A field with a name of its own, such as `hero.title`; the others are paths.
 fn is_text(key: &str) -> bool {
-    key == "footer.note" || TEXTS.iter().any(|field| field.key == key)
+    key.starts_with("footer.") || TEXTS.iter().any(|field| field.key == key)
 }
 
 /// What the editor calls the field of a problem: "Hero — judul", or "Kelompok 1, Fakta 2 — Nilai".
@@ -233,7 +234,12 @@ mod tests {
             ("app_links", "cards[1].description", "Card 2 — Description"),
             ("app_links", "cards", "Order of cards"),
             ("story_order", "chapters", "Order of chapters"),
-            ("footer", "footer.note", "Footer — name of the project"),
+            ("footer", "footer.note", "Footer — what the project is"),
+            (
+                "footer",
+                "footer.github_org",
+                "Footer — GitHub of the project",
+            ),
             (
                 "footer",
                 "groups[0].links[2].app",
@@ -257,7 +263,8 @@ mod tests {
             ),
             ("cards.cms.description", "Card cms — Description"),
             ("chapters", "Order of chapters"),
-            ("footer.note", "Footer — name of the project"),
+            ("footer.note", "Footer — what the project is"),
+            ("footer.linkedin", "Footer — LinkedIn of the author"),
         ] {
             assert_eq!(name_of_change(field).en, text);
         }

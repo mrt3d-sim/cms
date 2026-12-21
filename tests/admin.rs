@@ -822,12 +822,30 @@ async fn the_navbar_the_story_and_the_footer_are_edited_in_their_forms() {
         ("groups[0].title.id", "Judul"),
         ("groups[0].title.en", "Title"),
         ("groups[0].visible", "no"),
+        ("footer.github_org", "https://github.com/mrt3d-sim"),
+        ("footer.github", ""),
+        ("footer.linkedin", "https://example.org/in/someone"),
+        ("footer.threads", ""),
+        ("footer.instagram", ""),
     ]);
     form.extend(link("groups[0].links[0]", "site", "", "/#facts", true));
     let saved = post(app, footer, &site.editor, &form).await;
     assert_eq!(saved.status, 303);
     let page = get(app, "/admin/content/footer", &site.editor).await;
     assert!(page.has("Catatan") && page.has("/#facts") && page.has("Title"));
+    assert!(
+        page.has(r#"href="https://github.com/mrt3d-sim""#) && page.has("GitHub of the project")
+    );
+    let page = get(app, footer, &site.editor).await;
+    assert!(page.has("Use the https address of a page on linkedin.com"));
+    assert!(page.has(r#"name="footer.linkedin" value="https://example.org/in/someone""#));
+    // A form without the profiles did not arrive whole.
+    let broken: Vec<_> = form
+        .iter()
+        .filter(|(name, _)| name != "footer.instagram")
+        .cloned()
+        .collect();
+    assert_eq!(post(app, footer, &site.editor, &broken).await.status, 400);
     site.db.drop().await;
 }
 

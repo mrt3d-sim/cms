@@ -115,7 +115,7 @@ The content types are defined in code (`src/content.rs`); there is no schema bui
 | `facts` | title and introduction of the facts section |
 | `app_links` | the cards of the apps, each with a description |
 | `page` | `meta.*`, `jump.*`, `notFound.*` |
-| `footer` | the name of the project and the groups of links |
+| `footer` | one line on what the project is, the columns of links, and the optional profile addresses (icons) |
 | `station.BHI` | the facts of Bundaran HI with their sources |
 
 - **Save:** needs the current revision number, so two editors cannot overwrite each other. A draft may have missing or wrong
@@ -125,7 +125,11 @@ The content types are defined in code (`src/content.rs`); there is no schema bui
 - **Restore:** publishes the bytes of an old release again, resets every draft to them, then pushes.
 - **Links** go to one of the apps (`web` knows their addresses), to an https address or to a path on the site. A hidden link stays
   in the bundle.
-- **Versions:** version 2 of the bundle added the navbar, the footer, the cards and the order of the story. At the first start, the
+- **Profiles** of the footer (GitHub of the project and of the author, LinkedIn, Threads, Instagram) are optional: an empty one is
+  not shown and not written to the bundle. A filled one is an https page on its own site (`github.com`, `linkedin.com`,
+  `threads.net` or `threads.com`, `instagram.com`, with or without `www.`).
+- **Versions:** version 2 of the bundle added the navbar, the footer, the cards and the order of the story; inside version 2, the
+  footer profiles came later as optional fields, so a bundle with or without them is read by every `web` of version 2. At the first start, the
   service saves drafts of version 1 as a new revision in version 2. Old releases and revisions keep their bytes. `src/upgrade.rs`
   reads them and takes what they lack from the drafts. Publish once after the upgrade, because `web` reads only version 2.
 - **Checks** (`src/validate.rs`): both languages are there, each text is plain and not too long, no text speaks about being

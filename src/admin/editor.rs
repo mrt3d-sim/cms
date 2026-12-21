@@ -353,7 +353,7 @@ impl FormView {
             <input
                 class="input"
                 type="text"
-                inputmode=matches!(part, "url" | "href").then_some("url")
+                inputmode=matches!(part, "url" | "href" | "github_org" | "github" | "linkedin" | "threads" | "instagram").then_some("url")
                 id=name.clone()
                 name=name.clone()
                 value=value.to_owned()
@@ -674,10 +674,18 @@ impl FormView {
             )
         };
         let groups = footer.groups.iter().enumerate().map(group);
+        let profiles = footer.profiles.entries().into_iter();
+        let profile = |(network, address): (&str, &String)| {
+            self.plain(format!("footer.{network}"), network, address, false)
+        };
         view! {
             <div class="card">
                 {self.text("footer.note", t("field.footer.note"), None, &footer.note, FOOTER_NOTE)}
             </div>
+            <section>
+                {section_head(t("entry.profiles"), Some(t("entry.profiles_hint")), None)}
+                <div class="card plains">{profiles.map(profile).collect_view()}</div>
+            </section>
             <section>
                 {section_head(t("entry.groups"), Some(t("entry.groups_hint")), None)}
                 {self.list("groups", groups.collect(), Some("groups"))}
