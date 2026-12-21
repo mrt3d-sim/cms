@@ -4,6 +4,8 @@ import { createServer } from 'node:http';
 export interface Commit {
   message: string;
   branch: string;
+  author: unknown;
+  committer: unknown;
   bytes: Buffer;
 }
 
@@ -42,10 +44,12 @@ export async function startGitHub(file: Buffer): Promise<GitHub> {
       const content = github.file.toString('base64').replace(/.{60}/g, '$&\n');
       return send(200, { type: 'file', encoding: 'base64', content, sha });
     }
-    const change = JSON.parse(Buffer.concat(chunks).toString()) as Record<string, string>;
+    type Change = Record<string, string | undefined> & { author?: unknown; committer?: unknown };
+    const change = JSON.parse(Buffer.concat(chunks).toString()) as Change;
     if (change['sha'] !== sha) return send(409, { message: 'does not match' });
     github.file = Buffer.from(change['content'] ?? '', 'base64');
-    github.commits.push({ message: change['message'] ?? '', branch: change['branch'] ?? '', bytes: github.file });
+    const { author, committer } = change;
+    github.commits.push({ message: change['message'] ?? '', branch: change['branch'] ?? '', author, committer, bytes: github.file });
     return send(200, { commit: { sha: blob(github.file) } });
   });
   // All interfaces, because on Linux a container reaches the host at the address of a bridge.

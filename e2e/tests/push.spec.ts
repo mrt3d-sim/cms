@@ -57,7 +57,14 @@ test('publishing the content of web commits nothing, an edit is one commit with 
   await page.goto('/admin/releases/2');
   await expect(page.locator('.state')).toContainText('tidak ada commit baru');
   const [commit] = github.commits;
-  expect(commit).toMatchObject({ message: 'chore(content): release 3', branch: 'main' });
+  // An owner without a GitHub address of their own, and no CMS_OWNER_GITHUB_EMAIL: the cms is the author too.
+  const itself = { name: 'MRT3D Sim cms', email: 'cms@mrt3d-sim.invalid' };
+  expect(commit).toMatchObject({
+    message: 'chore(content): release 3\n\nPublished from MRT3D Sim CMS, release 3',
+    branch: 'main',
+    author: itself,
+    committer: itself,
+  });
   const third = await latest(cms);
   expect(third.id).toBe('3');
   expect(commit?.bytes.equals(third.bytes)).toBe(true);
