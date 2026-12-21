@@ -304,6 +304,7 @@ mod tests {
                 "links.note",
                 "cards.dashboard.description",
                 "meta.ogAlt",
+                "footer.note",
                 "sources.station.accessed",
                 "sources.business.accessed",
             ]
@@ -376,8 +377,17 @@ mod tests {
         assert_eq!(page.0["meta.title"].id, "Judul");
         assert_eq!(page.0["jump.label"].id, "Di halaman ini");
         assert_ne!(page.0["notFound.title"].id, "Hilang");
-        // An incomplete footer is not taken over, and a card that version 1 has is there again.
-        assert_eq!(body(&new, "footer"), body(&seed(), "footer"));
+        let seed = seed();
+        // An incomplete footer is not taken over, and a card that version 1 has is there again; the note is of version 1.
+        let (Body::Footer(footer), Body::Footer(seed)) =
+            (body(&new, "footer"), body(&seed, "footer"))
+        else {
+            panic!("footers")
+        };
+        assert_eq!(
+            (&footer.groups, &footer.profiles),
+            (&seed.groups, &seed.profiles)
+        );
         assert!(to_bundle(&new, today()).is_ok());
     }
 

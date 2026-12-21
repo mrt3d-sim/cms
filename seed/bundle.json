@@ -370,15 +370,15 @@
   ],
   "footer": {
     "note": {
-      "id": "Simulasi Stasiun 3D",
-      "en": "3D Station Simulation"
+      "id": "Model 3D stasiun bawah tanah Bundaran HI: kereta, penumpang, dan dasbor, digerakkan satu simulasi.",
+      "en": "A 3D model of the Bundaran HI underground station: trains, crowds and a dashboard, driven by one simulation."
     },
     "groups": [
       {
-        "key": "page",
+        "key": "project",
         "title": {
-          "id": "Di halaman ini",
-          "en": "On this page"
+          "id": "Proyek",
+          "en": "Project"
         },
         "links": [
           {
@@ -431,8 +431,8 @@
       {
         "key": "apps",
         "title": {
-          "id": "Aplikasi dan kode",
-          "en": "Apps and code"
+          "id": "Aplikasi",
+          "en": "Apps"
         },
         "links": [
           {
@@ -478,7 +478,17 @@
               "app": "cms"
             },
             "visible": true
-          },
+          }
+        ],
+        "visible": true
+      },
+      {
+        "key": "source",
+        "title": {
+          "id": "Sumber",
+          "en": "Source"
+        },
+        "links": [
           {
             "key": "source",
             "label": {
@@ -500,22 +510,12 @@
               "href": "https://github.com/mrt3d-sim/web/blob/main/README.md#licence"
             },
             "visible": true
-          }
-        ],
-        "visible": true
-      },
-      {
-        "key": "credit",
-        "title": {
-          "id": "Pembuat",
-          "en": "Author"
-        },
-        "links": [
+          },
           {
             "key": "author",
             "label": {
-              "id": "Dibuat oleh Dida Patria · github.com/didapatria",
-              "en": "Built by Dida Patria · github.com/didapatria"
+              "id": "Dibuat oleh Dida Patria",
+              "en": "Built by Dida Patria"
             },
             "target": {
               "href": "https://github.com/didapatria"
@@ -525,7 +525,11 @@
         ],
         "visible": true
       }
-    ]
+    ],
+    "profiles": {
+      "github_org": "https://github.com/mrt3d-sim",
+      "github": "https://github.com/didapatria"
+    }
   },
   "facts": [
     {

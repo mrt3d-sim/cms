@@ -537,6 +537,7 @@ async fn content_of_version_1_can_be_published_without_an_edit() {
         // What version 1 has stays as it was, also where the new seed words it in another way.
         expected["facts"] = old["facts"].clone();
         expected["app_links"][1]["description"] = old["texts"]["links.dashboard.desc"].clone();
+        expected["footer"]["note"] = old["texts"]["footer.note"].clone();
         for (key, text) in expected["texts"].as_object_mut().unwrap() {
             if let Some(old) = old["texts"].get(key) {
                 *text = old.clone();

@@ -54,11 +54,12 @@ for (const javaScriptEnabled of [true, false]) {
 
     await open(`${CONTENT}/footer/edit`);
     await page.locator('[id="groups[2]"]').getByRole('button', { name: 'Tambah tautan' }).click();
-    await input('groups[2].links[1].key').fill('run');
-    await field(page, 'groups[2].links[1].label', 'id').fill('Cara menjalankan');
-    await field(page, 'groups[2].links[1].label', 'en').fill('How to run');
-    await pick('groups[2].links[1].app', 'Alamat lain', '');
-    await input('groups[2].links[1].href').fill('https://github.com/mrt3d-sim/web#readme');
+    await input('groups[2].links[3].key').fill('run');
+    await field(page, 'groups[2].links[3].label', 'id').fill('Cara menjalankan');
+    await field(page, 'groups[2].links[3].label', 'en').fill('How to run');
+    await pick('groups[2].links[3].app', 'Alamat lain', '');
+    await input('groups[2].links[3].href').fill('https://github.com/mrt3d-sim/web#readme');
+    await input('footer.instagram').fill('https://www.instagram.com/someone');
     await save(2);
     await page.goto(`${CONTENT}/footer`);
     await expect(page.locator('.link-list li', { hasText: 'Cara menjalankan' })).toContainText('https://github.com/mrt3d-sim/web#readme');
@@ -79,7 +80,12 @@ for (const javaScriptEnabled of [true, false]) {
     expect(bundle.story_order).toEqual(['clock', 'view', 'incident', 'dashboard']);
     expect(bundle.app_links).toHaveLength(3);
     expect(bundle.app_links[0].description.id).toBe('Stasiun dalam 3D.');
-    expect(bundle.footer.groups[2].links[1].key).toBe('run');
+    expect(bundle.footer.groups[2].links[3].key).toBe('run');
+    expect(bundle.footer.profiles).toEqual({
+      github_org: 'https://github.com/mrt3d-sim',
+      github: 'https://github.com/didapatria',
+      instagram: 'https://www.instagram.com/someone',
+    });
   });
 }
 
