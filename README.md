@@ -14,7 +14,7 @@ and English, checks them, and publishes them as releases. A release never change
 choice. This one exists to show a contract-first Rust service. Product decisions, design and review are by the owner; most of
 the code was written with AI coding agents (Claude Code).
 
-![The editor: both languages of a text side by side, with the problems that block publishing](docs/editor.png)
+![The editor: both languages of a text side by side, with the problems that block publishing; the account button in the header has the person's picture](docs/editor.png)
 
 ![Review before publishing: every change against the latest release, old and new](docs/review.png)
 
