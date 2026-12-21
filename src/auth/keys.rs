@@ -37,6 +37,16 @@ pub enum NoUser {
     Unavailable,
 }
 
+/// A random name of 22 characters of Base64url and `.jpg`, so it is safe in an address.
+fn is_picture(file: &str) -> bool {
+    file.strip_suffix(".jpg").is_some_and(|id| {
+        id.len() == 22
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    })
+}
+
 #[derive(Deserialize)]
 struct Claims {
     sub: String,
@@ -49,6 +59,9 @@ struct Claims {
     name: String,
     #[serde(default)]
     roles: Vec<String>,
+    /// The file name of the picture below `/avatars/` of `auth`; display only.
+    #[serde(default)]
+    pic: String,
 }
 
 pub struct Tokens {
@@ -116,6 +129,7 @@ impl Tokens {
             login: claims.login,
             permissions: claims.perms,
             issued_at: claims.iat,
+            picture: is_picture(&claims.pic).then_some(claims.pic),
             token: token.into(),
         })
     }

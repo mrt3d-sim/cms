@@ -459,6 +459,41 @@ async fn publishing_asks_auth_at_that_moment() {
     site.db.drop().await;
 }
 
+/// The picture of the token comes from `auth`, over the initials; a name that is not one of `auth` is not used.
+#[tokio::test]
+async fn the_header_shows_the_picture_from_auth() {
+    let Some(site) = site("admin_picture").await else {
+        return;
+    };
+    let token = |pic: &str| {
+        let mut claims = claims("tester-a", common::auth::permissions("owner"));
+        claims["name"] = "Tester A".into();
+        claims["pic"] = pic.into();
+        cookie(&signed(common::auth::KID, &claims))
+    };
+    let file = "AAAAAAAAAAAAAAAAAAAAAA.jpg";
+    let page = get(&site.app, "/admin/content", &token(file)).await;
+    assert!(
+        page.has(&format!(r#"<img src="{ISSUER}/avatars/{file}" alt=""#)),
+        "{}",
+        page.body
+    );
+    assert!(page.has(r#"<span aria-hidden="true" class="avatar">TA<img"#));
+    let policy = page.header(axum::http::header::CONTENT_SECURITY_POLICY);
+    assert!(
+        policy.contains(&format!("img-src 'self' {ISSUER};")),
+        "{policy}"
+    );
+    for wrong in ["../x.jpg", "AAAAAAAAAAAAAAAAAAAAAA.png\"/><script>", ""] {
+        let page = get(&site.app, "/admin/content", &token(wrong)).await;
+        assert!(
+            page.has(r#"class="avatar">TA<!></span>"#) && !page.has("/avatars/"),
+            "{wrong}"
+        );
+    }
+    site.db.drop().await;
+}
+
 #[tokio::test]
 async fn an_account_sees_only_what_it_may() {
     let Some(site) = site("admin_rights").await else {

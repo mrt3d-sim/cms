@@ -138,6 +138,8 @@ pub struct User {
     permissions: Vec<String>,
     /// Unix time.
     issued_at: i64,
+    /// The file name below `/avatars/` of `auth`, as of the token.
+    picture: Option<String>,
     token: String,
 }
 
@@ -182,6 +184,10 @@ impl User {
             login: self.login.clone(),
             document: document.into(),
         })
+    }
+
+    pub fn picture(&self) -> Option<&str> {
+        self.picture.as_deref()
     }
 
     pub(crate) fn issued_at(&self) -> i64 {
@@ -353,6 +359,7 @@ mod tests {
             roles: Vec::new(),
             permissions: permissions.iter().map(|p| (*p).to_owned()).collect(),
             issued_at: 0,
+            picture: None,
             token: String::new(),
         };
         let content = user(&["content.view", "content.update"]);

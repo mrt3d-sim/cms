@@ -572,6 +572,8 @@
   "audit.user.deleted": "Akun dihapus",
   "audit.user.google_linked": "Akun Google ditautkan",
   "audit.user.google_unlinked": "Tautan akun Google dilepas",
+  "audit.user.avatar_set": "Foto dipasang",
+  "audit.user.avatar_removed": "Foto dihapus",
   "audit.setup_link.created": "Tautan penyiapan dibuat",
   "audit.role.created": "Peran dibuat",
   "audit.role.renamed": "Nama peran diubah",

@@ -96,11 +96,11 @@ pub async fn page<V: IntoView + 'static>(
     response
 }
 
-/// `auth` gets the sign-out form and the refresh of the island `Session`.
+/// `auth` gets the sign-out form and the refresh of the island `Session`, and serves the pictures of people.
 fn policy(auth: &str) -> String {
     format!(
         "default-src 'none'; script-src 'self' 'nonce-{{nonce}}' 'wasm-unsafe-eval'; connect-src 'self' {auth}; \
-         style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self' {auth}; frame-ancestors 'none'; \
+         style-src 'self'; font-src 'self'; img-src 'self' {auth}; form-action 'self' {auth}; frame-ancestors 'none'; \
          base-uri 'none'"
     )
 }
@@ -374,13 +374,17 @@ fn account_menu(user: &User, config: &Config) -> AnyView {
         .iter()
         .map(|code| word("role.", code))
         .collect();
+    // Over the initials, which show when it does not load.
+    let picture = user.picture().map(|file| {
+        view! { <img src=format!("{}/avatars/{file}", config.auth_url) alt=""/> }
+    });
     let admin = user.can_admin().then(|| {
         view! { <a class="menu-item" href="/admin">{icon(Icon::Shield, 16, "")} {tr("account.admin")}</a> }
     });
     view! {
         <details class="account" data-menu="account">
             <summary class="header-control account-button">
-                <span class="avatar" aria-hidden="true">{initials(&name)}</span>
+                <span class="avatar" aria-hidden="true">{initials(&name)}{picture}</span>
                 <span class="tip">{tr("account.menu")} " " {name.clone()}</span>
             </summary>
             <div class="menu account-menu">

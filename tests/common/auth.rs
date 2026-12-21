@@ -39,7 +39,7 @@ use super::accounts::Accounts;
 /// The issuer of the fixtures too. Only a name here: the fake listens on free ports.
 pub const ISSUER: &str = "http://localhost:8083";
 
-const KID: &str = "test";
+pub const KID: &str = "test";
 
 /// What the roles of `auth` may do here.
 pub fn permissions(role: &str) -> &'static [&'static str] {

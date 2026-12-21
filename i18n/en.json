@@ -572,6 +572,8 @@
   "audit.user.deleted": "User deleted",
   "audit.user.google_linked": "Google account linked",
   "audit.user.google_unlinked": "Google account unlinked",
+  "audit.user.avatar_set": "Picture set",
+  "audit.user.avatar_removed": "Picture removed",
   "audit.setup_link.created": "Set-up link created",
   "audit.role.created": "Role created",
   "audit.role.renamed": "Role renamed",
