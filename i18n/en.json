@@ -239,6 +239,8 @@
   "web.live": "Live",
   "web.going_live": "The landing page takes this release within about two minutes. Reload this page; then its state is Live.",
   "web.silent": "The landing page does not answer, so it is unknown which release is live.",
+  "web.not_live": "Not live yet",
+  "web.off": "Not live",
   "web.commit": "commit",
   "web.same": "The same content was there already, so there is no new commit.",
   "releases.name": "Release {n}",

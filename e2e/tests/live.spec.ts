@@ -44,12 +44,12 @@ test('a release is live only when web shows it', async ({ cms, web }) => {
   await expect(page.locator('.toast')).toContainText('Rilis 2 sudah terbit.');
   await expect(page.getByText('Halaman depan mengambil rilis ini dalam sekitar dua menit.')).toBeVisible();
   await expect(page.getByRole('row', { name: /^Rilis 1/ })).toContainText('Tayang');
-  await expect(page.getByRole('row', { name: /^Rilis 2/ })).not.toContainText('Tayang');
+  await expect(page.getByRole('row', { name: /^Rilis 2/ })).toContainText('Belum tayang');
 
   web.sha256 = await sha256Of(cms.origin, 2);
   await page.goto('/admin/releases');
   await expect(page.getByRole('row', { name: /^Rilis 2/ })).toContainText('Tayang');
-  await expect(page.getByRole('row', { name: /^Rilis 1/ })).not.toContainText('Tayang');
+  await expect(page.getByRole('row', { name: /^Rilis 1/ })).toContainText('Tidak tayang');
   await page.goto('/admin/releases/2');
   await expect(page.locator('.state')).toContainText('Tayang');
   // The English text is in the page too, shown by the language menu.

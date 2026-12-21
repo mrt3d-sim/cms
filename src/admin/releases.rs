@@ -322,8 +322,14 @@ async fn shown(app: &App) -> Option<Option<String>> {
 /// Whether the release reached `web`, and whether the site shows it. `pushes`: this cms has a key for that.
 fn in_web(release: &Release, latest: i32, pushes: bool, served: Option<&str>) -> AnyView {
     // A release restored with the same bytes as an older one shows both: the site has the content of each.
-    if served == Some(release.sha256.as_str()) {
-        return chip("ok", Icon::Monitor, t("web.live"));
+    match served {
+        Some(sha) if sha == release.sha256 => return chip("ok", Icon::Monitor, t("web.live")),
+        Some(_) if release.id == latest => return chip("warn", Icon::Alert, t("web.not_live")),
+        // An older one that did not go to GitHub: "did not arrive" would be wrong, it may have been live before.
+        Some(_) if release.pushed_at.is_none() => {
+            return chip("neutral", Icon::Minus, t("web.off"));
+        }
+        _ => {}
     }
     match release.pushed_at {
         Some(_) => chip("ok", Icon::Ok, t("web.yes")),
@@ -361,11 +367,11 @@ fn list_view(
             (done.is_some() && coming).then(|| notice("info", t("web.on_the_way"), ()))
         }
     };
-    let served = served.flatten();
-    let intro = match pushes {
+    let intro = match pushes || served.is_some() {
         true => tr("releases.intro"),
         false => tr("releases.intro_stored"),
     };
+    let served = served.flatten();
     let number = |release: &Release| {
         let is_latest = release.id == latest;
         view! {

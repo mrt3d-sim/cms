@@ -239,6 +239,8 @@
   "web.live": "Tayang",
   "web.going_live": "Halaman depan mengambil rilis ini dalam sekitar dua menit. Muat ulang halaman ini; setelah itu statusnya Tayang.",
   "web.silent": "Halaman depan tidak menjawab, jadi tidak diketahui rilis mana yang tayang.",
+  "web.not_live": "Belum tayang",
+  "web.off": "Tidak tayang",
   "web.commit": "commit",
   "web.same": "Isinya sudah sama di sana, jadi tidak ada commit baru.",
   "releases.name": "Rilis {n}",
