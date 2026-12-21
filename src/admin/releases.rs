@@ -1,6 +1,6 @@
 //! Publishing, the list of releases, their differences, and restoring one.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, time::Duration};
 
 use axum::{
     Form,
@@ -14,6 +14,8 @@ use axum::{
 use leptos::prelude::*;
 use serde::Deserialize;
 use time::Date;
+use tokio::task::spawn_blocking;
+use ureq::Agent;
 
 use super::{
     Page,
@@ -271,7 +273,8 @@ pub async fn list(
         let rows = store::list_releases(&app.pool, state.slice(latest)).await?;
         Ok((latest, rows))
     };
-    let Some((latest, rows)) = answer(load).await else {
+    let (loaded, served) = tokio::join!(answer(load), shown(&app));
+    let Some((latest, rows)) = loaded else {
         return failed("unavailable").await;
     };
     let of = Page {
@@ -290,11 +293,38 @@ pub async fn list(
         None
     };
     let may = (app.pusher.is_some(), user.can("releases.restore"));
-    page(of, move || list_view(&state, rows, latest, may, done)).await
+    page(of, move || {
+        list_view(&state, rows, latest, may, done, served)
+    })
+    .await
 }
 
-/// Whether the release reached `web`. `pushes`: this cms has a key for that.
-fn in_web(release: &Release, latest: i32, pushes: bool) -> AnyView {
+/// The sha256 of the release that the landing page shows (ADR 0016): `None` without `CMS_WEB_URL`, `Some(None)` when
+/// it does not answer.
+async fn shown(app: &App) -> Option<Option<String>> {
+    let url = format!("{}/bundle.sha256", app.config.web_url.as_ref()?);
+    let ask = spawn_blocking(move || {
+        let agent = Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(1)))
+            .max_redirects(0)
+            .user_agent("mrt3d-sim-cms")
+            .build();
+        let mut response = Agent::from(agent).get(&url).call().ok()?;
+        let body = response.body_mut().with_config().limit(128);
+        let text = body.read_to_string().ok()?;
+        let sha = text.trim();
+        let is_sha = sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit());
+        is_sha.then(|| sha.to_ascii_lowercase())
+    });
+    Some(ask.await.ok().flatten())
+}
+
+/// Whether the release reached `web`, and whether the site shows it. `pushes`: this cms has a key for that.
+fn in_web(release: &Release, latest: i32, pushes: bool, served: Option<&str>) -> AnyView {
+    // A release restored with the same bytes as an older one shows both: the site has the content of each.
+    if served == Some(release.sha256.as_str()) {
+        return chip("ok", Icon::Monitor, t("web.live"));
+    }
     match release.pushed_at {
         Some(_) => chip("ok", Icon::Ok, t("web.yes")),
         // A later release went instead, or the push failed.
@@ -310,10 +340,28 @@ fn list_view(
     latest: i32,
     (pushes, may_restore): (bool, bool),
     done: Option<Localized>,
+    served: Option<Option<String>>,
 ) -> AnyView {
-    let on_the_way = pushes && rows.iter().any(|r| r.id == latest && r.pushed_at.is_none());
-    let wait = done.is_some() && on_the_way;
-    let wait = wait.then(|| notice("info", t("web.on_the_way"), ()));
+    let is_latest = |r: &&Release| r.id == latest;
+    let wait = match &served {
+        Some(None) => Some(notice("warn", t("web.silent"), ())),
+        Some(Some(sha)) => {
+            let coming = rows
+                .iter()
+                .find(is_latest)
+                .is_some_and(|r| r.sha256 != *sha);
+            (done.is_some() && coming).then(|| notice("info", t("web.going_live"), ()))
+        }
+        None => {
+            let coming = pushes
+                && rows
+                    .iter()
+                    .find(is_latest)
+                    .is_some_and(|r| r.pushed_at.is_none());
+            (done.is_some() && coming).then(|| notice("info", t("web.on_the_way"), ()))
+        }
+    };
+    let served = served.flatten();
     let intro = match pushes {
         true => tr("releases.intro"),
         false => tr("releases.intro_stored"),
@@ -340,8 +388,8 @@ fn list_view(
             ReleaseSort::Author,
             |release: &Release| who(&release.author),
         ),
-        column(t("column.web"), |release: &Release| {
-            in_web(release, latest, pushes)
+        column(t("column.web"), move |release: &Release| {
+            in_web(release, latest, pushes, served.as_deref())
         }),
         state
             .column(t("column.size"), ReleaseSort::Size, |release: &Release| {
@@ -444,7 +492,7 @@ impl OneRelease {
     }
 
     /// Whether it reached `web`, when, and with which commit.
-    fn web(&self, pushes: bool) -> AnyView {
+    fn web(&self, pushes: bool, served: Option<&str>) -> AnyView {
         let release = &self.release;
         let detail = release.pushed_at.map(|at| {
             let commit = match &release.commit_sha {
@@ -457,7 +505,8 @@ impl OneRelease {
             };
             view! { <span class="muted num">{both(moment(at))}</span> {commit} }
         });
-        view! { <p class="state">{in_web(release, self.latest, pushes)} {detail}</p> }.into_any()
+        let state = in_web(release, self.latest, pushes, served);
+        view! { <p class="state">{state} {detail}</p> }.into_any()
     }
 }
 
@@ -503,8 +552,9 @@ pub async fn show(
     };
     let actor = user.clone();
     let pushes = app.pusher.is_some();
+    let served = shown(&app).await.flatten();
     page(of, move || {
-        let web = one.web(pushes);
+        let web = one.web(pushes, served.as_deref());
         show_view(one, web, changes, with_drafts, &actor)
     })
     .await

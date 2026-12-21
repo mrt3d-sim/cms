@@ -17,6 +17,8 @@ pub struct Config {
     pub public_origin: String,
     /// The landing page, where the mark in the header leads.
     pub landing_url: String,
+    /// The landing page as this service reaches it, to see which release it shows (ADR 0016).
+    pub web_url: Option<String>,
     /// The origin of `auth` as a browser sees it; also the issuer in its tokens.
     pub auth_url: String,
     pub auth_jwks_url: String,
@@ -59,6 +61,10 @@ impl Config {
         let landing_url = or("CMS_LANDING_URL", "http://localhost:4321/");
         if !landing_url.parse().is_ok_and(is_http) {
             return Err("CMS_LANDING_URL must be an address like http://localhost:4321/");
+        }
+        let web_url = value("CMS_WEB_URL");
+        if !web_url.iter().all(|url| is_origin(url)) {
+            return Err("CMS_WEB_URL must be an origin like http://web:4321");
         }
         let auth_url = or("CMS_AUTH_URL", "http://localhost:8083");
         if !is_origin(&auth_url) {
@@ -113,6 +119,7 @@ impl Config {
             cors_origins,
             public_origin,
             landing_url,
+            web_url,
             auth_url,
             auth_jwks_url,
             auth_grpc_url,
@@ -186,6 +193,7 @@ mod tests {
             ("CMS_CORS_ALLOWED_ORIGINS", ""),
             ("CMS_PUBLIC_ORIGIN", ""),
             ("CMS_LANDING_URL", ""),
+            ("CMS_WEB_URL", ""),
             ("CMS_AUTH_URL", ""),
             ("CMS_AUTH_JWKS_URL", ""),
             ("CMS_AUTH_GRPC_URL", ""),
@@ -201,6 +209,7 @@ mod tests {
             assert_eq!(config.cors_origins, ["http://localhost:4322"]);
             assert_eq!(config.public_origin, "http://localhost:8082");
             assert_eq!(config.landing_url, "http://localhost:4321/");
+            assert_eq!(config.web_url, None);
             assert_eq!(config.auth_url, "http://localhost:8083");
             assert_eq!(
                 config.auth_jwks_url,
@@ -216,6 +225,12 @@ mod tests {
             Config::new(|_| None).err(),
             Some("CMS_POSTGRES_DSN is not set")
         );
+        let web = |url| config(&[("CMS_WEB_URL", url)]).map(|c| c.web_url);
+        assert_eq!(
+            web("http://web:4321").ok(),
+            Some(Some("http://web:4321".into()))
+        );
+        assert!(web("http://web:4321/x").is_err());
     }
 
     #[test]
