@@ -89,6 +89,7 @@ The full stack (simulator, api, web and the others) starts with `make up` in the
 | `CMS_PREVIEW_KEY` | none | Key for `GET /api/v1/preview`, sent as `Authorization: Bearer <key>`; at least 32 characters. Without it, only a signed-in person with both view rights gets an answer |
 | `CMS_PUBLIC_ORIGIN` | `http://localhost:8082` | Origin of this service in the browser. A request that is not GET or HEAD must send it as `Origin` |
 | `CMS_LANDING_URL` | `http://localhost:4321/` | The landing page, where the mark in the header leads |
+| `CMS_WEB_URL` | unset | The landing page as this service reaches it, like `http://web:4321`; "Rilis" then shows the release that `/bundle.sha256` there names as "Tayang" (ADR 0016) |
 | `CMS_AUTH_URL` | `http://localhost:8083` | Origin of `auth` in the browser; also the issuer that its tokens must name |
 | `CMS_AUTH_JWKS_URL` | `<CMS_AUTH_URL>/.well-known/jwks.json` | Address from which this service reads the public keys of `auth` |
 | `CMS_AUTH_GRPC_URL` | `http://localhost:9083` | The gRPC interface of `auth` |

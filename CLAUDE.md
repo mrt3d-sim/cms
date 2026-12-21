@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Content service for the landing page texts and station facts (ADR 0011). Publishing stores a release and commits that content bundle to the `web` repo; `web` never calls this service. It takes no part in the live simulation. A portfolio service: a git-based CMS would be the pragmatic choice for one page.
+Content service for the landing page texts and station facts (ADR 0011). Publishing stores a release and commits that content bundle to the `web` repo; the hosted `web` container also fetches the latest release and builds again, and the admin reads `/bundle.sha256` of `web` (`CMS_WEB_URL`) to show which release is live (ADR 0016). It takes no part in the live simulation. A portfolio service: a git-based CMS would be the pragmatic choice for one page.
 
 ## Stack
 
