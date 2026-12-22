@@ -299,7 +299,7 @@ async fn only_who_may_publishes_and_restores_what_was_on_the_page() {
     let for_editor = get(app, publish, &site.editor).await;
     assert!(for_editor.has("Your account may not publish.") && !for_editor.has("sha256"));
     let review = get(app, publish, &site.owner).await;
-    assert!(review.has("New title") && review.has("station, simulated"));
+    assert!(review.has("New title") && review.has("station at work"));
     let sha256 = review.hidden("sha256").to_owned();
     let form = fields(&[("latest", "1"), ("sha256", &sha256), ("confirmed", "on")]);
     let latest = |n: &str| fields(&[("latest", n)]);
@@ -349,7 +349,7 @@ async fn only_who_may_publishes_and_restores_what_was_on_the_page() {
         "/admin/releases?restored=3"
     );
     let hero = get(app, HERO, &site.owner).await;
-    assert!(hero.has("station, simulated") && !hero.has("Newer title"));
+    assert!(hero.has("station at work") && !hero.has("Newer title"));
     site.db.drop().await;
 }
 
@@ -524,7 +524,7 @@ async fn an_account_sees_only_what_it_may() {
         assert!(page.has(&format!("the permission {permission}.")), "{path}");
         assert!(page.has(&sign_out) && page.has("op</b>"), "{path}");
         assert!(
-            !page.has("station, simulated") && !page.has("rail-item"),
+            !page.has("station at work") && !page.has("rail-item"),
             "{path}"
         );
     }

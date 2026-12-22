@@ -59,7 +59,7 @@ test('what the tests of the landing page refuse is said at its field and cannot 
     await field(page, `links[${at}].label`, 'en').fill('A label of many letters');
   }
   await page.getByRole('button', { name: 'Simpan draf' }).click();
-  await expect(page.locator('#links-advice')).toContainText('(English): bersama 72 karakter, paling banyak 60');
+  await expect(page.locator('#links-advice')).toContainText('(English): bersama 69 karakter, paling banyak 60');
   await page.goto('/admin/publish');
   await expect(page.getByText('Belum dapat diterbitkan, masalah: 4')).toBeVisible();
   await expect(page.getByRole('button', { name: /^Terbitkan/ })).toHaveCount(0);
