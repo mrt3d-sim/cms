@@ -304,5 +304,5 @@ their own licences (checked by `cargo deny`, see `deny.toml`). `public/` also ho
 `public/archivo-OFL.txt`) and icons in `src/icons.rs` are from Lucide (ISC). The mark is made for this project
 (`public/logo-*.provenance.json`).
 
-Public repo. The service can be hosted: CI publishes the image of each green commit on `main` as `ghcr.io/mrt3d-sim/cms`
+Public repo. The service can be hosted: CI publishes the image of each green commit on `main` that changes more than documents as `ghcr.io/mrt3d-sim/cms`
 (linux/amd64, tags `main` and the full commit SHA).

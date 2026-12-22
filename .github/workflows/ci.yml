@@ -9,6 +9,29 @@ permissions:
   contents: read
 
 jobs:
+  # Documents change no image: with nothing else since the last green main, no browser test runs and nothing is published.
+  # Compared with that and not with the commit before, so a red commit stays unproven until its code passes. When in doubt: code.
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      code: ${{ steps.files.outputs.code }}
+    steps:
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          green="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1"
+          base=${BASE:-$(gh api "$green" --jq '.workflow_runs[0].head_sha')} || base=none
+          files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$base...$HEAD" --jq '.files[] | .filename, (.previous_filename // empty)') || files=unknown
+          code=false
+          if [ "$(wc -l <<<"$files")" -ge 300 ] || grep -qvE '^([^/]+\.md|LICENSE[^/]*|docs/.*|\.claude/.*)$' <<<"$files"; then code=true; fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
   test:
     runs-on: ubuntu-latest
     defaults:
@@ -76,6 +99,8 @@ jobs:
           manifest-path: cms/Cargo.toml
 
   image:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -98,6 +123,8 @@ jobs:
 
   # The service that people sign in at, published by its own CI for each green commit. A newer commit comes in by hand.
   auth:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     env:
       AUTH_COMMIT: 8fa5d37128847a4dc29bc93c3e3c17277d84751c
@@ -141,7 +168,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     defaults:
       run:
         working-directory: cms/e2e
@@ -179,7 +206,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm sync:upstream --check
-      - run: pnpm exec playwright install --with-deps chromium
+      # The runner has the libraries that the browser needs; installing them with apt took 20 s, and up to six minutes on a bad day.
+      - run: pnpm exec playwright install --only-shell chromium
       # Each test starts containers. The IPv6 address of their new interfaces makes Chrome drop the page it is loading
       # (ERR_NETWORK_CHANGED), so new interfaces get none.
       - run: sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1
