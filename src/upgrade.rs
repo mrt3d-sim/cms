@@ -295,11 +295,17 @@ mod tests {
         assert_eq!(
             differs,
             [
+                "hero.lede",
+                "hero.title",
                 "hero.still.alt",
                 "hero.runGuide",
+                "story.clock.body",
+                "story.clock.modes",
+                "story.clock.chip.recording",
                 "story.dashboard.body",
                 "story.dashboard.alt",
                 "story.incident.altPhone",
+                "what.body",
                 "how.body",
                 "links.note",
                 "cards.dashboard.description",

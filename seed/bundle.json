@@ -2,8 +2,8 @@
   "schema_version": 2,
   "texts": {
     "meta.title": {
-      "id": "Simulasi Stasiun 3D",
-      "en": "3D Station Simulation"
+      "id": "MRT3D Sim: Simulasi 3D Stasiun Bundaran HI",
+      "en": "MRT3D Sim: 3D Simulation of Bundaran HI Station"
     },
     "meta.description": {
       "id": "Simulasi 3D stasiun MRT Jakarta Bundaran HI: apa, mengapa, dan bagaimana. Konsep/demo dengan data simulasi.",
@@ -14,12 +14,12 @@
       "en": "MRT3D Sim: 3D view of Bundaran HI station with a short description. Concept/demo, data simulated."
     },
     "hero.lede": {
-      "id": "Stasiun bawah tanah Bundaran HI di peramban. Satu simulasi di server menggerakkan kereta, kepadatan penumpang, dan gangguan; lihat dalam 3D atau dari dasbor operasi.",
-      "en": "The Bundaran HI underground station in your browser. One server-side simulation drives the trains, the crowds and the faults; watch it in 3D or from the operations dashboard."
+      "id": "Kereta, penumpang, dan gangguan di stasiun bawah tanah Bundaran HI digerakkan satu simulasi di server. Jelajahi dalam 3D di browser, atau pantau dari dasbor operasi.",
+      "en": "One server-side simulation drives the trains, the passengers and the faults at Bundaran HI, an underground station. Explore it in 3D in your browser, or follow it from the operations dashboard."
     },
     "hero.title": {
-      "id": "Stasiun Bundaran HI, disimulasikan dalam 3D",
-      "en": "Bundaran HI station, simulated in 3D"
+      "id": "Lihat satu stasiun MRT bekerja, dalam 3D",
+      "en": "See one MRT station at work, in 3D"
     },
     "hero.primary": {
       "id": "Buka tampilan 3D",
@@ -86,16 +86,16 @@
       "en": "One clock"
     },
     "story.clock.body": {
-      "id": "Simulasi mengikuti waktu nyata di Jakarta (WIB), apa pun zona waktu perangkatnya, jadi di luar jam operasi stasiunnya tutup. Untuk demo, jam yang sama bisa dipercepat, dijeda, atau diganti rekaman, dan sebuah penanda selalu menyebut modenya.",
-      "en": "The simulation follows real time in Jakarta (WIB), whatever the device's time zone, so outside operating hours the station is closed. For a demo the same clock can run faster, pause or play a recording, and a tag always names the mode."
+      "id": "Simulasi mengikuti waktu nyata di Jakarta (WIB), apa pun zona waktu perangkatnya. Saat stasiun sepi atau tutup, tampilan 3D dibuka dengan rekaman jam sibuk; satu tombol membuka waktu nyata. Untuk demo, jamnya bisa dipercepat atau dijeda; sebuah penanda selalu menyebut modenya.",
+      "en": "The simulation follows real time in Jakarta (WIB), whatever the device's time zone. When the station is quiet or closed, the 3D view opens with a peak-hour recording; one button shows real time. For a demo the clock can run faster or pause, and a tag always names the mode."
     },
     "story.clock.now": {
       "id": "Sekarang di Jakarta, dari jam perangkat ini",
       "en": "Now in Jakarta, from this device's clock"
     },
     "story.clock.modes": {
-      "id": "Penanda menyebut mode; tombol Kembali ke waktu nyata mengakhirinya.",
-      "en": "A tag names the mode; the Return to real time button ends it."
+      "id": "Penanda menyebut mode yang sedang tampil.",
+      "en": "A tag names the mode on screen."
     },
     "story.clock.chip.sim": {
       "id": "Simulasi 10×",
@@ -106,8 +106,8 @@
       "en": "Paused"
     },
     "story.clock.chip.recording": {
-      "id": "Rekaman",
-      "en": "Recording"
+      "id": "Rekaman jam sibuk",
+      "en": "Peak-hour recording"
     },
     "story.incident.title": {
       "id": "Insiden",
@@ -126,8 +126,8 @@
       "en": "Dashboard"
     },
     "story.dashboard.body": {
-      "id": "Panel operasi 2D: grafik okupansi jalur, kepadatan peron, fasilitas, peringatan, dan kontrol simulasi. Datanya sama dengan tampilan 3D, dari aliran data yang sama. Kontrol langsung hanya untuk yang sudah masuk; tanpa masuk, rekaman bisa diputar dan dikendalikan.",
-      "en": "A 2D operations panel: the track-occupancy graph, platform crowding, facilities, alerts and the simulation controls. The same data as the 3D view, from the same data stream. The live controls need sign-in; without it, a recording can be played and controlled."
+      "id": "Panel operasi 2D: grafik okupansi jalur, kepadatan peron, fasilitas, peringatan, dan kontrol simulasi. Dalam waktu nyata datanya sama dengan tampilan 3D, dari aliran yang sama. Kontrol langsung hanya untuk yang sudah masuk; tanpa masuk, rekaman bisa diputar dan dikendalikan.",
+      "en": "A 2D operations panel: the track-occupancy graph, platform crowding, facilities, alerts and the simulation controls. In real time it shows the same data as the 3D view, from the same stream. The live controls need sign-in; without it, a recording can be played and controlled."
     },
     "story.dashboard.alt": {
       "id": "Dasbor langsung dalam waktu nyata: tabel peron dengan kepadatan, selang antar keberangkatan kedua jalur, dan kontrol simulasi untuk operator yang sudah masuk: jeda, kecepatan, lompat ke waktu, jenis hari, dan membuat insiden.",
@@ -174,8 +174,8 @@
       "en": "What the system does"
     },
     "what.body": {
-      "id": "Satu simulasi berjalan di server; setiap layar di bawah ini membaca keadaan yang sama.",
-      "en": "One simulation runs on the server; every screen below reads the same state."
+      "id": "Satu simulasi berjalan di server; dalam waktu nyata, setiap layar di bawah ini membaca keadaan yang sama.",
+      "en": "One simulation runs on the server; in real time, every screen below reads the same state."
     },
     "why.title": {
       "id": "Mengapa dibuat",
@@ -297,7 +297,7 @@
       "target": {
         "app": "cms"
       },
-      "visible": true
+      "visible": false
     }
   ],
   "story_order": [

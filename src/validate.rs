@@ -1431,7 +1431,10 @@ mod tests {
         let four = |lengths: [usize; 4]| {
             move |links: &mut Vec<Link>| {
                 links.truncate(4);
-                links.iter_mut().zip(lengths).for_each(|(l, n)| label(l, n));
+                links.iter_mut().zip(lengths).for_each(|(l, n)| {
+                    l.visible = true;
+                    label(l, n);
+                });
             }
         };
         assert_eq!(links(four([15, 15, 15, 15])), []);

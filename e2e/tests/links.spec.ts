@@ -35,10 +35,10 @@ for (const javaScriptEnabled of [true, false]) {
     await save(2);
     await expect(input('links[3].href')).toHaveAccessibleDescription(/Pakai alamat https/);
     await input('links[3].href').fill('/#facts');
-    await input('links[4].visible').uncheck();
+    await input('links[2].visible').uncheck();
     await save(3);
     await expect(page.getByText('Masalah yang menghalangi')).toHaveCount(0);
-    await expect(page.locator('[id="links[4]"]')).toContainText('CMS');
+    await expect(page.locator('[id="links[2]"]')).toContainText('Dokumentasi API');
 
     await open(`${CONTENT}/story_order/edit`);
     await page.getByRole('button', { name: 'Turunkan Tampilan 3D' }).click();
@@ -65,14 +65,14 @@ for (const javaScriptEnabled of [true, false]) {
     await expect(page.locator('.link-list li', { hasText: 'Cara menjalankan' })).toContainText('https://github.com/mrt3d-sim/web#readme');
 
     await page.goto('/admin/publish');
-    await expect(page.locator('[data-document=navbar]')).toContainText('Tautan cms — Tampil di halaman');
+    await expect(page.locator('[data-document=navbar]')).toContainText('Tautan api-docs — Tampil di halaman');
     await publish(page, 2, javaScriptEnabled);
     await expect(page.locator('.toast')).toContainText('Rilis 2 sudah terbit.');
     const bundle = await fetch(`${cms.origin}/api/v1/releases/latest`).then((response) => response.json());
     expect(bundle.navbar.map((link: { key: string; visible: boolean }) => [link.key, link.visible])).toEqual([
       ['viewer', true],
       ['dashboard', true],
-      ['api-docs', true],
+      ['api-docs', false],
       ['facts', true],
       ['cms', false],
     ]);
