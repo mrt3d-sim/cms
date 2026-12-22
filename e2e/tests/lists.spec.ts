@@ -70,7 +70,8 @@ test('the navigation opens every list, and each document has a page to read', as
   const size = page.viewportSize();
   if (!bar || !size) throw new Error('no navigation');
   expect(Math.round(bar.y + bar.height)).toBe(size.height - 32);
-  expect(size.width < 600 ? bar.width : bar.width === 64 && bar.y === 52).toBe(size.width < 600 ? size.width : true);
+  if (size.width < 600) expect(bar.width).toBe(size.width);
+  else expect([bar.width, bar.y]).toEqual([184, 52]);
 
   await page.getByRole('link', { name: 'Hero', exact: true }).click();
   await expect(page).toHaveURL(cms.origin + HERO);

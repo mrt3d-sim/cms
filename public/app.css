@@ -45,7 +45,7 @@ body {
   margin: 0;
   display: flex;
   flex-direction: column;
-  background: var(--bg);
+  background: var(--page);
   color: var(--text);
   font-family: var(--font-ui);
   font-size: var(--text-ui);
@@ -198,7 +198,7 @@ main:focus {
   gap: var(--space-4);
   height: 52px;
   padding: 0 var(--space-3) 0 var(--space-4);
-  background: var(--surface);
+  background: var(--page);
   border-bottom: var(--hairline) solid var(--grid);
   line-height: 20px;
 }
@@ -422,7 +422,7 @@ html[lang='en'] .lang-button [data-for='id'],
   flex: none;
   width: 20px;
   height: 14px;
-  border-radius: 2px;
+  border-radius: var(--radius-info);
   box-shadow: 0 0 0 var(--hairline) var(--grid);
 }
 
@@ -432,9 +432,9 @@ html[lang='en'] .lang-button [data-for='id'],
   right: 0;
   z-index: var(--z-menu);
   padding: 4px 7px;
-  border-radius: 3px;
+  border-radius: var(--radius-info);
   background: var(--text);
-  color: var(--bg);
+  color: var(--page);
   font-size: var(--text-xs);
   line-height: 16px;
   font-weight: 500;
@@ -494,7 +494,7 @@ html[lang='en'] .lang-button [data-for='id'],
   gap: var(--space-3);
   min-height: 36px;
   padding: var(--space-2) 10px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   white-space: nowrap;
   cursor: pointer;
 }
@@ -628,7 +628,7 @@ html[lang='en'] .lang-button [data-for='id'],
   height: calc(100dvh - 52px - 32px);
   padding: var(--space-3) 0;
   overflow-y: auto;
-  background: var(--surface-2);
+  background: var(--page);
   border-right: var(--hairline) solid var(--grid);
 }
 
@@ -653,7 +653,7 @@ html[lang='en'] .lang-button [data-for='id'],
 }
 
 .rail-item:hover {
-  background: var(--surface);
+  background: var(--surface-2);
   color: var(--text);
 }
 
@@ -662,7 +662,7 @@ html[lang='en'] .lang-button [data-for='id'],
 }
 
 .rail-item[aria-current='page'] {
-  background: var(--accent-soft);
+  background: var(--surface-2);
   color: var(--text);
   font-weight: 650;
 }
@@ -684,12 +684,38 @@ html[lang='en'] .lang-button [data-for='id'],
   width: 40px;
   margin: var(--space-1) auto;
   border: 0;
-  border-top: var(--hairline) solid var(--border-control);
+  border-top: var(--hairline) solid var(--grid);
 }
 
 @media (width >= 600px) {
   .rail-item[data-shown='phone'] {
     display: none;
+  }
+}
+
+@media (width >= 1200px) {
+  .rail {
+    width: 184px;
+    padding: var(--space-4) var(--space-3);
+  }
+  .rail-item {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: var(--space-3);
+    min-height: 40px;
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-control);
+    font-size: var(--text-ui);
+    line-height: 20px;
+    font-stretch: 100%;
+    font-variation-settings: normal;
+  }
+  .rail-item[aria-current='page']::before {
+    content: none;
+  }
+  .rail-rule {
+    width: auto;
+    margin: var(--space-2) var(--space-3);
   }
 }
 
@@ -880,7 +906,7 @@ main > section > .section-head {
   margin-inline: calc(-1 * var(--space-5));
   padding: var(--space-2) var(--space-5);
   border-bottom: var(--hairline) solid var(--grid);
-  background: var(--bg);
+  background: var(--page);
 }
 
 .bar + .lead {
@@ -894,6 +920,13 @@ main > section > .section-head {
   border: var(--hairline) solid var(--grid);
   border-radius: var(--radius-control);
   background: var(--surface);
+}
+
+/* Lists of rows stand on the page; a box is for a form, or for one of several like things. */
+.card:is(.texts, .facts, .steps, .link-list, .links) {
+  padding-inline: 0;
+  border: 0;
+  background: none;
 }
 
 .section-head {
@@ -941,7 +974,6 @@ main > section > .section-head {
   align-items: center;
   gap: var(--space-3);
   min-height: 52px;
-  padding: 0 var(--space-4);
   color: var(--text);
   font-weight: 600;
   text-decoration: none;
@@ -1324,7 +1356,7 @@ select.input {
   gap: var(--space-2);
   min-height: var(--row);
   padding: var(--space-1) 10px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   overflow-wrap: anywhere;
   cursor: pointer;
 }
@@ -1681,7 +1713,7 @@ html.js .toast > svg {
 }
 
 .dialog::backdrop {
-  background: color-mix(in oklab, var(--bg) 30%, rgb(0 0 0 / 60%));
+  background: var(--scrim);
 }
 
 .dialog[open] {
@@ -1725,13 +1757,13 @@ html.live .not-live {
 .table-scroll {
   position: relative;
   overflow-x: auto;
-  border: var(--hairline) solid var(--grid);
-  border-radius: var(--radius-control);
+  /* No box: the text of the first column stands below the title, and only the ground of a row goes past it. */
+  margin-inline: calc(-1 * var(--space-3));
   /* A shaded right edge while columns are hidden there: the first layer scrolls along and covers it at the end. */
   background:
-    linear-gradient(to left, var(--surface) 50%, transparent) 100% 0 / 48px 100% no-repeat local,
+    linear-gradient(to left, var(--page) 50%, transparent) 100% 0 / 48px 100% no-repeat local,
     linear-gradient(to left, color-mix(in srgb, var(--text) 18%, transparent), transparent) 100% 0 / 24px 100% no-repeat,
-    var(--surface);
+    var(--page);
   scrollbar-width: thin;
 }
 
@@ -1775,19 +1807,12 @@ html.live .not-live {
 @media (width >= 1200px) {
   .table-scroll:not(.matrix-scroll) {
     overflow: visible;
-    background: var(--surface);
   }
   .table-scroll:not(.matrix-scroll) thead th {
     position: sticky;
     top: 52px;
     z-index: 1;
-    background: var(--surface);
-  }
-  .table-scroll:not(.matrix-scroll) thead th:first-child {
-    border-top-left-radius: var(--radius-control);
-  }
-  .table-scroll:not(.matrix-scroll) thead th:last-child {
-    border-top-right-radius: var(--radius-control);
+    background: var(--page);
   }
 }
 
@@ -1805,6 +1830,11 @@ html.live .not-live {
 
 .data-table tbody tr:not(.module):hover > * {
   background: var(--surface-2);
+}
+
+/* A date has the name of its month and stays in the face of the words. */
+.data-table td.num {
+  font-family: var(--font-num);
 }
 
 .data-table .num:not(.when) {
@@ -2031,6 +2061,10 @@ details.card > .problems {
 
 .texts > .text {
   padding-block: var(--space-4);
+}
+
+.texts > .text + .text {
+  border-top: var(--hairline) solid var(--grid);
 }
 
 .texts > .text legend {
@@ -2435,7 +2469,7 @@ html:not(.js) .copy > .btn {
   position: sticky;
   top: 0;
   z-index: 2;
-  background: var(--surface);
+  background: var(--page);
   color: var(--text);
   font-size: var(--text-sm);
   font-weight: 600;
@@ -2455,7 +2489,7 @@ html:not(.js) .copy > .btn {
   position: sticky;
   left: 0;
   z-index: 1;
-  background: var(--surface);
+  background: var(--page);
 }
 
 .matrix thead tr > :first-child {
@@ -2632,7 +2666,7 @@ html:not(.js) .copy > .btn {
     left: 0;
     z-index: 1;
     min-width: 108px;
-    background: var(--surface);
+    background: var(--page);
     border-right: var(--hairline) solid var(--grid);
   }
   .data-table .module > :first-child {
