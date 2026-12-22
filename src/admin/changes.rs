@@ -96,6 +96,23 @@ fn name_of_field(problem: &Problem) -> Localized {
     }
 }
 
+/// A text on the page of its own document, whose title says "Hero" already: "Judul".
+pub fn name_on_page(document: &str, key: &str) -> Localized {
+    let page = t(&format!("document.{document}"));
+    let side = |name: String, page: &str| {
+        let rest = name.strip_prefix(page).and_then(|s| s.strip_prefix(" — "));
+        match rest.and_then(|rest| rest.split_at_checked(1)) {
+            Some((first, rest)) => first.to_uppercase() + rest,
+            None => name,
+        }
+    };
+    let name = t(&format!("field.{key}"));
+    Localized {
+        id: side(name.id, &page.id),
+        en: side(name.en, &page.en),
+    }
+}
+
 /// Links to every field with a problem. On the page of the document itself, `page` is empty.
 pub fn problem_links(problems: &[Problem], page: &str) -> AnyView {
     let link = |problem: &Problem| {
@@ -221,6 +238,12 @@ mod tests {
     #[test]
     fn fields_have_names() {
         assert_eq!(name("hero", "hero.title"), "Hero — title");
+        assert_eq!(name_on_page("hero", "hero.title").id, "Judul");
+        assert_eq!(name_on_page("hero", "hero.title").en, "Title");
+        assert_eq!(
+            name_on_page("facts", "facts.title").en,
+            "Station facts — title"
+        );
         for (key, text) in [
             ("sources", "Order of sources"),
             ("groups[0].facts", "Group 1 — Order of facts"),

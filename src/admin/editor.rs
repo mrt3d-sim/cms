@@ -5,7 +5,7 @@ use leptos::prelude::*;
 
 use super::{
     Page,
-    changes::{self, advice, problem_links},
+    changes::{self, advice, name_on_page, problem_links},
     documents::{complete, index_crumb, path_of, saved_by, section_of},
     page,
     page::session_link,
@@ -125,7 +125,7 @@ fn view(draft: Draft, notice: Notice, may_save: bool) -> AnyView {
             .filter(|field| field.document == document)
             .map(|field| {
                 let text = texts.0.get(field.key).cloned().unwrap_or_default();
-                let name = t(&format!("field.{}", field.key));
+                let name = name_on_page(document, field.key);
                 form.text(field.key, name, Some(field.key), &text, field.max)
             })
             .collect_view()
@@ -680,7 +680,7 @@ impl FormView {
         };
         view! {
             <div class="card">
-                {self.text("footer.note", t("field.footer.note"), None, &footer.note, FOOTER_NOTE)}
+                {self.text("footer.note", name_on_page("footer", "footer.note"), None, &footer.note, FOOTER_NOTE)}
             </div>
             <section>
                 {section_head(t("entry.profiles"), Some(t("entry.profiles_hint")), None)}

@@ -5,7 +5,7 @@ use leptos::prelude::*;
 
 use super::{
     Page,
-    changes::problem_links,
+    changes::{name_on_page, problem_links},
     documents::{Document, Site, index_crumb, path_of, saved_by, section_of},
     failed, page,
     page::no_access,
@@ -179,7 +179,7 @@ fn texts_view(document: &str, texts: &Texts) -> AnyView {
         view! {
             <section class="text-row">
                 <div>
-                    <h3>{tr(&format!("field.{key}"))}</h3>
+                    <h3>{both(name_on_page(document, key))}</h3>
                     <code>{key.to_owned()}</code>
                 </div>
                 {side("id", text.id)}
@@ -297,7 +297,7 @@ fn footer_view(footer: &Footer) -> AnyView {
         let shown = view! { {address.clone()} }.into_any();
         view! {
             <li>
-                <b>{tr(&format!("field.footer.{network}"))}</b>
+                <b>{both(name_on_page("footer", &format!("footer.{network}")))}</b>
                 " "
                 {self::link(address, shown)}
             </li>
@@ -305,7 +305,7 @@ fn footer_view(footer: &Footer) -> AnyView {
     };
     view! {
         <p class="card">
-            <span class="muted">{tr("field.footer.note")}</span>
+            <span class="muted">{both(name_on_page("footer", "footer.note"))}</span>
             <br />
             {text_or_empty(&footer.note)}
         </p>
