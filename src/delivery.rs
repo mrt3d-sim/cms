@@ -118,7 +118,7 @@ fn released(release: Bundle) -> Response {
         .into_response()
 }
 
-fn not_found(message: &str) -> Response {
+pub fn not_found(message: &str) -> Response {
     error(StatusCode::NOT_FOUND, "not_found", message)
 }
 
@@ -131,7 +131,7 @@ pub fn unavailable() -> Response {
 }
 
 /// `ErrorBody` in the contract.
-fn error(status: StatusCode, reason: &str, message: &str) -> Response {
+pub fn error(status: StatusCode, reason: &str, message: &str) -> Response {
     let body = json!({ "reason": reason, "message": message });
     (status, Json(body)).into_response()
 }

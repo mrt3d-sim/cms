@@ -12,9 +12,13 @@ use axum::{
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::OffsetDateTime;
 use tokio::time::timeout;
 
-use crate::{admin, auth, config::Config, delivery, log, push::Pusher, store};
+use crate::{
+    admin, auth, config::Config, delivery, feedback, limit::Limits, log, push::Pusher, store,
+    turnstile::Turnstile,
+};
 
 /// A request never waits longer for the database.
 pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(2);
@@ -42,6 +46,9 @@ pub struct App {
     pub auth: Arc<auth::Auth>,
     /// `None` without a key: releases are only stored.
     pub pusher: Option<Arc<Pusher>>,
+    /// `None` without its keys: the feedback form is closed.
+    pub turnstile: Option<Arc<Turnstile>>,
+    pub limits: Arc<Limits>,
 }
 
 pub fn router(pool: PgPool, config: Config) -> Router {
@@ -52,6 +59,8 @@ pub fn router(pool: PgPool, config: Config) -> Router {
         pool,
         pusher: Pusher::new(&config),
         auth: auth::Auth::new(&config),
+        turnstile: Turnstile::new(&config),
+        limits: Arc::new(Limits::new(OffsetDateTime::now_utc().date())),
         config: Arc::new(config),
     };
     // The only routes that pages of other origins may read. A route elsewhere gets no CORS header.
@@ -71,6 +80,16 @@ pub fn router(pool: PgPool, config: Config) -> Router {
         .merge(admin::routes())
         .route_layer(DefaultBodyLimit::max(8 * 1024))
         .route_layer(middleware::from_fn(auth::no_store));
+    // The form of the landing page has rules of its own for who may send and who may read an answer.
+    let feedback = Router::new()
+        .route("/api/v1/feedback", get(feedback::page).post(feedback::send))
+        .route("/api/v1/feedback/{reference}", get(feedback::state))
+        .layer(DefaultBodyLimit::max(feedback::BODY_LIMIT))
+        .layer(middleware::from_fn_with_state(
+            app.clone(),
+            feedback::for_landing_page,
+        ))
+        .layer(middleware::from_fn(auth::no_store));
     Router::new()
         .route("/", get(start))
         .merge(assets)
@@ -81,6 +100,8 @@ pub fn router(pool: PgPool, config: Config) -> Router {
             app.clone(),
             auth::own_origin,
         ))
+        // After that layer, so it is the only router without it.
+        .merge(feedback)
         .layer(middleware::from_fn_with_state(
             app.clone(),
             admin::with_config,

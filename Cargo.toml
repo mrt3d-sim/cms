@@ -19,6 +19,7 @@ ssr = [
     "dep:axum",
     "dep:base64",
     "dep:form_urlencoded",
+    "dep:getrandom",
     "dep:jsonwebtoken",
     "dep:lapin",
     "dep:leptos_axum",
@@ -44,6 +45,7 @@ any_spawner = { version = "=0.3.0", features = ["tokio"], optional = true }
 axum = { version = "=0.8.9", default-features = false, features = ["form", "http1", "json", "query", "tokio"], optional = true }
 base64 = { version = "=0.23.1", optional = true }
 form_urlencoded = { version = "=1.2.3", optional = true }
+getrandom = { version = "=0.4.4", optional = true }
 # The versions of these, and of the gRPC crates below, are those of the repo `auth`.
 jsonwebtoken = { version = "=12.0.0", default-features = false, features = ["rust_crypto"], optional = true }
 lapin = { version = "=4.13.0", default-features = false, features = ["tokio"], optional = true }

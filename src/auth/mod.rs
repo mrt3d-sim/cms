@@ -1,8 +1,8 @@
 //! Who is asking, and what they may do (CMS-07, ADR 0014).
 //!
 //! People sign in at `auth`, which gives their browser an access token. `User` comes only from a token that counts. The
-//! functions in `store` ask for an `Editor`, a `Publisher` or a `Restorer`, and those come only from a `User` with the
-//! right, so a caller cannot forget the check.
+//! functions in `store` ask for an `Editor`, a `Publisher` or a `Restorer`, those in `feedback` for a `Reader` or a
+//! `Moderator`, and all of them come only from a `User` with the right, so a caller cannot forget the check.
 
 mod accounts;
 mod client;
@@ -86,6 +86,12 @@ impl Auth {
         self.check_now(user, "releases.restore").await?;
         let author = self.author(user).await;
         Ok(Restorer(user.login.clone(), author))
+    }
+
+    /// As `publisher`: what is published there is on the public site too, and what is deleted is gone.
+    pub async fn moderator(&self, user: &User) -> Result<Moderator, Reason> {
+        self.check_now(user, "releases.publish").await?;
+        Ok(Moderator(user.login.clone()))
     }
 
     /// The author of the commit in `web`. Without an answer of `auth` the cms itself: a release does not wait for that.
@@ -186,6 +192,11 @@ impl User {
         })
     }
 
+    pub fn reader(&self) -> Option<Reader> {
+        let may = self.can("content.update");
+        may.then(|| Reader(self.login.clone()))
+    }
+
     pub fn picture(&self) -> Option<&str> {
         self.picture.as_deref()
     }
@@ -273,6 +284,24 @@ impl Restorer {
 
     pub fn author(&self) -> Option<&Author> {
         self.1.as_ref()
+    }
+}
+
+/// May read what visitors sent, and answer it with a state and a note.
+pub struct Reader(String);
+
+impl Reader {
+    pub fn login(&self) -> &str {
+        &self.0
+    }
+}
+
+/// May publish, take back and delete what visitors sent: `auth` said so a moment ago.
+pub struct Moderator(String);
+
+impl Moderator {
+    pub fn login(&self) -> &str {
+        &self.0
     }
 }
 

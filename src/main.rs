@@ -2,11 +2,12 @@ use std::{
     env,
     error::Error,
     io::{self, Read},
+    net::SocketAddr,
     process::ExitCode,
     time::Duration,
 };
 
-use cms::{auth::Publisher, config::Config, log::JsonLines, push::Pusher, store};
+use cms::{auth::Publisher, config::Config, feedback, log::JsonLines, push::Pusher, store};
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use tokio::{
     net::TcpListener,
@@ -69,12 +70,14 @@ async fn serve(config: Result<Config, &'static str>) -> Result<(), Box<dyn Error
         .map_err(|e| format!("cannot listen on {addr}: {e}"))?;
     tracing::info!(addr = %listener.local_addr()?, "listening");
 
+    tokio::spawn(feedback::clean_up(pool.clone()));
+
     let (stopping, stopped) = oneshot::channel();
-    let server =
-        axum::serve(listener, cms::router(pool, config)).with_graceful_shutdown(async move {
-            stop.await;
-            let _ = stopping.send(());
-        });
+    let app = cms::router(pool, config).into_make_service_with_connect_info::<SocketAddr>();
+    let server = axum::serve(listener, app).with_graceful_shutdown(async move {
+        stop.await;
+        let _ = stopping.send(());
+    });
     // Axum alone would wait forever for a client that never finishes its request.
     tokio::select! {
         result = server.into_future() => result?,
