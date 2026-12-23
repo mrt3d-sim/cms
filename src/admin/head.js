@@ -47,8 +47,9 @@
     const rest = q.toString();
     history.replaceState(history.state, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
   }
-  // Back from another app may show this page as it was left. Not loaded again: typed text would be lost, or a form sent
-  // a second time.
+  // Another tab may have chosen something since, and Back may show this page as it was left. Not loaded again: typed text
+  // would be lost, or a form sent a second time.
+  addEventListener('focus', show);
   addEventListener('pageshow', (event) => {
     if (event.persisted) show();
   });

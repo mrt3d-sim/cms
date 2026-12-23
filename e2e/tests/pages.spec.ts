@@ -193,6 +193,14 @@ test('language and theme: menus, addresses from the other apps, and no flash', a
   await openTools(page);
   await page.locator('.theme-button').click();
   await expect(page.getByRole('menuitemradio', { checked: true })).toHaveText('Dark', { useInnerText: true });
+  await page.keyboard.press('Escape');
+
+  // The same in another tab, when this one comes to the front.
+  await share('theme=light&lang=id');
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await expect(html).toHaveAttribute('data-theme', 'light');
+  await expect(page).toHaveTitle('Sunting: Hero · MRT3D Sim');
+  await expect(title).toHaveValue('typed');
 
   // Before the first paint: the head script has run when the body starts.
   await page.addInitScript(() => {
