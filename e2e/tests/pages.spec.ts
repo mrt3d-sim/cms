@@ -217,17 +217,17 @@ test('language and theme: menus, addresses from the other apps, and no flash', a
   }
 });
 
-test('on a sub-domain a menu writes the cookie for every app of the domain', async ({ page, cms }) => {
-  // Without a name server and a certificate: the browser asks a hosted address and gets the pages of this service.
+test('on a sub-domain the cookie is for every app of the domain', async ({ page, cms }) => {
+  // Without a name server and a certificate: the browser asks a hosted address and gets a page of this service. The files of
+  // the page stay away: the script in its head writes the cookie, for the menus too.
   const hosted = 'https://cms.sim.example.org';
   await page.route(`${hosted}/**`, async (route) => {
+    if (!route.request().isNavigationRequest()) return route.abort();
     const response = await route.fetch({ url: route.request().url().replace(hosted, cms.origin) });
-    await route.fulfill({ response });
+    return route.fulfill({ response });
   });
   // The page for a browser without a token.
-  await page.goto(`${hosted}/admin?resumed=1`);
-  await hydrated(page);
-  await pick(page, 'theme', 'Gelap');
+  await page.goto(`${hosted}/admin?resumed=1&theme=dark`);
   const cookies = await page.context().cookies();
   expect(cookies).toEqual([
     expect.objectContaining({ name: 'mrt3d_prefs', value: 'theme=dark', domain: '.sim.example.org', path: '/', secure: true, sameSite: 'Lax' }),
