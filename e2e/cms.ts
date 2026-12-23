@@ -165,6 +165,18 @@ export async function openTools(page: Page): Promise<void> {
   if ((await toggle.isVisible()) && !(await page.locator('.header-tools').isVisible())) await toggle.click();
 }
 
+/** Chooses in the language or the theme menu. */
+export async function pick(page: Page, menu: 'lang' | 'theme', item: string): Promise<void> {
+  await openTools(page);
+  await page.locator(`.${menu}-button`).click();
+  await page.getByRole('menuitemradio', { name: item, exact: true }).click();
+  await expect(page.locator(`.${menu}-button`)).toHaveAttribute('aria-expanded', 'false');
+}
+
+/** The cookie with language and theme that all apps share (decision 580). */
+export const shared = async (page: Page): Promise<string | undefined> =>
+  (await page.context().cookies()).find((cookie) => cookie.name === 'mrt3d_prefs')?.value;
+
 export const HERO = '/admin/content/hero';
 export const STATION = '/admin/station-facts/BHI';
 

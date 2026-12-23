@@ -93,7 +93,9 @@ pub fn link_button(
     label: Localized,
 ) -> AnyView {
     let (href, shape) = (href.into(), shape.map(|shape| icon(shape, 16, "")));
-    view! { <a class=kind.class() href=href>{shape} {both(label)}</a> }.into_any()
+    // Every address of this service starts with a slash. What another app gets: decision 580.
+    let app = (!href.starts_with('/')).then_some("");
+    view! { <a class=kind.class() href=href data-app=app>{shape} {both(label)}</a> }.into_any()
 }
 
 /// Leads to a page that asks first; with scripts that question opens here.

@@ -154,6 +154,23 @@ async fn a_browser_without_a_token_goes_to_auth_once() {
         assert!([404, 405].contains(&posted.status().as_u16()), "{path}");
     }
 
+    // The pages of `auth` get the known ones of what another app hands over (decision 582).
+    for (path, to) in [
+        (
+            "/sign-in?theme=dark&lang=en&a=1",
+            format!("{sign_in}&theme=dark&lang=en"),
+        ),
+        (
+            "/admin?lang=en&a=1&theme=neon",
+            format!(
+                "{ISSUER}/v1/session/resume?return_to={admin}%3Flang%3Den%26a%3D1%26theme%3Dneon%26resumed%3D1&lang=en"
+            ),
+        ),
+    ] {
+        let sent = send(&app, Method::GET, path, &nobody).await;
+        assert_eq!((sent.status().as_u16(), location(&sent)), (303, &*to));
+    }
+
     let mut over = claims("a", &["releases.view"]);
     over["exp"] = json!(1);
     for who in [nobody, cookie(&signed("test", &over))] {

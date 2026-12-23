@@ -200,7 +200,7 @@ pub async fn send_again<N: Into<String>>(
 /// Refreshes the session, or asks to sign in, while the form stays on this page.
 pub fn session_link() -> AnyView {
     let resume = CONFIG.with(|config| config.at_auth("/v1/session/resume", "/admin"));
-    view! { <p><a class="btn" href=resume target="_blank">{tr("editor.session.link")}</a></p> }
+    view! { <p><a class="btn" href=resume target="_blank" data-app="">{tr("editor.session.link")}</a></p> }
         .into_any()
 }
 
@@ -277,7 +277,7 @@ async fn message<V: IntoView + 'static>(
 fn sign_out(config: &Config, class: &'static str, shape: Option<Icon>) -> AnyView {
     let shape = shape.map(|shape| icon(shape, 16, ""));
     view! {
-        <form method="post" action=format!("{}/v1/session/sign-out", config.auth_url)>
+        <form method="post" action=format!("{}/v1/session/sign-out", config.auth_url) data-app="">
             <input type="hidden" name="return_to" value=format!("{}/admin", config.public_origin) />
             <button class=class>{shape} {tr("account.sign_out")}</button>
         </form>
@@ -320,7 +320,7 @@ fn shell(
                     <div class="header">
                         <div class="brand">
                             // Decision 254: the mark leads to the landing page.
-                            <a href=config.landing_url.clone()>
+                            <a href=config.landing_url.clone() data-app="">
                                 <img class="logo-light" src="/pkg/logo-light.png" alt="" />
                                 <img class="logo-dark" src="/pkg/logo-dark.png" alt="" />
                                 <span class="sr-only">{tr("brand.home")}</span>

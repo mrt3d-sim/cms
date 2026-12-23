@@ -152,16 +152,16 @@ fn menus() {
 
 // ---------- presses ----------
 
-/// What the address of another app takes along (decision 144).
-fn with_choices(link: &Element) {
-    let start = link.get_attribute("data-start");
+/// What the address of another app takes along (decision 144). It stands in the attribute `name` of a link or a form.
+fn with_choices(element: &Element, name: &str) {
+    let start = element.get_attribute("data-start");
     let start = start
-        .or_else(|| link.get_attribute("href"))
+        .or_else(|| element.get_attribute(name))
         .unwrap_or_default();
-    let _ = link.set_attribute("data-start", &start);
+    let _ = element.set_attribute("data-start", &start);
     let sign = if start.contains('?') { '&' } else { '?' };
     let (theme, lang) = (Pref::Theme.current(), Pref::Lang.current());
-    let _ = link.set_attribute("href", &format!("{start}{sign}theme={theme}&lang={lang}"));
+    let _ = element.set_attribute(name, &format!("{start}{sign}theme={theme}&lang={lang}"));
 }
 
 fn busy_table() {
@@ -174,7 +174,7 @@ fn clicked(ev: &MouseEvent, say: impl Fn(&str, usize, usize)) {
     let Some(at) = target(ev) else { return };
     let is_plain = !(ev.ctrl_key() || ev.meta_key() || ev.shift_key() || ev.alt_key());
     if let Some(link) = inside(&at, "a[data-app]") {
-        with_choices(&link);
+        with_choices(&link, "href");
     }
     if let Some(summary) = inside(&at, "details[data-menu] > summary") {
         // It opens after this.
@@ -224,6 +224,9 @@ fn submitted(ev: &SubmitEvent) {
         return ev.prevent_default();
     }
     let _ = form.set_attribute("data-busy", "");
+    if form.has_attribute("data-app") {
+        with_choices(&form, "action");
+    }
     if let Some(button) = ev.submitter() {
         let _ = button.set_attribute("aria-busy", "true");
     }

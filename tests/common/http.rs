@@ -120,6 +120,15 @@ pub fn check_page(page: &Answer, path: &str) {
     for script in page.body.split("<script").skip(1) {
         assert!(script.split('>').next().unwrap().contains(&nonce), "{path}");
     }
+    // What leads to another app takes the language and the theme along (decision 580).
+    for tag in page.body.split('<').filter_map(|tag| tag.split('>').next()) {
+        let leads = |to| ["href", "action"].map(|name| format!(r#" {name}="{to}"#));
+        let mut away = [ISSUER, "http://localhost:4321/"]
+            .into_iter()
+            .flat_map(leads);
+        let is_away = away.any(|address| tag.contains(&address));
+        assert!(!is_away || tag.contains(" data-app"), "{path}: {tag}");
+    }
     let name = path
         .split('?')
         .next()

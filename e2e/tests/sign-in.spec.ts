@@ -1,4 +1,4 @@
-import { DISCLAIMER_ID, HERO, expect, field, fillSignIn, hydrated, publish, ready, test } from '../cms.ts';
+import { DISCLAIMER_ID, HERO, expect, field, fillSignIn, hydrated, pick, publish, ready, shared, test } from '../cms.ts';
 
 const EDIT = `${HERO}/edit`;
 
@@ -35,6 +35,41 @@ test('a page asks to sign in at auth, comes back to the same address, and the wa
   expect((await page.context().cookies()).filter((c) => c.name === 'mrt3d_access')).toEqual([]);
   await page.goto('/admin');
   await expect(page).toHaveURL((url) => url.origin === cms.auth && url.pathname === '/sign-in');
+});
+
+test('the sign-in page has the language and the theme of the visitor, and so has the page after signing out', async ({ page, cms }) => {
+  const html = page.locator('html');
+  const shows = async (theme: string, lang: string): Promise<void> => {
+    await expect(html).toHaveAttribute('data-theme', theme);
+    await expect(html).toHaveAttribute('lang', lang);
+  };
+  // As the landing page and the dashboard link to the admin. No page of this service is shown on the way.
+  await page.goto('/admin?theme=dark&lang=en');
+  await expect(page).toHaveURL((url) => url.origin === cms.auth && url.pathname === '/sign-in');
+  await shows('dark', 'en');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in', { useInnerText: true });
+  await fillSignIn(page, 'owner');
+  await expect(page).toHaveURL(`${cms.origin}/admin/content`);
+  await shows('dark', 'en');
+
+  await hydrated(page);
+  await pick(page, 'theme', 'Light');
+  await pick(page, 'lang', 'Bahasa Indonesia');
+  expect(await shared(page)).toBe('theme=light&lang=id');
+  // Without the cookie only the address of the form can carry them.
+  await page.context().clearCookies({ name: 'mrt3d_prefs' });
+  await page.locator('.account-button').click();
+  await page.getByRole('menuitem', { name: 'Keluar' }).click();
+  await expect(page).toHaveURL((url) => url.origin === cms.auth && url.pathname === '/signed-out');
+  await shows('light', 'id');
+
+  // The button of the page that has nobody signed in.
+  await page.goto('/admin?resumed=1&theme=dark&lang=en');
+  await hydrated(page);
+  await page.context().clearCookies({ name: 'mrt3d_prefs' });
+  await page.locator('main .btn-primary').click();
+  await expect(page).toHaveURL((url) => url.origin === cms.auth && url.pathname === '/sign-in');
+  await shows('dark', 'en');
 });
 
 test('an access token that is over is replaced without a question', async ({ cms }) => {

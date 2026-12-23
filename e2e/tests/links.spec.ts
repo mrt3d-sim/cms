@@ -93,7 +93,8 @@ test('the mark leads to the landing page in the same tab, and the name of the ad
   const page = await cms.signIn('viewer');
   await page.getByRole('link', { name: 'Admin', exact: true }).click();
   await expect(page).toHaveURL(`${cms.origin}/admin/content`);
+  await hydrated(page);
   await page.getByRole('link', { name: 'MRT3D Sim, halaman depan' }).click();
-  await expect(page).toHaveURL(`${cms.origin}/healthz`);
+  await expect(page).toHaveURL(`${cms.origin}/healthz?theme=system&lang=id`);
   expect(page.context().pages()).toHaveLength(1);
 });

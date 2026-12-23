@@ -370,7 +370,7 @@ pub async fn show(
 
 /// Nobody changes their own address or way of signing in here: `auth` asks for the present credentials first.
 fn own_note(account: String) -> AnyView {
-    view! { <p class="hint">{tr("users.own")} " " <a href=account>{tr("users.own.link")}</a></p> }
+    view! { <p class="hint">{tr("users.own")} " " <a href=account data-app="">{tr("users.own.link")}</a></p> }
         .into_any()
 }
 

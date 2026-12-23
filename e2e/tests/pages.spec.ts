@@ -12,6 +12,8 @@ import {
   fillSignIn,
   hydrated,
   openTools,
+  pick,
+  shared,
   test,
   userPath,
 } from '../cms.ts';
@@ -155,8 +157,11 @@ for (const theme of ['light', 'dark'] as const) {
 
 test('language and theme: menus, addresses from the other apps, and no flash', async ({ cms }) => {
   const page = await cms.signIn('editor');
+  // Decision 580: a page that is only shown writes nothing.
+  expect(await shared(page)).toBeUndefined();
   await page.goto(`${HERO}/edit?theme=dark&lang=en&saved=1`);
   await expect(page).toHaveURL(/\/hero\/edit\?saved=1$/);
+  expect(await shared(page)).toBe('theme=dark&lang=en');
   await expect(page).toHaveTitle('Edit: Hero · MRT3D Sim');
   await expect(page.locator('.notice')).toContainText('Saved as revision 1.');
   await expect(page.getByRole('button', { name: 'Save draft' })).toBeVisible();
@@ -167,32 +172,67 @@ test('language and theme: menus, addresses from the other apps, and no flash', a
   // What somebody has typed stays.
   const title = field(page, 'hero.title', 'id');
   await title.fill('typed');
-  const pick = async (menu: 'lang' | 'theme', item: string): Promise<void> => {
-    await openTools(page);
-    await page.locator(`.${menu}-button`).click();
-    await page.getByRole('menuitemradio', { name: item, exact: true }).click();
-    await expect(page.locator(`.${menu}-button`)).toHaveAttribute('aria-expanded', 'false');
-  };
-  await pick('lang', 'Bahasa Indonesia');
+  await pick(page, 'lang', 'Bahasa Indonesia');
   await expect(html).toHaveAttribute('lang', 'id');
   await expect(page.getByRole('button', { name: 'Simpan draf' })).toBeVisible();
   await expect(title).toHaveValue('typed');
-  await pick('theme', 'Terang');
+  await pick(page, 'theme', 'Terang');
   await expect(html).toHaveAttribute('data-theme', 'light');
-  await pick('theme', 'Ikuti sistem');
+  await pick(page, 'theme', 'Ikuti sistem');
   await expect(html).not.toHaveAttribute('data-theme');
+  expect(await shared(page)).toBe('theme=system&lang=id');
+
+  // Back from another app, where somebody chose something else, a browser can show this page as it was left.
+  const share = (value: string): Promise<void> =>
+    page.context().addCookies([{ name: 'mrt3d_prefs', value, url: cms.origin }]);
+  await share('theme=dark&lang=en');
+  await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await expect(page).toHaveTitle('Edit: Hero · MRT3D Sim');
+  await expect(title).toHaveValue('typed');
+  await openTools(page);
+  await page.locator('.theme-button').click();
+  await expect(page.getByRole('menuitemradio', { checked: true })).toHaveText('Dark', { useInnerText: true });
 
   // Before the first paint: the head script has run when the body starts.
-  await page.evaluate(() => localStorage.setItem('theme', 'dark'));
   await page.addInitScript(() => {
     new MutationObserver((_, observer) => {
       if (!document.body) return;
-      document.documentElement.dataset['seen'] = document.documentElement.dataset['theme'] ?? 'none';
+      const { dataset, lang } = document.documentElement;
+      dataset['seen'] = `${dataset['theme'] ?? 'none'} ${lang}`;
       observer.disconnect();
     }).observe(document, { childList: true, subtree: true });
   });
-  await page.reload();
-  await expect(html).toHaveAttribute('data-seen', 'dark');
+  for (const [cookie, own, seen] of [
+    ['theme=dark&lang=en', { theme: 'light', lang: 'id' }, 'dark en'],
+    // Each of the two on its own, and nonsense counts as nothing.
+    ['theme=system&lang=fr', { theme: 'light', lang: 'en' }, 'none en'],
+    ['theme=neon&lang=id', { theme: 'light', lang: 'en' }, 'light id'],
+  ] as const) {
+    await share(cookie);
+    await page.evaluate((copy) => Object.assign(localStorage, copy), own);
+    await page.reload();
+    await expect(html).toHaveAttribute('data-seen', seen);
+    expect(await shared(page)).toBe(cookie);
+  }
+});
+
+test('on a sub-domain a menu writes the cookie for every app of the domain', async ({ page, cms }) => {
+  // Without a name server and a certificate: the browser asks a hosted address and gets the pages of this service.
+  const hosted = 'https://cms.sim.example.org';
+  await page.route(`${hosted}/**`, async (route) => {
+    const response = await route.fetch({ url: route.request().url().replace(hosted, cms.origin) });
+    await route.fulfill({ response });
+  });
+  // The page for a browser without a token.
+  await page.goto(`${hosted}/admin?resumed=1`);
+  await hydrated(page);
+  await pick(page, 'theme', 'Gelap');
+  const cookies = await page.context().cookies();
+  expect(cookies).toEqual([
+    expect.objectContaining({ name: 'mrt3d_prefs', value: 'theme=dark', domain: '.sim.example.org', path: '/', secure: true, sameSite: 'Lax' }),
+  ]);
+  expect((cookies[0]?.expires ?? 0) - Date.now() / 1000).toBeCloseTo(31_536_000, -2);
 });
 
 test('keyboard only: sign in, save, change the theme, publish', async ({ page, cms }) => {

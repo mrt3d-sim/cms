@@ -1,7 +1,7 @@
 //! What sign-in means for a request: who sends it, where a browser goes without a token, and what may be posted.
 
 use axum::{
-    extract::{FromRequestParts, Request, State},
+    extract::{FromRequestParts, RawQuery, Request, State},
     http::{
         HeaderValue, Method,
         header::{CACHE_CONTROL, ORIGIN},
@@ -20,6 +20,14 @@ use crate::{
 const ADMIN_PAGE: &str = "/admin";
 /// In the query of an address to which `auth` sent the browser back.
 const RESUMED: &str = "resumed=1";
+/// What another app hands over in an address (decision 144).
+const CHOICES: [&str; 5] = [
+    "theme=light",
+    "theme=dark",
+    "theme=system",
+    "lang=id",
+    "lang=en",
+];
 
 /// The person who opens a page. Without a token that counts, the browser goes to `auth`, which refreshes the session or
 /// asks to sign in, and sends it back here. Only for GET: a form that is refused has to come back with its text.
@@ -49,15 +57,23 @@ impl FromRequestParts<App> for SignedIn {
             Err(NoUser::SignedOut) => {
                 let back = address(&[&own[..], &[RESUMED]].concat());
                 let resume = app.config.at_auth("/v1/session/resume", &back);
-                Err(Redirect::to(&resume).into_response())
+                Err(to_auth(resume, query).into_response())
             }
         }
     }
 }
 
+/// To a page of `auth`, with the theme and the language that the `query` of this service names: it keeps what its own
+/// address names (decision 582).
+fn to_auth(address: String, query: &str) -> Redirect {
+    let named = query.split('&').filter(|pair| CHOICES.contains(pair));
+    Redirect::to(&named.fold(address, |address, pair| address + "&" + pair))
+}
+
 /// An address from when this service had a sign-in of its own.
-pub async fn sign_in(State(app): State<App>) -> Redirect {
-    Redirect::to(&app.config.at_auth("/sign-in", ADMIN_PAGE))
+pub async fn sign_in(State(app): State<App>, RawQuery(query): RawQuery) -> Redirect {
+    let sign_in = app.config.at_auth("/sign-in", ADMIN_PAGE);
+    to_auth(sign_in, &query.unwrap_or_default())
 }
 
 /// Middleware: a request that can change something must come from a page of this service.

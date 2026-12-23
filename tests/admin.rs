@@ -186,6 +186,7 @@ async fn a_text_is_saved_or_comes_back() {
     // The session is over: the text comes back, without anything from the database.
     let over = post(app, HERO, &HeaderMap::new(), &hero(2, "Typed")).await;
     assert_eq!(over.status, 401);
+    check_page(&over, HERO);
     assert!(conflict.has("by tester-b"));
     assert!(over.has(r#"value="Typed""#) && over.has("Your session ended"));
     assert!(!over.has("by tester-b") && !over.has("alert("));

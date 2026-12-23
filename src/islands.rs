@@ -29,6 +29,13 @@ use crate::{
 #[cfg(feature = "ssr")]
 pub use {date::DateField, enhance::Enhance, select::Select};
 
+#[wasm_bindgen::prelude::wasm_bindgen]
+extern "C" {
+    /// In `src/admin/head.js`: writes the cookie that all apps share (decision 580).
+    #[wasm_bindgen(js_name = sharePref)]
+    fn share_pref(name: &str, value: &str);
+}
+
 /// A text in both languages; the style sheet shows the one of `<html lang>`, so a switch needs no request.
 pub fn both(text: Localized) -> AnyView {
     view! {
@@ -186,6 +193,7 @@ impl Pref {
     }
 
     fn choose(self, value: &str) {
+        share_pref(self.name(), value);
         if let Ok(Some(storage)) = window().local_storage() {
             let _ = storage.set_item(self.name(), value);
         }
@@ -242,7 +250,6 @@ pub fn PrefMenu(
     let button = NodeRef::<Button>::new();
 
     Effect::new(move |_| {
-        current.set(pref.current());
         let outside = move |ev: &Event| {
             let target = ev.target().and_then(|t| t.dyn_into::<web_sys::Node>().ok());
             let inside = root
@@ -262,6 +269,8 @@ pub fn PrefMenu(
         }
     };
     let show = move || {
+        // Not only once: the head script can have changed it since, when the browser came back to this page.
+        current.set(pref.current());
         open.set(true);
         // The menu is in the layout only after the next update.
         request_animation_frame(move || focus("[aria-checked=true]"));

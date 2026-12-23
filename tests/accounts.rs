@@ -582,6 +582,7 @@ async fn a_form_stays_when_auth_is_away_or_the_session_ended() {
         auth.state().accounts.refuse = Some((call, "session_ended"));
         let page = get(&app, path, &owner).await;
         assert_eq!(page.status, 401);
+        check_page(&page, path);
         assert!(page.has("/v1/session/resume?return_to="));
     }
 }
@@ -740,6 +741,8 @@ async fn what_would_be_refused_is_not_offered() {
     assert!(own.has(&link));
     assert!(own.has(account) && !own.has("/tester-a/setup-link"));
     let edit = get(&app, "/admin/users/tester-a/edit", &owner).await;
+    check_page(&own, "/admin/users/tester-a");
+    check_page(&edit, "/admin/users/tester-a/edit");
     assert!(edit.has(account) && !edit.has(r#"id="email""#) && edit.has(r#"id="name""#));
     assert_eq!(edit.hidden("email"), "tester-a@example.com");
     auth.state().accounts.refuse = Some(("update_user", "self_forbidden"));
