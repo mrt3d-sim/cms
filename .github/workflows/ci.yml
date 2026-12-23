@@ -127,7 +127,7 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     env:
-      AUTH_COMMIT: 8fa5d37128847a4dc29bc93c3e3c17277d84751c
+      AUTH_COMMIT: d6d478bf5d5aff713ef7dc45e8493065eeba94ed
     steps:
       - id: pull
         run: |
