@@ -120,9 +120,9 @@ pnpm typecheck && pnpm e2e
 pnpm sync:upstream --check     # tokens.css, the gRPC contract and the mark are those of platform and assets
 ```
 
-The CI of `auth` publishes an image of each green commit, `ghcr.io/mrt3d-sim/auth:<commit>`, for amd64 only. Once that package is public, an
-amd64 machine can pull it instead of building: `AUTH_IMAGE=ghcr.io/mrt3d-sim/auth:<commit> pnpm e2e`. Until then GitHub refuses the pull. On
-Apple silicon, build it. `.github/workflows/ci.yml` names the commit that CI uses.
+The CI of `auth` publishes an image of each green commit that changes more than documents, `ghcr.io/mrt3d-sim/auth:<commit>`, for
+amd64 only. An amd64 machine can pull it instead of building: `AUTH_IMAGE=ghcr.io/mrt3d-sim/auth:<commit> pnpm e2e`. On Apple
+silicon, build it. `.github/workflows/ci.yml` names the commit that CI uses.
 
 On Linux a test can stop with `ERR_NETWORK_CHANGED`: new container interfaces disturb Chrome. CI avoids it with
 `sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1`.
@@ -131,7 +131,8 @@ Clean up: `docker rm -f -v cms-testdb cms-testmq cms-auth && docker volume rm cm
 
 ## 4. Push releases to `web` (owner only)
 
-Without a key everything works, but a release is only stored. To let the cms commit to the `web` repo:
+Without a key everything works, and a `web` container with `CMS_URL` still shows each new release. Only the commit to the `web`
+repo is missing. To let the cms make it:
 
 1. On GitHub: Settings, Developer settings, Personal access tokens, Fine-grained tokens. Resource owner `mrt3d-sim`, only the
    repository `web`, permission Contents: Read and write, with an end date.

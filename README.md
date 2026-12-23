@@ -4,6 +4,8 @@ Content service of MRT3D Sim, in Rust. It stores the landing page's texts and st
 
 > **Concept/demo — not an official MRT Jakarta product. All operational data is simulated.**
 
+See it live: <https://mrt3d.didapatria.com>. Watching needs no account.
+
 ## What it is
 
 MRT3D Sim is a concept demo of a 3D simulation of an MRT Jakarta station (Bundaran HI). This repo is
@@ -22,8 +24,10 @@ the code was written with AI coding agents (Claude Code).
 
 How it fits:
 
-- Publishing commits one content file to the [web](https://github.com/mrt3d-sim/web) repo. `web`
-  never calls this service, so the landing page builds and runs without it.
+- Publishing stores a release. The container of [web](https://github.com/mrt3d-sim/web) asks for the latest release every 30
+  seconds and builds the landing page again from a new one. With a GitHub key, this service also commits the content file to the
+  `web` repo.
+- The browser of a visitor never calls this service. Without it, the landing page keeps the content it has.
 - It shares a PostgreSQL database with the [api](https://github.com/mrt3d-sim/api), but keeps everything,
   including its migration table, in its own schema `cms`.
 - People sign in at [auth](https://github.com/mrt3d-sim/auth), which stores all accounts. The pages here for users, roles,
@@ -156,7 +160,12 @@ fills in what content of version 1 lacks. The content in use is `src/content/bun
 
 ## Publishing to `web`
 
-After a publish or a restore, the cms commits the exact bytes of the latest release to `src/content/bundle.json` on `main` of
+A release reaches the landing page without a deploy: the `web` container fetches `GET /api/v1/releases/latest` and builds the page
+again, within about two minutes (its setting `CMS_URL`; ADR 0016). With `CMS_WEB_URL` set here, the admin shows which release is
+live: "Tayang" / "Live", "Belum tayang" / "Not live yet" or "Tidak tayang" / "Not live".
+
+The commit to the repo is separate. It is the public record and the content of the next `web` image, and it needs
+`CMS_GITHUB_KEY`. After a publish or a restore, the cms commits the exact bytes of the latest release to `src/content/bundle.json` on `main` of
 [web](https://github.com/mrt3d-sim/web), with the message `chore(content): release N`. It uses two calls of GitHub's contents API.
 
 - It happens in the background: the page does not wait, and a failure never undoes the release.
@@ -184,7 +193,7 @@ rights allow.
 | `/admin/station-facts` | The same list for the stations, with the number of facts and sources |
 | `/admin/content/{document}`, `/admin/station-facts/{station}` | What the draft says, its state and its last five revisions |
 | the same with `/edit` | Both languages of every text side by side. Links, cards, groups and facts can be shown, hidden, added, removed and moved |
-| `/admin/releases`, `/admin/releases/{id}` | All releases and whether each reached `web`; one compared with the one before it or with the drafts |
+| `/admin/releases`, `/admin/releases/{id}` | All releases, which one is live and whether each was committed to `web`; one compared with the one before it or with the drafts |
 | `/admin/publish` | Every change since the latest release, or every problem that blocks publishing; the button to publish |
 | `/admin/releases/{id}/restore` | What a restore would replace, then the button to restore |
 | `/admin/revisions`, `/admin/revisions/{document}/{rev}` | Every save, filtered by document, author and date; what one save changed |
@@ -296,6 +305,9 @@ missing. [SETUP.md](SETUP.md) has the commands, also without a Rust installation
   and a disabled account take effect at once.
 - With `web` next to this repo, `e2e/` also publishes its content file: no commit without an edit, one commit after an edit.
 - The real process serves, logs JSON without the DSN, and stops on SIGTERM.
+
+A push to `main` takes about 5 minutes in CI (December 2026). One that changes only documents skips the images, the browser tests
+and publishing; the Rust tests still run.
 
 ## Licence
 
