@@ -66,7 +66,8 @@ On a database server shared with other services, the database role of the cms on
 `^amq\.gen-.*$`.
 
 When hosted, give the apps a sub-domain that is used for nothing else, and make it the cookie domain of `auth`. Otherwise, another
-page below the same domain could add cookies to the requests of the admin.
+page below the same domain could add cookies to the requests of the admin. Put the admin directly below that domain: its script
+takes the host name without the first part as the domain of the cookie with language and theme.
 
 `AUTH_DEV_MODE` lets `auth` make its own signing key. Use it only on your own machine.
 

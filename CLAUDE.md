@@ -56,6 +56,7 @@ Platform docs (same private repo): `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/
 - Every action of the admin is a form or a link that works without WASM; an island only adds comfort. A save that is refused answers with the form and the typed text. No Leptos server functions (see `src/admin/mod.rs`).
 - The library compiles twice: `ssr` (server) and `hydrate` (browser). Only `content`, `validate`, `icons` and `islands` (with `src/islands/`) reach the browser; nothing of the server may.
 - UI texts are in `i18n/id.json` and `en.json`, both in every page; the few with sign-in wording are in `src/auth/i18n/`; the tests find a missing or unused key. Every page goes through `admin::page`, which has the disclaimer and the security headers.
+- Language and theme are shared with the other apps in the cookie `mrt3d_prefs` (ADR 0009, decision 580). Only `sharePref` in `src/admin/head.js` writes it. A link or a form to another app has `data-app`, which adds both to its address; `check_page` in the tests refuses a page with one that has not.
 - `public/tokens.css` is a copy of `platform/design/tokens.css`; never edit it here.
 - Pages use the controls in `src/admin/ui.rs`; never build a button, field or page head by hand.
 - View functions return `AnyView`: the nested types of Leptos otherwise exhaust the linker.

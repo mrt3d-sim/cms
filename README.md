@@ -217,6 +217,10 @@ rights allow.
   - a listbox instead of each native select, and a calendar beside each date
   - moving rows without a page load, by dragging or with the arrows
   - questions in a dialog instead of on a separate page, and toasts that go away
+- **Language and theme** are one choice for every app of the site. They stand in the cookie `mrt3d_prefs`, for example
+  `theme=dark&lang=en`, which the scripts of all apps read and write; nothing else depends on it. An address can name them:
+  `?theme=light|dark|system` and `?lang=id|en`. They count once, go into the cookie and leave the address bar. Every link and form
+  to another app takes both along, and so does the way to `auth`. A page that is only shown writes nothing.
 - **No text gets lost.** A save that fails answers with the same form and the typed text. This covers a save by somebody else in the
   meantime (with a comparison), an ended session, a missing right, and a database or `auth` that does not answer.
 - **Only what was reviewed is published.** The form carries the hash of the bundle on the page; if a draft changed in the
