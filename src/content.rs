@@ -1,6 +1,6 @@
 //! The content types. They live in code: a new text key is a contract change first, then a line here.
 
-use std::{collections::BTreeMap, mem::take};
+use std::{collections::BTreeMap, mem::take, sync::LazyLock};
 
 use serde::{
     Deserialize, Deserializer, Serialize, Serializer,
@@ -8,12 +8,16 @@ use serde::{
 };
 use time::Date;
 
-use crate::validate::{Problem, Rule, problems};
+use crate::{
+    rich::RichText,
+    validate::{META_DESCRIPTION, META_TITLE, PAGE_TITLE, Problem, Rule, problems},
+};
 
 /// Every document that has a draft; each one is edited and saved on its own.
 /// `station.<id>` holds the facts of one station; `navbar`, `story_order`, `app_links` and `footer` are parts of a
-/// bundle with the same name; the others hold texts. From the top of the landing page to its end.
-pub const DOCUMENTS: [&str; 11] = [
+/// bundle with the same name; `page.<name>` is a page of its own; the others hold texts. From the top of the landing
+/// page to its end, and then the other pages.
+pub const DOCUMENTS: [&str; 13] = [
     "navbar",
     "hero",
     "story_order",
@@ -24,8 +28,28 @@ pub const DOCUMENTS: [&str; 11] = [
     "app_links",
     "page",
     "footer",
+    "page.about",
+    "page.accessibility",
     "station.BHI",
 ];
+
+/// The sections of the pages of their own, from the top of each page to its end.
+const SECTIONS: [(&str, [&str; 5]); 2] = [
+    (
+        "page.about",
+        ["built", "state", "differences", "sources", "changes"],
+    ),
+    (
+        "page.accessibility",
+        ["panel", "works", "missing", "aim", "report"],
+    ),
+];
+
+/// The sections of a page of its own; every other document has none.
+pub fn sections(document: &str) -> &'static [&'static str] {
+    let page = SECTIONS.iter().find(|(page, _)| *page == document);
+    page.map_or(&[], |(_, sections)| sections)
+}
 
 /// The apps that `web` knows the address of.
 pub const APPS: [&str; 4] = ["viewer", "dashboard", "api-docs", "cms"];
@@ -252,6 +276,78 @@ impl Default for FooterGroup {
     }
 }
 
+/// `AboutPage` and `AccessibilityPage` in the contract. One that was read has every section.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SitePage {
+    pub title: Localized,
+    pub meta_title: Localized,
+    pub meta_description: Localized,
+    pub intro: RichText,
+    /// By their names in `sections`.
+    pub sections: BTreeMap<String, Section>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Section {
+    pub title: Localized,
+    pub body: RichText,
+}
+
+/// One text of a page of its own.
+pub enum PageText<'a> {
+    /// With its longest length in characters.
+    Plain(&'a Localized, usize),
+    Rich(&'a RichText),
+}
+
+impl SitePage {
+    /// Every text with its path, from the top of the page to its end.
+    pub fn texts(&self, document: &str) -> Vec<(String, PageText<'_>)> {
+        let plain = |path: &str, text, max| (path.to_owned(), PageText::Plain(text, max));
+        let mut texts = vec![
+            plain("title", &self.title, PAGE_TITLE),
+            plain("meta_title", &self.meta_title, META_TITLE),
+            plain("meta_description", &self.meta_description, META_DESCRIPTION),
+            ("intro".to_owned(), PageText::Rich(&self.intro)),
+        ];
+        for name in sections(document) {
+            if let Some(section) = self.sections.get(*name) {
+                let title = format!("sections.{name}.title");
+                texts.push(plain(&title, &section.title, PAGE_TITLE));
+                let body = PageText::Rich(&section.body);
+                texts.push((format!("sections.{name}.body"), body));
+            }
+        }
+        texts
+    }
+
+    /// Adds the missing sections of `document` as empty ones. `None` when it is no page, or has no such section.
+    fn whole(mut self, document: &str) -> Option<Self> {
+        let known = sections(document);
+        for name in known {
+            self.sections.entry((*name).into()).or_default();
+        }
+        (!known.is_empty() && self.sections.len() == known.len()).then_some(self)
+    }
+}
+
+/// The section and the part of a path in `SitePage::texts`: "built" and "title", or no section and "intro".
+pub fn split_section(path: &str) -> (Option<&str>, &str) {
+    let in_section = path.strip_prefix("sections.");
+    match in_section.and_then(|rest| rest.split_once('.')) {
+        Some((section, part)) => (Some(section), part),
+        None => (None, path),
+    }
+}
+
+/// The texts of the pages in `web`, which it shows for as long as a release has no other: a copy of its
+/// `src/content/pages.json`.
+static OF_WEB: LazyLock<BTreeMap<String, SitePage>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../seed/pages.json")).expect("a test reads the pages")
+});
+
 /// Texts by key. Reading rejects unknown and repeated keys; writing uses the order of `TEXTS`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Texts(pub BTreeMap<&'static str, Localized>);
@@ -304,6 +400,7 @@ pub enum Body {
     /// The chapters of the story.
     Order(Vec<String>),
     Footer(Footer),
+    Page(SitePage),
     Station(StationFacts),
 }
 
@@ -331,6 +428,18 @@ impl Body {
             "navbar" | "app_links" => serde_json::from_str(json).map(Self::Links),
             "story_order" => serde_json::from_str(json).map(Self::Order),
             "footer" => serde_json::from_str(json).map(Self::Footer),
+            page if page.starts_with("page.") => {
+                let page: SitePage =
+                    serde_json::from_str(json).map_err(|e| shape(e.to_string()))?;
+                // So `store` writes one that says the same as `web`. A form always has the sections.
+                if page == SitePage::default() {
+                    return Ok(Self::empty(document));
+                }
+                let page = page.whole(document);
+                return page
+                    .map(Self::Page)
+                    .ok_or_else(|| shape("there is no such section".into()));
+            }
             _ => serde_json::from_str(json).map(Self::Texts),
         };
         let body = body.map_err(|e| shape(e.to_string()))?;
@@ -348,8 +457,12 @@ impl Body {
         Ok(body)
     }
 
-    /// What a document holds before its first save.
+    /// What a document holds before its first save. A page has the texts that `web` shows.
     pub fn empty(document: &str) -> Self {
+        let page = document.strip_prefix("page.");
+        if let Some(page) = page.and_then(|name| OF_WEB.get(name)) {
+            return Self::Page(page.clone());
+        }
         match document {
             "navbar" | "app_links" => Self::Links(Vec::new()),
             "story_order" => Self::Order(CHAPTERS.map(String::from).into()),
@@ -365,7 +478,7 @@ impl Body {
     }
 }
 
-/// `Bundle` in the contract: everything the landing page takes from the cms.
+/// `Bundle` in the contract: everything that `web` takes from the cms.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Bundle {
@@ -375,6 +488,10 @@ struct Bundle {
     story_order: Vec<String>,
     app_links: Vec<Link>,
     footer: Footer,
+    /// Added inside version 2 (contract 0.7.0): only the pages that have other texts than `web` itself, by their names
+    /// after `page.`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pages: BTreeMap<String, SitePage>,
     facts: Vec<StationFacts>,
 }
 
@@ -392,6 +509,7 @@ pub fn to_bundle(documents: &[(&'static str, Body)], today: Date) -> Result<Vec<
         story_order: Vec::new(),
         app_links: Vec::new(),
         footer: Footer::default(),
+        pages: BTreeMap::new(),
         facts: Vec::new(),
     };
     for (document, body) in documents {
@@ -402,6 +520,12 @@ pub fn to_bundle(documents: &[(&'static str, Body)], today: Date) -> Result<Vec<
             Body::Links(links) => bundle.app_links = links,
             Body::Order(chapters) => bundle.story_order = chapters,
             Body::Footer(footer) => bundle.footer = footer,
+            Body::Page(page) => {
+                let name = document.trim_start_matches("page.");
+                if *body != Body::empty(document) {
+                    bundle.pages.insert(name.into(), page);
+                }
+            }
             Body::Station(facts) => bundle.facts.push(facts),
         }
     }
@@ -422,11 +546,19 @@ pub fn from_bundle(json: &[u8]) -> Result<Vec<(&'static str, Body)>, String> {
         mut story_order,
         mut app_links,
         mut footer,
+        pages,
         mut facts,
     } = serde_json::from_slice(json).map_err(|e| format!("the bundle is not valid: {e}"))?;
     if schema_version != SCHEMA_VERSION {
         return Err(format!("schema_version must be {SCHEMA_VERSION}"));
     }
+    let page = |(name, page): (String, SitePage)| {
+        let document = format!("page.{name}");
+        let page = page.whole(&document);
+        page.map(|page| (document, page))
+            .ok_or_else(|| format!("page {name:?} or one of its sections is unknown"))
+    };
+    let mut pages: BTreeMap<_, _> = pages.into_iter().map(page).collect::<Result<_, _>>()?;
     let documents = DOCUMENTS
         .iter()
         .map(|&document| {
@@ -435,6 +567,10 @@ pub fn from_bundle(json: &[u8]) -> Result<Vec<(&'static str, Body)>, String> {
                 "story_order" => Body::Order(take(&mut story_order)),
                 "app_links" => Body::Links(take(&mut app_links)),
                 "footer" => Body::Footer(take(&mut footer)),
+                page if page.starts_with("page.") => {
+                    let page = pages.remove(page).map(Body::Page);
+                    page.unwrap_or_else(|| Body::empty(document))
+                }
                 _ => match document.strip_prefix("station.") {
                     Some(station) => facts
                         .iter()
@@ -467,13 +603,16 @@ pub fn from_bundle(json: &[u8]) -> Result<Vec<(&'static str, Body)>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rich::{read, write};
 
     #[test]
     fn every_text_belongs_to_a_document() {
         for document in DOCUMENTS {
             let has_texts = TEXTS.iter().any(|f| f.document == document);
-            let is_texts = matches!(Body::empty(document), Body::Texts(_));
-            assert_eq!(has_texts, is_texts, "{document}");
+            let empty = Body::empty(document);
+            assert_eq!(has_texts, matches!(empty, Body::Texts(_)), "{document}");
+            let is_page = matches!(empty, Body::Page(_));
+            assert_eq!(!sections(document).is_empty(), is_page, "{document}");
         }
         assert!(TEXTS.iter().all(|f| DOCUMENTS.contains(&f.document)));
     }
@@ -492,6 +631,7 @@ mod tests {
             ("app_links", r#"[{"target":{"app":"x","href":"y"}}]"#),
             ("story_order", "[]"),
             ("footer", r#"{"groups":[{"links":[{}]}]}"#),
+            ("page.about", r#"{"sections":{"built":{}}}"#),
         ] {
             assert!(Body::parse(document, json).is_ok(), "{json}");
         }
@@ -519,6 +659,16 @@ mod tests {
             ("app_links", r#"[{"target":"viewer"}]"#, "invalid type"),
             ("story_order", r#"[1]"#, "invalid type"),
             ("footer", r#"{"links":[]}"#, "unknown field"),
+            (
+                "page.about",
+                r#"{"sections":{"panel":{}}}"#,
+                "no such section",
+            ),
+            (
+                "page.about",
+                r#"{"intro":{"id":"x"}}"#,
+                "expected a sequence",
+            ),
         ] {
             let problem = Body::parse(document, json).unwrap_err().to_string();
             assert!(problem.contains(message), "{json}: {problem}");
@@ -531,6 +681,50 @@ mod tests {
         let documents = from_bundle(seed).unwrap();
         assert!(documents.iter().map(|(d, _)| *d).eq(DOCUMENTS));
         assert!(to_bundle(&documents, crate::validate::today()).unwrap() == seed);
+    }
+
+    /// What the editor makes of the texts of `web` is the same text, and they break no rule.
+    #[test]
+    fn the_pages_of_web_survive_the_form() {
+        for (document, _) in SECTIONS {
+            let body = Body::empty(document);
+            assert_eq!(problems(document, &body, crate::validate::today()), []);
+            let Body::Page(page) = &body else {
+                panic!("a page")
+            };
+            for (path, text) in page.texts(document) {
+                if let PageText::Rich(RichText { id, en }) = text {
+                    for blocks in [id, en] {
+                        assert_eq!(read(&write(blocks)), *blocks, "{document} {path}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_bundle_has_only_the_pages_that_somebody_changed() {
+        let mut documents = from_bundle(include_bytes!("../seed/bundle.json")).unwrap();
+        let day = crate::validate::today();
+        for (document, body) in &mut documents {
+            if let (Body::Page(page), "page.about") = (body, *document) {
+                page.title.en = "Another title".into();
+            }
+        }
+        let bytes = to_bundle(&documents, day).unwrap();
+        let bundle: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let pages = bundle["pages"].as_object().unwrap();
+        assert_eq!(pages.keys().collect::<Vec<_>>(), ["about"]);
+        assert_eq!(pages["about"]["title"]["en"], "Another title");
+        assert!(from_bundle(&bytes).unwrap() == documents);
+
+        for (page, sections) in [("about", r#"{"panel":{}}"#), ("other", "{}")] {
+            let mut bundle = bundle.clone();
+            let sections: serde_json::Value = serde_json::from_str(sections).unwrap();
+            bundle["pages"] = serde_json::json!({ page: { "sections": sections } });
+            let error = from_bundle(bundle.to_string().as_bytes()).unwrap_err();
+            assert!(error.contains("unknown"), "{error}");
+        }
     }
 
     #[test]

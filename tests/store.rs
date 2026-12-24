@@ -267,12 +267,67 @@ async fn a_restore_is_a_new_release_and_resets_the_drafts() {
     assert_ne!(all[0].sha256, all[1].sha256);
     for (old, new) in before.iter().zip(store::load_drafts(&pool).await.unwrap()) {
         assert_eq!(old.body, new.body);
-        // Also a document without a change gets a revision, so an open editor notices the reset.
-        assert!(new.rev > old.rev);
         let saves = revisions(&pool, new.document).await;
         assert_eq!(saves.len() as i32, new.rev);
+        if new.document.starts_with("page.") {
+            assert_eq!(new.rev, 0);
+            continue;
+        }
+        // Also a document without a change gets a revision, so an open editor notices the reset.
+        assert!(new.rev > old.rev);
         assert_eq!((saves[0].rev, saves[0].author.as_str()), (new.rev, "b"));
     }
+    db.drop().await;
+}
+
+/// So it follows the texts of `web`, also when those change.
+#[tokio::test]
+async fn a_page_has_a_draft_and_a_place_in_the_bundle_only_after_a_change() {
+    let Some((db, pool)) = imported("page").await else {
+        return;
+    };
+    let auth = FakeAuth::start().await;
+    let revs = async || {
+        let drafts = store::load_drafts(&pool).await.unwrap();
+        let pages = drafts.iter().filter(|d| d.document.starts_with("page."));
+        pages.map(|draft| draft.rev).collect::<Vec<_>>()
+    };
+    assert_eq!(revs().await, [0, 0]);
+
+    // Saved as it is, or changed and changed back, it goes on following the texts of `web`.
+    let stored = async || -> String {
+        let of_page = "SELECT body::text FROM cms.drafts WHERE document = 'page.about'";
+        sqlx::query_scalar(of_page).fetch_one(&pool).await.unwrap()
+    };
+    let editor = auth.editor("a", "page.about").await;
+    let same = serde_json::to_value(Body::empty("page.about")).unwrap();
+    let mut page = same.clone();
+    page["title"]["en"] = "Another title".into();
+    for (rev, page) in [&same, &page, &same].into_iter().enumerate() {
+        let saved = store::save_draft(&pool, rev as i32, &page.to_string(), &editor).await;
+        assert_eq!(saved.unwrap(), rev as i32 + 1);
+        assert_eq!(stored().await == "{}", page == &same);
+        let drafts = store::load_drafts(&pool).await.unwrap();
+        let draft = drafts.iter().find(|d| d.document == "page.about").unwrap();
+        assert_eq!(serde_json::to_value(&draft.body).unwrap(), *page);
+    }
+    assert_eq!(store::draft_bundle(&pool).await.unwrap(), SEED);
+
+    let saved = store::save_draft(&pool, 3, &page.to_string(), &editor).await;
+    assert_eq!(saved.unwrap(), 4);
+    let publisher = auth.publisher("a").await;
+    assert_eq!(store::publish(&pool, None, &publisher).await.unwrap(), 2);
+    let release = store::latest_release(&pool).await.unwrap().unwrap();
+    let bundle: Value = serde_json::from_slice(&release.bundle).unwrap();
+    assert_eq!(bundle["pages"].as_object().unwrap().len(), 1);
+    assert_eq!(bundle["pages"]["about"]["title"]["en"], "Another title");
+
+    // The first release has no page: its texts were those of `web`.
+    let restorer = auth.restorer("b").await;
+    assert_eq!(store::restore(&pool, 1, None, &restorer).await.unwrap(), 3);
+    assert_eq!(revs().await, [5, 0]);
+    assert_eq!(stored().await, "{}");
+    assert_eq!(store::draft_bundle(&pool).await.unwrap(), SEED);
     db.drop().await;
 }
 
@@ -521,12 +576,13 @@ async fn content_of_version_1_can_be_published_without_an_edit() {
         for draft in store::load_drafts(&pool).await.unwrap() {
             let rev = match draft.document {
                 "about" | "links" | "page" => 2,
+                "page.about" | "page.accessibility" => 0,
                 _ => 1,
             };
             assert_eq!(draft.rev, rev, "{}", draft.document);
             let saves = revisions(&pool, draft.document).await;
             assert_eq!(saves.len() as i32, rev);
-            assert_eq!(saves[0].author, "command line");
+            assert!(saves.iter().all(|save| save.author == "command line"));
         }
 
         let publisher = FakeAuth::start().await.publisher("tester-a").await;
@@ -633,7 +689,9 @@ async fn two_imports_at_once_make_one_release() {
     }
     assert_eq!(imported, 1);
     for document in DOCUMENTS {
-        assert_eq!(revisions(&pool, document).await.len(), 1, "{document}");
+        let saves = usize::from(!document.starts_with("page."));
+        let found = revisions(&pool, document).await.len();
+        assert_eq!(found, saves, "{document}");
     }
     db.drop().await;
 }

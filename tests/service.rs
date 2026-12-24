@@ -16,7 +16,7 @@ use axum::{
 };
 use cms::{
     auth::Publisher,
-    content::{DOCUMENTS, TEXTS},
+    content::{DOCUMENTS, TEXTS, sections},
     store,
 };
 use common::{
@@ -90,6 +90,14 @@ fn texts_are_the_site_texts_of_the_contract() {
     let properties: BTreeSet<_> = schema["properties"].as_object().unwrap().keys().collect();
     assert_eq!(properties.len(), keys.len());
     assert!(keys.iter().all(|key| properties.contains(&key.to_string())));
+
+    for (document, page) in [
+        ("page.about", "AboutPage"),
+        ("page.accessibility", "AccessibilityPage"),
+    ] {
+        let schema = &contract["components"]["schemas"][page]["properties"]["sections"];
+        assert_eq!(schema["required"], json!(sections(document)), "{page}");
+    }
 }
 
 #[tokio::test]
@@ -173,6 +181,41 @@ async fn responses_match_the_contract() {
     // The others are in the tests for feedback.
     let declared = declared(&contract, |path| !path.starts_with("/api/v1/feedback"));
     assert_eq!(checked, declared);
+    db.drop().await;
+}
+
+#[tokio::test]
+async fn a_release_with_pages_follows_the_contract() {
+    let Some(contract) = contract() else { return };
+    let Some(db) = TestDb::create("contract_pages").await else {
+        return;
+    };
+    let pool = db.pool().await;
+    cms::migrate(&pool).await.unwrap();
+    let mut pages: Value = serde_json::from_str(include_str!("../seed/pages.json")).unwrap();
+    // Everything that the form can make, and not in its one form yet.
+    let everything = json!([
+        { "type": "heading", "level": 1, "text": [{ "text": " Kata " }] },
+        { "type": "heading", "level": 2, "text": [{ "text": "Kata" }] },
+        { "type": "paragraph", "text": [{ "text": "Kata", "bold": true }, { "text": " lain", "italic": true, "href": "/#facts" }] },
+        { "type": "list", "ordered": true, "items": [[{ "text": "Kata" }], [{ "text": "" }]] },
+        { "type": "list", "ordered": false, "items": [[{ "text": "Kata", "href": "https://example.org/a" }]] },
+        { "type": "quote", "text": [{ "text": "Kata" }] },
+    ]);
+    pages["about"]["intro"]["id"] = everything;
+    pages["accessibility"]["title"]["en"] = "Another title".into();
+    let mut bundle: Value = serde_json::from_slice(SEED).unwrap();
+    bundle["pages"] = pages;
+    let bundle = bundle.to_string();
+    store::import(&pool, bundle.as_bytes(), &Publisher::of_the_command_line())
+        .await
+        .unwrap();
+    let latest = get(&pool, "/api/v1/releases/latest").await;
+    check(&contract, "get", "/api/v1/releases/latest", &latest);
+    let intro = &latest.json()["pages"]["about"]["intro"]["id"];
+    assert_eq!(intro[0]["text"], json!([{ "text": "Kata" }]));
+    assert_eq!(intro[3]["items"].as_array().unwrap().len(), 1);
+    assert_eq!(latest.json()["pages"].as_object().unwrap().len(), 2);
     db.drop().await;
 }
 
@@ -388,7 +431,8 @@ async fn process_seeds_an_empty_cms_once() {
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(saves as usize, DOCUMENTS.len());
+    let is_filled = |document: &&&str| !document.starts_with("page.");
+    assert_eq!(saves as usize, DOCUMENTS.iter().filter(is_filled).count());
     assert_eq!(store::latest_id(&pool).await.unwrap(), 1);
     db.drop().await;
 }

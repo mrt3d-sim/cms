@@ -1,16 +1,20 @@
 //! How fields, problems and changes look and what they are called, on every page alike.
 
-use leptos::prelude::*;
+use leptos::{html, prelude::*};
 
 use crate::{
-    content::{Body, Localized, TEXTS},
-    diff::{Change, diff},
+    content::{Body, Localized, TEXTS, split_section},
+    diff::{Change, changed_rows, diff},
     i18n::{join, t, tr},
     islands::both,
+    rich::{self, Kind, Row},
     validate::{Problem, Rule},
 };
 
-use super::{form::split_index, ui::shown_chip};
+use super::{
+    form::split_index,
+    ui::{address, shown_chip},
+};
 
 /// What to do about a problem.
 pub fn advice(rule: &Rule) -> Localized {
@@ -39,6 +43,15 @@ pub fn advice(rule: &Rule) -> Localized {
         Rule::OneTarget => t("rule.target"),
         Rule::UnknownApp => t("rule.app"),
         Rule::Address => t("rule.address"),
+        Rule::LinkAddress(address) => t("rule.link").with("word", address.as_str()),
+        Rule::InLine(line, rule) => {
+            let advice = match rule.as_ref() {
+                // In a formatted text, line breaks make the paragraphs.
+                Rule::NotPlainText => t("rule.plain_line"),
+                rule => advice(rule),
+            };
+            join(&[t("rule.line").with("word", line.as_str()), advice], " ")
+        }
         Rule::NoneVisible => t("rule.visible"),
         Rule::Labels {
             language,
@@ -71,6 +84,9 @@ fn name_of_field(problem: &Problem) -> Localized {
     if is_text(&problem.key) {
         return t(&format!("field.{}", problem.key));
     }
+    if let (Some(section), part) = split_section(&problem.key) {
+        return name_in_section(section, part);
+    }
     let (at, part) = match problem.key.rsplit_once('.') {
         Some((at, part)) if split_index(at).is_some() => (at, Some(part)),
         _ => (problem.key.as_str(), None),
@@ -94,6 +110,12 @@ fn name_of_field(problem: &Problem) -> Localized {
         Some(part) => join(&[name, t(&format!("part.{part}"))], " — "),
         None => name,
     }
+}
+
+/// A text of a page of its own: "Riwayat perubahan — Judul".
+fn name_in_section(section: &str, part: &str) -> Localized {
+    let section = t(&format!("section.{section}"));
+    join(&[section, t(&format!("part.{part}"))], " — ")
 }
 
 /// A text on the page of its own document, whose title says "Hero" already: "Judul".
@@ -170,40 +192,114 @@ pub fn list(changes: Vec<Change>, old: &Localized, new: &Localized) -> AnyView {
             None => fields.push((change.field.clone(), vec![change])),
         }
     }
-    let side = |tone: &'static str,
-                name: &Localized,
-                language: Option<&'static str>,
-                text: Option<String>,
-                is_visible: bool| {
-        let text = match text {
-            None => view! { <p class="muted">{tr("diff.none")}</p> }.into_any(),
-            Some(text) if text.is_empty() => {
-                view! { <p class="muted">{tr("diff.empty")}</p> }.into_any()
-            }
-            Some(text) if is_visible => shown_chip(text == "yes"),
-            Some(text) => view! { <p lang=language>{text}</p> }.into_any(),
-        };
-        let language = language.map(|l| view! { " · " {l.to_uppercase()} });
-        view! { <div class="side" data-tone=tone><h5>{both(name.clone())} {language}</h5> {text}</div> }
+    let value = |text: Option<&str>, field: &str, language: Option<&'static str>| match text {
+        None => view! { <p class="muted">{tr("diff.none")}</p> }.into_any(),
+        Some("") => view! { <p class="muted">{tr("diff.empty")}</p> }.into_any(),
+        Some(text) if field.ends_with(".visible") => shown_chip(text == "yes"),
+        Some(text) => view! { <p lang=language>{text.to_owned()}</p> }.into_any(),
     };
     let views = fields.into_iter().map(|(field, changes)| {
-        let is_visible = field.ends_with(".visible");
-        let pairs = changes.into_iter().map(|change| {
-            view! {
-                <div class="pair">
-                    {side("old", old, change.language, change.old, is_visible)}
-                    {side("new", new, change.language, change.new, is_visible)}
-                </div>
-            }
+        let pairs = changes.iter().map(|change| {
+            let language = change.language;
+            let texts = [change.old.as_deref(), change.new.as_deref()];
+            let views = if is_rich(&field) {
+                let rows = texts.map(|text| rich::rows(&rich::read(text.unwrap_or_default())));
+                let changed = changed_rows(&rows[0], &rows[1]);
+                let side = |i: usize| match rows[i].is_empty() {
+                    true => value(texts[i], &field, language),
+                    false => {
+                        // Below the `h5` of the side.
+                        let text = formatted(&rows[i], &changed[i], 6);
+                        view! { <div lang=language>{text}</div> }.into_any()
+                    }
+                };
+                [side(0), side(1)]
+            } else {
+                texts.map(|text| value(text, &field, language))
+            };
+            let sides = views.into_iter().zip([("old", old), ("new", new)]);
+            let sides = sides.map(|(text, (tone, name))| {
+                let language = language.map(|l| view! { " · " {l.to_uppercase()} });
+                let name = both(name.clone());
+                view! { <div class="side" data-tone=tone><h5>{name} {language}</h5> {text}</div> }
+            });
+            view! { <div class="pair">{sides.collect_view()}</div> }
         });
+        let pairs = pairs.collect_view();
         view! {
             <div class="change">
                 <h4>{both(name_of_change(&field))} " " <code>{field}</code></h4>
-                {pairs.collect_view()}
+                {pairs}
             </div>
         }
     });
     views.collect_view().into_any()
+}
+
+/// The fields of `PageText::Rich`, whose value is Markdown in a `Change`.
+fn is_rich(field: &str) -> bool {
+    field == "intro" || matches!(split_section(field), (Some(_), "body"))
+}
+
+/// A formatted text as the site shows it, with the address of every link in words. `changed`: which rows have a mark, or
+/// nothing. `level`: of its larger headings, below what stands above it.
+pub fn formatted(rows: &[Row], changed: &[bool], level: u8) -> AnyView {
+    let is_changed = |at: usize| changed.get(at).copied().unwrap_or_default();
+    let words = |(at, row): (usize, &Row)| {
+        let mark = is_changed(at).then(|| {
+            view! { <span class="sr-only">{tr("diff.changed")} ": "</span> }
+        });
+        let links = rich::links(&row.text).map(|(href, spans)| {
+            let spans = spans.iter().map(|span| {
+                let text = span.text.clone();
+                match (span.bold, span.italic) {
+                    (true, true) => view! { <strong><em>{text}</em></strong> }.into_any(),
+                    (true, false) => view! { <strong>{text}</strong> }.into_any(),
+                    (false, true) => view! { <em>{text}</em> }.into_any(),
+                    (false, false) => text.into_any(),
+                }
+            });
+            let spans = spans.collect_view().into_any();
+            match href {
+                None => spans,
+                Some(href) => view! {
+                    {address(href, spans)}
+                    " "
+                    <span class="address">"(" {href.to_owned()} ")"</span>
+                }
+                .into_any(),
+            }
+        });
+        view! { {mark} {links.collect_view()} }.into_any()
+    };
+    let class = |at: usize| is_changed(at).then_some("changed");
+    let mut next = 0;
+    let blocks = rows.chunk_by(|a, b| a.kind == b.kind && a.kind.is_list());
+    let blocks = blocks.map(|rows| {
+        let (at, row) = (next, &rows[0]);
+        next += rows.len();
+        let items = || {
+            let item = |(i, row)| view! { <li class=class(at + i)>{words((at + i, row))}</li> };
+            rows.iter().enumerate().map(item).collect_view()
+        };
+        let (class, text) = (class(at), || words((at, row)));
+        match row.kind {
+            Kind::Bullet => view! { <ul>{items()}</ul> }.into_any(),
+            Kind::Number => view! { <ol>{items()}</ol> }.into_any(),
+            Kind::Paragraph => view! { <p class=class>{text()}</p> }.into_any(),
+            Kind::Quote => view! { <blockquote class=class>{text()}</blockquote> }.into_any(),
+            Kind::Heading(size) => {
+                // The macro does not know `aria-level`.
+                html::h6()
+                    .class(class)
+                    .attr("data-level", size)
+                    .attr("aria-level", level + size - 1)
+                    .child(text())
+                    .into_any()
+            }
+        }
+    });
+    view! { <div class="rich">{blocks.collect_view()}</div> }.into_any()
 }
 
 /// `Change::field` in words: a text key, the order of a list, or `facts.<key>.<part>`.
@@ -211,6 +307,9 @@ fn name_of_change(field: &str) -> Localized {
     // `facts.title` is a text of the landing page, not a fact.
     if is_text(field) {
         return t(&format!("field.{field}"));
+    }
+    if let (Some(section), part) = split_section(field) {
+        return name_in_section(section, part);
     }
     let Some((list, rest)) = field.split_once('.') else {
         return t(&format!("part.{field}"));
@@ -268,6 +367,12 @@ mod tests {
                 "groups[0].links[2].app",
                 "Group 1, Link 3 — Goes to",
             ),
+            ("page.about", "intro", "Introduction"),
+            (
+                "page.about",
+                "sections.built.body",
+                "How it was built — Text",
+            ),
         ] {
             assert_eq!(name(document, key), text);
         }
@@ -288,8 +393,34 @@ mod tests {
             ("chapters", "Order of chapters"),
             ("footer.note", "Footer — what the project is"),
             ("footer.linkedin", "Footer — LinkedIn of the author"),
+            ("title", "Title"),
+            ("sections.aim.title", "The aim — Title"),
         ] {
             assert_eq!(name_of_change(field).en, text);
         }
+    }
+
+    #[test]
+    fn a_formatted_text_shows_its_marks_and_addresses() {
+        let old = "# A\n\n- one\n- two";
+        let new = "# A\n\n- one\n- **two** [<b>](https://example.org/a \"b) [c](/d)";
+        let [old, new] = [old, new].map(|text| rich::rows(&rich::read(text)));
+        let html = formatted(&new, &changed_rows(&old, &new)[1], 4).to_html();
+        // Only what is different has the mark of a change.
+        assert_eq!(html.matches("changed").count(), 1, "{html}");
+        for part in [
+            r#"data-level="1" aria-level="4""#,
+            "<strong>two</strong>",
+            r#"<a href="https://example.org/a &quot;b""#,
+            "&lt;b&gt;",
+            "/d",
+        ] {
+            assert!(html.contains(part), "{part}: {html}");
+        }
+        // A path would lead to a page of this service.
+        assert_eq!(html.matches("<a ").count(), 1, "{html}");
+        assert!(!html.contains("<b>"), "{html}");
+        let alone = formatted(&new, &[], 4).to_html();
+        assert!(!alone.contains("changed"), "{alone}");
     }
 }

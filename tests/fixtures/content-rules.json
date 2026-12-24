@@ -1,5 +1,5 @@
 {
-  "about": "What the texts of the landing page may not say. cms refuses a document that breaks a rule and web refuses the bundle in its tests; each has a copy of this file and runs the cases. A rule judges one text in both languages. Change it here first.",
+  "about": "What the texts of `web` may not say. cms refuses a document that breaks a rule and web refuses the bundle in its tests; each has a copy of this file and runs the cases. A rule judges one text in both languages. Change it here first.",
   "rules": {
     "empty": {
       "about": "Both languages have a text that is not only white space."
@@ -47,7 +47,7 @@
       ]
     },
     "sign_in": {
-      "about": "The landing page has no sign-in (decision 251). No text begins with one of these, except the description of an app card, which always stands after its label. Whole words, any case, white space around the text left out.",
+      "about": "No page of web has a sign-in (decision 251). No text begins with one of these, except the description of an app card, which always stands after its label. Whole words, any case, white space around the text left out.",
       "words": [
         "masuk",
         "sign in"
@@ -91,6 +91,9 @@
         "33,8"
       ]
     }
+  },
+  "rich_text": {
+    "about": "Formatted text (`RichText`) follows the same rules line by line: the words of a paragraph, heading, quote or list item, with all its pieces joined. The words of a link also count as a line of their own. The languages may differ in their lines, so each is judged alone; only placeholders compares the two, over the whole text. A language without a line is empty, and so is a link of white space. The address of a link is no text. Nobody fills in a placeholder on these pages: a visitor reads it as it stands."
   },
   "navbar_labels": {
     "about": "Characters of all visible navbar labels together, in each language.",
@@ -191,6 +194,78 @@
     {"id": "Jalur", "en": "GET /api/v1/stations", "broken": ["page_code"]},
     {"id": "Data", "en": "It calls fetch(", "broken": ["page_code"]},
     {"id": "Buka localhost:4321", "en": "Open", "broken": []}
+  ],
+  "rich_text_cases": [
+    {
+      "id": [{"type": "paragraph", "text": [{"text": "Buka dulu "}, {"text": "Masuk", "href": "/", "bold": true}, {"text": " di sana"}]}],
+      "en": [{"type": "paragraph", "text": [{"text": "Open it first"}]}],
+      "broken": ["sign_in"]
+    },
+    {
+      "id": [{"type": "paragraph", "text": [{"text": "Satu"}, {"text": " ", "href": "/"}, {"text": "dua"}]}],
+      "en": [{"type": "paragraph", "text": [{"text": "One two"}]}],
+      "broken": ["empty"]
+    },
+    {
+      "id": [{"type": "paragraph", "text": [{"text": "Selang antar keberangkatan 5 menit"}]}],
+      "en": [{"type": "paragraph", "text": [{"text": "Headway 5 min"}]}],
+      "broken": []
+    },
+    {
+      "id": [{"type": "paragraph", "text": [{"text": "Satu"}]}],
+      "en": [],
+      "broken": ["empty"]
+    },
+    {
+      "id": [{"type": "paragraph", "text": [{"text": "Satu, "}, {"text": "dua", "bold": true}, {"text": "."}]}],
+      "en": [{"type": "heading", "level": 1, "text": [{"text": "One"}]}, {"type": "list", "ordered": false, "items": [[{"text": "Two"}], [{"text": "Three"}]]}],
+      "broken": []
+    },
+    {
+      "id": [{"type": "paragraph", "text": [{"text": "Halaman res"}, {"text": "mi", "italic": true}]}],
+      "en": [{"type": "paragraph", "text": [{"text": "A page"}]}],
+      "broken": ["official_claim"]
+    },
+    {
+      "id": [{"type": "paragraph", "text": [{"text": "Teks"}]}],
+      "en": [{"type": "paragraph", "text": [{"text": "Text"}]}, {"type": "list", "ordered": true, "items": [[{"text": "One"}], [{"text": "Sign in", "bold": true}, {"text": " here"}]]}],
+      "broken": ["sign_in"]
+    },
+    {
+      "id": [{"type": "quote", "text": [{"text": "Satu "}, {"text": ", dua", "bold": true}]}],
+      "en": [{"type": "quote", "text": [{"text": "One "}]}, {"type": "paragraph", "text": [{"text": ", two"}]}],
+      "broken": ["space_before_mark"]
+    },
+    {
+      "id": [{"type": "paragraph", "text": [{"text": "Satu "}]}, {"type": "paragraph", "text": [{"text": ", dua"}]}],
+      "en": [{"type": "paragraph", "text": [{"text": "One, two"}]}],
+      "broken": []
+    },
+    {
+      "id": [{"type": "paragraph", "text": [{"text": "Lihat "}, {"text": "sumbernya", "href": "https://www.jakartamrt.co.id/id/informasi"}]}],
+      "en": [{"type": "paragraph", "text": [{"text": "See "}, {"text": "the source", "href": "https://www.jakartamrt.co.id/en/informasi"}]}],
+      "broken": []
+    },
+    {
+      "id": [{"type": "paragraph", "text": [{"text": "Pilih {view}"}]}, {"type": "paragraph", "text": [{"text": "Pada {date}"}]}],
+      "en": [{"type": "paragraph", "text": [{"text": "On {date}, choose {view}"}]}],
+      "broken": []
+    },
+    {
+      "id": [{"type": "paragraph", "text": [{"text": "Pilih {view}"}]}],
+      "en": [{"type": "paragraph", "text": [{"text": "Choose it"}]}],
+      "broken": ["placeholders"]
+    },
+    {
+      "id": [{"type": "paragraph", "text": [{"text": "Satu"}]}, {"type": "paragraph", "text": [{"text": " "}]}],
+      "en": [{"type": "paragraph", "text": [{"text": "One"}]}],
+      "broken": ["empty"]
+    },
+    {
+      "id": [],
+      "en": [{"type": "paragraph", "text": [{"text": "One"}]}],
+      "broken": ["empty"]
+    }
   ],
   "fact_value_cases": [
     {"id": "05.06 dan 23.31", "en": "05:06 and 23:31", "broken": []},

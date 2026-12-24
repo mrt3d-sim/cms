@@ -98,6 +98,15 @@ pub fn link_button(
     view! { <a class=kind.class() href=href data-app=app>{shape} {both(label)}</a> }.into_any()
 }
 
+/// A draft can have any text as an address, so only an `https` one becomes a link.
+pub fn address(url: &str, text: AnyView) -> AnyView {
+    if url.starts_with("https://") {
+        view! { <a href=url.to_owned()>{text}</a> }.into_any()
+    } else {
+        text
+    }
+}
+
 /// Leads to a page that asks first; with scripts that question opens here.
 pub fn asking_link(kind: Kind, href: String, label: Localized) -> AnyView {
     view! { <a class=kind.class() href=href data-confirm="">{both(label)}</a> }.into_any()

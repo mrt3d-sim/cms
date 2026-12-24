@@ -17,13 +17,14 @@ use super::{
 use crate::{
     auth::User,
     content::{
-        APPS, Body, Fact, FactGroup, FactSource, Footer, FooterGroup, Link, Localized,
-        StationFacts, TEXTS,
+        APPS, Body, Fact, FactGroup, FactSource, Footer, FooterGroup, Link, Localized, PageText,
+        SitePage, StationFacts, TEXTS, split_section,
     },
     diff::Change,
     i18n::{author, moment, same, t, tr},
     icons::{Icon, icon},
     islands::{Counter, Select, Unsaved, both},
+    rich::RichText,
     store::Revision,
     validate::{
         CARD_DESCRIPTION, FACT_LABEL, FACT_NOTE, FACT_VALUE, FOOTER_LABEL, FOOTER_NOTE,
@@ -134,6 +135,7 @@ fn view(draft: Draft, notice: Notice, may_save: bool) -> AnyView {
         Body::Links(links) => form.navbar(links),
         Body::Order(chapters) => form.story(chapters),
         Body::Footer(footer) => form.footer(footer),
+        Body::Page(page) => form.page(document, page),
         Body::Station(station) => form.station(station),
     };
     let fields = match &body {
@@ -279,14 +281,14 @@ impl FormView {
         value: &Localized,
         max: usize,
     ) -> AnyView {
-        self.text_about(name, label, key, value, max, None)
+        self.text_about(name, both(label), key, value, max, None)
     }
 
     /// `about`: the id of a help text that is not under the field.
     fn text_about(
         &self,
         name: &str,
-        label: Localized,
+        label: AnyView,
         key: Option<&str>,
         value: &Localized,
         max: usize,
@@ -337,9 +339,82 @@ impl FormView {
         };
         view! {
             <fieldset class="text">
-                <legend>{both(label)} {key}</legend>
+                <legend>{label} {key}</legend>
                 <div class="pair">{language("id", &value.id)} {language("en", &value.en)}</div>
             </fieldset>
+        }
+        .into_any()
+    }
+
+    /// A formatted text as Markdown, with its two languages side by side.
+    fn rich(&self, name: &str, label: AnyView, text: &RichText) -> AnyView {
+        let language = |language: &'static str, markdown: &str| {
+            let errors = self.errors(name, Some(language));
+            let name = format!("{name}.{language}");
+            let lines: usize = markdown.lines().map(|line| length(line) / 60 + 1).sum();
+            let control = view! {
+                <textarea
+                    class="input"
+                    id=name.clone()
+                    name=name.clone()
+                    rows=lines.clamp(3, 30)
+                    lang=language
+                    aria-invalid=(!errors.is_empty()).then_some("true")
+                    aria-describedby=join_ids(Some("rich-hint"), described_by(&name, false, &errors))
+                >
+                    {in_textarea(markdown)}
+                </textarea>
+            };
+            let label = t(&format!("lang.{language}"));
+            ui::field(name, label, None, &errors, control.into_any())
+        };
+        let Localized { id, en } = text.markdown();
+        view! {
+            <fieldset class="text">
+                <legend>{label}</legend>
+                <div class="pair">{language("id", &id)} {language("en", &en)}</div>
+            </fieldset>
+        }
+        .into_any()
+    }
+
+    /// The texts of the whole page, and one card for each section.
+    fn page(&self, document: &str, page: &SitePage) -> AnyView {
+        let field = |(path, text): &(String, PageText)| {
+            let (section, part) = split_section(path);
+            // Who goes from field to field does not hear the title of the section above it.
+            let section = section.map(|name| {
+                view! { <span class="sr-only">{tr(&format!("section.{name}"))} " — "</span> }
+            });
+            let label = view! { {section} {tr(&format!("part.{part}"))} }.into_any();
+            match text {
+                PageText::Plain(text, max) => self.text_about(path, label, None, text, *max, None),
+                PageText::Rich(text) => self.rich(path, label, text),
+            }
+        };
+        let texts = page.texts(document);
+        let sections = texts.chunk_by(|(a, _), (b, _)| split_section(a).0 == split_section(b).0);
+        let sections = sections.map(|texts| {
+            let head = split_section(&texts[0].0).0.map(|name| {
+                // What the site adds by itself.
+                let hint = match name {
+                    "sources" => Some(t("hint.sources")),
+                    "changes" => Some(t("hint.changes")),
+                    "panel" => Some(t("hint.panel")),
+                    _ => None,
+                };
+                section_head(t(&format!("section.{name}")), hint, None)
+            });
+            view! {
+                <section>
+                    {head}
+                    <div class="card texts">{texts.iter().map(field).collect_view()}</div>
+                </section>
+            }
+        });
+        view! {
+            <p class="hint" id="rich-hint">{tr("hint.markdown")}</p>
+            {sections.collect_view()}
         }
         .into_any()
     }
@@ -759,8 +834,8 @@ impl FormView {
                 view! { <p class="hint" id=pin_id.clone()>{both(t("station.pinned").with("n", decision))}</p> }
             })}
             {self.text(&format!("{at}.label"), t("part.label"), None, &fact.label, FACT_LABEL)}
-            {self.text_about(&format!("{at}.value"), t("part.value"), None, &fact.value, FACT_VALUE, about)}
-            {self.text_about(&format!("{at}.note"), t("part.note"), None, &note, FACT_NOTE, about)}
+            {self.text_about(&format!("{at}.value"), tr("part.value"), None, &fact.value, FACT_VALUE, about)}
+            {self.text_about(&format!("{at}.note"), tr("part.note"), None, &note, FACT_NOTE, about)}
             <div class="plains">
                 {self.source_choice(format!("{at}.source"), &fact.source, &station.sources, about)}
                 {self.plain(format!("{at}.key"), "key", &fact.key, self.pressed("add", &at))}

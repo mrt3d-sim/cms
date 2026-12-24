@@ -178,6 +178,7 @@ export const shared = async (page: Page): Promise<string | undefined> =>
   (await page.context().cookies()).find((cookie) => cookie.name === 'mrt3d_prefs')?.value;
 
 export const HERO = '/admin/content/hero';
+export const ABOUT = '/admin/content/page.about';
 export const STATION = '/admin/station-facts/BHI';
 
 /** Every address of the interface that a signed-in owner can open. */
@@ -185,7 +186,7 @@ export const PAGES = [
   '/admin/content',
   HERO,
   `${HERO}/edit`,
-  ...['navbar', 'story_order', 'app_links', 'footer'].flatMap((d) => [`/admin/content/${d}`, `/admin/content/${d}/edit`]),
+  ...['navbar', 'story_order', 'app_links', 'footer', 'page.about', 'page.accessibility'].flatMap((d) => [`/admin/content/${d}`, `/admin/content/${d}/edit`]),
   '/admin/station-facts',
   STATION,
   `${STATION}/edit`,

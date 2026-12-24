@@ -1,11 +1,14 @@
 //! Between the form of the editor and a document. The name of a field is the key of `Problem`, with `.id` or `.en`
-//! for a text: `hero.title.en`, `groups[0].facts[2].value.id`.
+//! for a text: `hero.title.en`, `groups[0].facts[2].value.id`. A formatted text is Markdown in it.
 
 use std::collections::HashMap;
 
-use crate::content::{
-    Body, CHAPTERS, Fact, FactGroup, FactSource, Footer, FooterGroup, Link, Localized, Profiles,
-    StationFacts, TEXTS, Target, Texts,
+use crate::{
+    content::{
+        Body, CHAPTERS, Fact, FactGroup, FactSource, Footer, FooterGroup, Link, Localized,
+        Profiles, Section, SitePage, StationFacts, TEXTS, Target, Texts, sections,
+    },
+    rich::{self, RichText},
 };
 
 /// Most fields of a form: some 200 facts, each with 9.
@@ -35,6 +38,7 @@ pub fn read(document: &str, pairs: Vec<(String, String)>) -> Option<Submitted> {
             Body::Order(Some(chapters).filter(|chapters| chapters.len() == CHAPTERS.len())?)
         }
         "footer" => Body::Footer(form.footer()?),
+        page if page.starts_with("page.") => Body::Page(form.page(sections(page))?),
         _ => match document.strip_prefix("station.") {
             Some(station) => Body::Station(form.station(station)?),
             None => {
@@ -59,6 +63,33 @@ impl Form {
         Some(Localized {
             id: self.take(&format!("{name}.id"))?,
             en: self.take(&format!("{name}.en"))?,
+        })
+    }
+
+    fn rich(&mut self, name: &str) -> Option<RichText> {
+        let Localized { id, en } = self.text(name)?;
+        Some(RichText {
+            id: rich::read(&id),
+            en: rich::read(&en),
+        })
+    }
+
+    fn page(&mut self, sections: &[&str]) -> Option<SitePage> {
+        Some(SitePage {
+            title: self.text("title")?,
+            meta_title: self.text("meta_title")?,
+            meta_description: self.text("meta_description")?,
+            intro: self.rich("intro")?,
+            sections: sections
+                .iter()
+                .map(|name| {
+                    let section = Section {
+                        title: self.text(&format!("sections.{name}.title"))?,
+                        body: self.rich(&format!("sections.{name}.body"))?,
+                    };
+                    Some(((*name).into(), section))
+                })
+                .collect::<Option<_>>()?,
         })
     }
 
@@ -242,7 +273,7 @@ impl<T: Default> List for Vec<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::content::from_bundle;
+    use crate::content::{PageText, from_bundle};
 
     fn pairs(document: &str, body: &Body) -> Vec<(String, String)> {
         let mut pairs = vec![("rev".to_owned(), "3".to_owned())];
@@ -290,6 +321,14 @@ mod tests {
                     text(&mut add, &format!("{at}.title"), &group.title);
                     add(&format!("{at}.visible"), visible(group.visible));
                     links(&mut add, &format!("{at}.links"), &group.links);
+                }
+            }
+            Body::Page(page) => {
+                for (path, of) in page.texts(document) {
+                    match of {
+                        PageText::Plain(of, _) => text(&mut add, &path, of),
+                        PageText::Rich(of) => text(&mut add, &path, &of.markdown()),
+                    }
                 }
             }
             Body::Station(station) => {

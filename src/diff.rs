@@ -6,7 +6,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
-    content::{Body, Footer, Link, Localized, StationFacts, TEXTS},
+    content::{Body, Footer, Link, Localized, PageText, StationFacts, TEXTS},
+    rich::Row,
     validate::is_key,
 };
 
@@ -50,6 +51,54 @@ pub fn diff(document: &str, old: &Body, new: &Body) -> Vec<Change> {
     changes
 }
 
+/// Which rows of a formatted text differ from the other side, for each side. What both have in the same order does not, so
+/// of two items that change places one has a mark.
+pub fn changed_rows(old: &[Row], new: &[Row]) -> [Vec<bool>; 2] {
+    let is_same = |(a, b): &(&Row, &Row)| a == b;
+    let start = old.iter().zip(new).take_while(is_same).count();
+    let (a, b) = (&old[start..], &new[start..]);
+    let ends = a.iter().rev().zip(b.iter().rev());
+    let end = ends.take_while(is_same).count();
+    let (a, b) = (&a[..a.len() - end], &b[..b.len() - end]);
+    let mut changed = [vec![false; old.len()], vec![false; new.len()]];
+    let width = b.len() + 1;
+    let size = (a.len() + 1).saturating_mul(width);
+    // shortcut: between two texts of a thousand lines each everything has a mark; compare in another way when the longest
+    // text that can be published grows that far.
+    if size > 1_000_000 {
+        changed[0][start..start + a.len()].fill(true);
+        changed[1][start..start + b.len()].fill(true);
+        return changed;
+    }
+    // For a place in each of the two: how many rows they have in common from there on.
+    let mut common = vec![0u16; size];
+    for i in (0..a.len()).rev() {
+        for j in (0..b.len()).rev() {
+            let at = i * width + j;
+            common[at] = match a[i] == b[j] {
+                true => common[at + width + 1] + 1,
+                false => common[at + width].max(common[at + 1]),
+            };
+        }
+    }
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() && j < b.len() {
+        let at = i * width + j;
+        if a[i] == b[j] {
+            (i, j) = (i + 1, j + 1);
+        } else if common[at + width] >= common[at + 1] {
+            changed[0][start + i] = true;
+            i += 1;
+        } else {
+            changed[1][start + j] = true;
+            j += 1;
+        }
+    }
+    changed[0][start + i..start + a.len()].fill(true);
+    changed[1][start + j..start + b.len()].fill(true);
+    changed
+}
+
 fn fields(document: &str, body: &Body) -> Vec<(Field, String)> {
     let mut found = Fields(Vec::new());
     match body {
@@ -63,6 +112,14 @@ fn fields(document: &str, body: &Body) -> Vec<(Field, String)> {
         Body::Links(links) => found.links("links", None, links),
         Body::Order(chapters) => found.plain("chapters".into(), &chapters.join(", ")),
         Body::Footer(footer) => found.footer(footer),
+        Body::Page(page) => {
+            for (path, text) in page.texts(document) {
+                match text {
+                    PageText::Plain(text, _) => found.text(path, text),
+                    PageText::Rich(text) => found.text(path, &text.markdown()),
+                }
+            }
+        }
         Body::Station(station) => found.station(station),
     }
     found.0
@@ -175,6 +232,42 @@ fn names<'a>(keys: impl Iterator<Item = &'a String>) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rich::{read, rows};
+
+    /// The rows with a mark on both sides, as `old / new`.
+    fn marked(old: &str, new: &str) -> String {
+        let sides = [old, new].map(|text| rows(&read(text)));
+        let changed = changed_rows(&sides[0], &sides[1]);
+        let side = |i: usize| -> String {
+            let rows = sides[i].iter().zip(&changed[i]);
+            let marked = rows.filter(|(_, is_changed)| **is_changed);
+            marked
+                .map(|(row, _)| crate::rich::words(&row.text))
+                .collect()
+        };
+        format!("{} / {}", side(0), side(1))
+    }
+
+    #[test]
+    fn a_line_that_differs_or_moves_has_a_mark() {
+        for (old, new, marks) in [
+            ("a\nb", "a\nb", " / "),
+            ("a\nb\nc", "a\nx\nc", "b / x"),
+            ("a\nb", "a\nx\nb\ny", " / xy"),
+            ("a\nb\nc", "", "abc / "),
+            // The same words as another kind.
+            ("a\nb", "a\n# b", "b / b"),
+            ("- a\n- b", "- b\n- a", "a / a"),
+            ("a\nb\nc\nd", "d\na\nb\nc", "d / d"),
+            // One of two that are the same.
+            ("a\nb\na", "a\nb", "a / "),
+        ] {
+            assert_eq!(marked(old, new), marks, "{old:?} {new:?}");
+        }
+        let long = "a\n".repeat(1500);
+        let all = marked(&format!("x\n{long}y"), &format!("{long}z"));
+        assert_eq!(all, format!("x{0}y / {0}z", "a".repeat(1500)));
+    }
     use crate::content::{Fact, FactGroup, FactSource, FooterGroup, from_bundle};
 
     fn both(text: &str) -> Localized {
@@ -326,6 +419,29 @@ mod tests {
         assert_ne!(last(footer("a/b", "c")), last(footer("a", "b/c")));
     }
 
+    #[test]
+    fn a_mark_and_an_address_are_changes() {
+        let body = |intro: &str| {
+            let json = format!(r#"{{"intro":{{"id":[{{"type":"paragraph","text":[{intro}]}}]}}}}"#);
+            Body::parse("page.about", &json).unwrap()
+        };
+        let plain = body(r#"{"text":"a"}"#);
+        for (other, value) in [
+            (body(r#"{"text":"a","bold":true}"#), "**a**"),
+            (body(r#"{"text":"a","href":"/b"}"#), "[a](/b)"),
+        ] {
+            assert_eq!(
+                diff("page.about", &plain, &other),
+                [Change {
+                    field: "intro".into(),
+                    language: Some("id"),
+                    old: Some("a".into()),
+                    new: Some(value.into()),
+                }]
+            );
+        }
+    }
+
     /// Every field counts: no two different documents may look the same.
     #[test]
     fn nothing_of_the_seed_is_left_out() {
@@ -335,6 +451,7 @@ mod tests {
                 .iter()
                 .filter(|((_, language), _)| language.is_some())
                 .count();
+            assert!(texts > 0 || document == "story_order", "{document}");
             assert_eq!(texts, json.matches("\"id\":").count() * 2, "{document}");
         }
     }

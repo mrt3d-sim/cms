@@ -70,10 +70,12 @@ h2,
 h3,
 h4,
 h5,
+h6,
 p,
 ul,
 ol,
 dl,
+blockquote,
 fieldset {
   margin: 0;
   padding: 0;
@@ -822,7 +824,7 @@ main > section > .section-head {
 
 /* Lines that people read; tables, two languages side by side and cards may grow. */
 .lead p,
-.text-row > p,
+.text-side,
 .value,
 .hint,
 .advice,
@@ -2018,7 +2020,7 @@ details.card > .problems {
   line-height: 18px;
 }
 
-.text-row > p {
+.text-side {
   display: grid;
   grid-template-columns: 24px minmax(0, 80ch);
 }
@@ -2027,6 +2029,66 @@ details.card > .problems {
   color: var(--text-muted);
   font-size: var(--text-xs);
   font-weight: 600;
+}
+
+/* A formatted text, as the site shows it. */
+.rich {
+  --indent: 1.75em;
+  max-width: 80ch;
+  white-space: normal;
+}
+
+.rich > * + * {
+  margin-top: var(--space-2);
+}
+
+.rich li + li {
+  margin-top: var(--space-1);
+}
+
+.rich h6 {
+  font-size: var(--text-md);
+  line-height: 24px;
+  font-weight: 600;
+}
+
+.rich h6[data-level='2'] {
+  font-size: var(--text-ui);
+  line-height: 20px;
+}
+
+.rich :is(ul, ol) {
+  padding-left: var(--indent);
+}
+
+.rich blockquote {
+  padding-left: var(--space-3);
+  border-left: 3px solid var(--border-control);
+}
+
+.rich .address {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+/* What differs has a bar in the margin, as on paper. */
+.rich .changed {
+  position: relative;
+}
+
+.rich .changed::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 -9px;
+  border-left: 3px solid var(--accent);
+}
+
+.rich blockquote.changed::before {
+  left: -12px;
+}
+
+.rich li.changed::before {
+  left: calc(-1 * var(--indent) - 9px);
 }
 
 .below {
@@ -2312,7 +2374,7 @@ details:not([open]) > .row-head > .menu-chevron {
   font-weight: 600;
 }
 
-.side[data-tone='new'] .muted,
+.side[data-tone='new'] :is(.muted, .address),
 .side[data-tone='new'] h5 {
   color: var(--text);
 }
@@ -2604,7 +2666,7 @@ html:not(.js) .copy > .btn {
   .text-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .text-row > div {
+  .text-row > :first-child {
     grid-column: 1 / -1;
   }
   .plains {

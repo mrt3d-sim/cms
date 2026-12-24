@@ -4,7 +4,10 @@ use std::{borrow::Cow, collections::BTreeSet, fmt};
 
 use time::{Date, OffsetDateTime, UtcOffset, format_description::well_known::Iso8601};
 
-use crate::content::{APPS, Body, CHAPTERS, Footer, Link, Localized, StationFacts, TEXTS};
+use crate::{
+    content::{APPS, Body, CHAPTERS, Footer, Link, Localized, PageText, StationFacts, TEXTS},
+    rich::{self, RichText},
+};
 
 /// Longest texts of a station's facts, in characters.
 pub const SOURCE_LABEL: usize = 30;
@@ -18,6 +21,15 @@ pub const LINK_LABEL: usize = 24;
 pub const CARD_DESCRIPTION: usize = 140;
 pub const FOOTER_LABEL: usize = 80;
 pub const FOOTER_NOTE: usize = 120;
+
+/// Longest texts of a page of its own, in characters. The two for search results are those of the landing page.
+pub const PAGE_TITLE: usize = 60;
+pub const META_TITLE: usize = 60;
+pub const META_DESCRIPTION: usize = 160;
+pub const RICH_TEXT: usize = 6000;
+
+/// About as many problems a formatted text shows at once, in each language. Who mends them sees the next.
+const MOST_IN_TEXT: usize = 8;
 
 /// Longest address and longest lists, as in the contract.
 const ADDRESS: usize = 300;
@@ -58,7 +70,7 @@ const LIVE: [&str; 6] = [
     "operasional",
 ];
 
-/// The landing page has no sign-in (decision 251), so no text begins with one of these; see `words`.
+/// `web` has no sign-in (decision 251), so no text begins with one of these; see `words`.
 /// Not for the description of a card: the same link has its label before it, and "Sign in to manage ..." says what the
 /// admin needs.
 const SIGN_IN: [&str; 2] = ["masuk", "sign in"];
@@ -137,6 +149,10 @@ pub enum Rule {
     OneTarget,
     UnknownApp,
     Address,
+    /// The address of a link in a formatted text, or the start of a long one.
+    LinkAddress(String),
+    /// A rule on the wording of one line or one link of a formatted text, which is named here.
+    InLine(String, Box<Rule>),
     NoneVisible,
     /// The labels that are shown are too long together.
     Labels {
@@ -161,7 +177,13 @@ impl fmt::Display for Problem {
         if let Some(language) = self.language {
             write!(f, "{language} ")?;
         }
-        match &self.rule {
+        let mut rule = &self.rule;
+        if let Rule::InLine(line, of_line) = rule {
+            write!(f, "the line {line:?} ")?;
+            rule = of_line;
+        }
+        match rule {
+            Rule::InLine(..) => Ok(()),
             Rule::Shape(message) => f.write_str(message),
             Rule::Empty => f.write_str("is empty"),
             Rule::TooLong { max } => write!(f, "is longer than {max} characters"),
@@ -190,6 +212,10 @@ impl fmt::Display for Problem {
             Rule::OneTarget => f.write_str("must be an app or an address, and not both"),
             Rule::UnknownApp => write!(f, "must be one of {}", APPS.join(", ")),
             Rule::Address => f.write_str("must be an https address or a path on the site"),
+            Rule::LinkAddress(address) => write!(
+                f,
+                "links to {address:?}, which is not an https address or a path on the site, or is too long"
+            ),
             Rule::NoneVisible => f.write_str("has no visible entry"),
             Rule::Labels {
                 language,
@@ -254,6 +280,14 @@ pub fn problems(document: &str, body: &Body, today: Date) -> Vec<Problem> {
             }
         }
         Body::Footer(footer) => found.footer(footer),
+        Body::Page(page) => {
+            for (path, text) in page.texts(document) {
+                match text {
+                    PageText::Plain(text, max) => found.text(&path, text, max),
+                    PageText::Rich(text) => found.rich(&path, text),
+                }
+            }
+        }
         Body::Station(facts) => found.station(facts, today),
     }
     found.problems
@@ -286,42 +320,104 @@ impl Found<'_> {
             if length(text) > max {
                 self.add(key, language, Rule::TooLong { max });
             }
-            if !is_plain(text) {
-                self.add(key, language, Rule::NotPlainText);
-            }
-            let folded = fold(text);
-            if let Some(claim) = LIVE.into_iter().find(|claim| folded.contains(claim)) {
-                self.add(key, language, Rule::LiveClaim(claim));
-            }
-            if let Some(part) = PAGE_CODE.into_iter().find(|part| folded.contains(part)) {
-                self.add(key, language, Rule::PageCode(part));
-            }
-            if has_space_before_mark(text) {
-                self.add(key, language, Rule::SpaceBeforeMark);
-            }
-            if language == Some("id") && folded.contains(HEADWAY) {
-                self.add(key, language, Rule::Headway);
-            }
+            self.wording(key, language, text);
             if differs {
                 self.add(key, language, Rule::Placeholders);
             }
-            let words = words(text);
-            let has = |phrase: &&str| words.contains(&format!(" {phrase} "));
-            if let Some(word) = CLAIMS.into_iter().find(has) {
-                self.add(key, language, Rule::OfficialClaim(word));
+        }
+    }
+
+    /// The rules that look at the words of one text and at nothing else.
+    fn wording(&mut self, key: &str, language: Option<&'static str>, text: &str) {
+        if !is_plain(text) {
+            self.add(key, language, Rule::NotPlainText);
+        }
+        let folded = fold(text);
+        if let Some(claim) = LIVE.into_iter().find(|claim| folded.contains(claim)) {
+            self.add(key, language, Rule::LiveClaim(claim));
+        }
+        if let Some(part) = PAGE_CODE.into_iter().find(|part| folded.contains(part)) {
+            self.add(key, language, Rule::PageCode(part));
+        }
+        if has_space_before_mark(text) {
+            self.add(key, language, Rule::SpaceBeforeMark);
+        }
+        if language == Some("id") && folded.contains(HEADWAY) {
+            self.add(key, language, Rule::Headway);
+        }
+        let words = words(text);
+        let has = |phrase: &&str| words.contains(&format!(" {phrase} "));
+        if let Some(word) = CLAIMS.into_iter().find(has) {
+            self.add(key, language, Rule::OfficialClaim(word));
+        }
+        if let Some(phrase) = DENIED.into_iter().find(has) {
+            self.add(key, language, Rule::Denied(phrase.into()));
+        }
+        let begins = |phrase: &&str| words.starts_with(&format!(" {phrase} "));
+        let is_description = key.ends_with(".description") && key.starts_with("cards[");
+        if let Some(phrase) = SIGN_IN.into_iter().find(begins).filter(|_| !is_description) {
+            self.add(key, language, Rule::SignIn(phrase));
+        }
+        // The browser gets neither the list nor the check.
+        #[cfg(feature = "ssr")]
+        if let Some(copied) = crate::copied::find(&words) {
+            self.add(key, language, Rule::Denied(copied.into()));
+        }
+    }
+
+    /// Line by line, and the words of each link once more (`rich_text` in the shared rules). A problem that several lines
+    /// have is one problem.
+    fn rich(&mut self, key: &str, text: &RichText) {
+        let sides = [("id", rich::rows(&text.id)), ("en", rich::rows(&text.en))];
+        let whole = sides.each_ref().map(|(_, rows)| {
+            let lines: Vec<_> = rows.iter().map(|row| rich::words(&row.text)).collect();
+            lines.join("\n")
+        });
+        let is_whole = whole.iter().all(|text| !text.trim().is_empty());
+        let differs = is_whole && placeholders(&whole[0]) != placeholders(&whole[1]);
+        for (language, rows) in &sides {
+            let language = Some(*language);
+            let mut found = Found {
+                document: self.document,
+                problems: Vec::new(),
+            };
+            if rows.is_empty() {
+                found.add(key, language, Rule::Empty);
             }
-            if let Some(phrase) = DENIED.into_iter().find(has) {
-                self.add(key, language, Rule::Denied(phrase.into()));
+            if rich::length(rows) > RICH_TEXT {
+                found.add(key, language, Rule::TooLong { max: RICH_TEXT });
             }
-            let begins = |phrase: &&str| words.starts_with(&format!(" {phrase} "));
-            let is_description = key.ends_with(".description") && key.starts_with("cards[");
-            if let Some(phrase) = SIGN_IN.into_iter().find(begins).filter(|_| !is_description) {
-                self.add(key, language, Rule::SignIn(phrase));
+            let links = || rows.iter().flat_map(|row| rich::links(&row.text));
+            let addresses = links().filter_map(|(href, _)| href);
+            let wrong = addresses.filter(|href| !is_address(href) || length(href) > ADDRESS);
+            for href in wrong.take(MOST_IN_TEXT) {
+                found.add(key, language, Rule::LinkAddress(start_of(href)));
             }
-            // The browser gets neither the list nor the check.
-            #[cfg(feature = "ssr")]
-            if let Some(copied) = crate::copied::find(&words) {
-                self.add(key, language, Rule::Denied(copied.into()));
+            let of_links = links().filter(|(href, _)| href.is_some());
+            let of_links = of_links.map(|(_, spans)| rich::words(spans));
+            let lines = rows.iter().map(|row| rich::words(&row.text));
+            for words in lines.chain(of_links) {
+                if found.problems.len() >= MOST_IN_TEXT {
+                    break;
+                }
+                if words.trim().is_empty() {
+                    found.add(key, language, Rule::Empty);
+                    continue;
+                }
+                let before = found.problems.len();
+                found.wording(key, language, &words);
+                for problem in &mut found.problems[before..] {
+                    let rule = std::mem::replace(&mut problem.rule, Rule::Empty);
+                    problem.rule = Rule::InLine(start_of(words.trim()), Box::new(rule));
+                }
+            }
+            if differs {
+                found.add(key, language, Rule::Placeholders);
+            }
+            for problem in found.problems {
+                if !self.problems.contains(&problem) {
+                    self.problems.push(problem);
+                }
             }
         }
     }
@@ -506,6 +602,14 @@ impl Found<'_> {
     }
 }
 
+/// Enough of a text to find it.
+fn start_of(text: &str) -> String {
+    match text.char_indices().nth(40) {
+        Some((end, _)) => format!("{}…", text[..end].trim_end()),
+        None => text.into(),
+    }
+}
+
 fn has_space_before_mark(text: &str) -> bool {
     let mut characters = text.chars().peekable();
     while let Some(c) = characters.next() {
@@ -670,6 +774,7 @@ pub fn date(text: &str) -> Option<Date> {
 mod tests {
     use super::*;
     use crate::content::{Fact, FactGroup, FactSource, FooterGroup, Profiles, Target, from_bundle};
+    use crate::rich::{Block, read};
 
     fn day(text: &str) -> Date {
         date(text).unwrap()
@@ -941,6 +1046,7 @@ mod tests {
     /// The name of a rule on a text in the shared file.
     fn id_of(rule: &Rule) -> &'static str {
         match rule {
+            Rule::InLine(_, rule) => id_of(rule),
             Rule::Empty => "empty",
             Rule::NotPlainText => "not_plain",
             Rule::OfficialClaim(_) => "official_claim",
@@ -980,6 +1086,74 @@ mod tests {
                 assert_eq!(found, broken, "{case}");
             }
         }
+    }
+
+    fn rich_rules(text: &RichText) -> Vec<Problem> {
+        let mut found = Found {
+            document: "page.about",
+            problems: Vec::new(),
+        };
+        found.rich("intro", text);
+        found.problems
+    }
+
+    #[test]
+    fn the_cases_of_the_shared_rules_for_formatted_text() {
+        let shared = shared();
+        let cases = shared["rich_text_cases"].as_array().unwrap();
+        assert!(cases.len() >= 14);
+        for case in cases {
+            // As it stands: `RichText` would drop a line without words.
+            let side = |language: &str| -> Vec<Block> {
+                serde_json::from_value(case[language].clone()).unwrap()
+            };
+            let found = rich_rules(&RichText {
+                id: side("id"),
+                en: side("en"),
+            });
+            let found: BTreeSet<_> = found.iter().map(|p| id_of(&p.rule)).collect();
+            let broken: BTreeSet<_> = strings(&case["broken"]).into_iter().collect();
+            assert_eq!(found, broken, "{case}");
+        }
+    }
+
+    #[test]
+    fn a_formatted_text_names_each_problem_once() {
+        let text = |id: &str| RichText {
+            id: read(id),
+            en: read("A text"),
+        };
+        let rules = |id: &str| -> Vec<Rule> {
+            let found = rich_rules(&text(id));
+            assert!(found.iter().all(|p| p.language == Some("id")), "{id}");
+            found.into_iter().map(|p| p.rule).collect()
+        };
+        let long = format!("- {}\n- {}", "é".repeat(5999), "é".repeat(2));
+        assert_eq!(rules(&long[..long.len() - 2]), []);
+        assert_eq!(rules(&long), [Rule::TooLong { max: 6000 }]);
+        let in_line = |line: &str, rule| Rule::InLine(line.into(), Box::new(rule));
+        let claim = || Rule::OfficialClaim("resmi");
+        assert_eq!(
+            rules("Tidak **resmi**\n\nTidak **resmi**\n\n[resmi](/a)"),
+            [in_line("Tidak resmi", claim()), in_line("resmi", claim())]
+        );
+        let long = format!("{} resmi", "ab ".repeat(20));
+        let start = format!("{}…", "ab ".repeat(13) + "a");
+        assert_eq!(rules(&long), [in_line(&start, claim())]);
+        assert_eq!(rules("[a](/#facts) [b](https://example.org/c)"), []);
+        let wrong = |address: &str| Rule::LinkAddress(address.into());
+        assert_eq!(
+            rules("[a](b) [c](b) **[d](javascript:e)**"),
+            [wrong("b"), wrong("javascript:e")]
+        );
+        let long = format!("/{}", "a".repeat(300));
+        let start = format!("{}…", &long[..40]);
+        assert_eq!(rules(&format!("[a]({long})")), [wrong(&start)]);
+        // A hostile form does not get a page full of them.
+        let many: String = (0..99).map(|i| format!("[a]({i}) ")).collect();
+        assert_eq!(rules(&many).len(), MOST_IN_TEXT);
+        let many: String = (0..99).map(|i| format!("{i} resmi\n")).collect();
+        assert_eq!(rules(&many).len(), MOST_IN_TEXT);
     }
 
     #[test]

@@ -220,13 +220,14 @@ fn show_view(
         revision, previous, ..
     } = stored;
     let name = |rev: i32| t("revisions.name").with("n", rev);
+    let is_page = document.starts_with("page.");
     let before = match previous {
         Some(_) => name(revision.rev - 1),
+        // It had the texts of `web` before.
+        None if is_page => t("revisions.site"),
         None => t("diff.none"),
     };
-    let first = previous
-        .is_none()
-        .then(|| view! { <p>{tr("revisions.first")}</p> });
+    let first = (previous.is_none() && !is_page).then(|| view! { <p>{tr("revisions.first")}</p> });
     let changes = match changes {
         Ok(changes) if changes.is_empty() => empty(t("releases.no_changes"), None),
         Ok(changes) => changes_view(changes, before, name(revision.rev)),

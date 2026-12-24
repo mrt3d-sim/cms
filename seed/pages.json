@@ -1,0 +1,254 @@
+{
+  "about": {
+    "title": {"id": "Tentang proyek ini", "en": "About this project"},
+    "meta_title": {"id": "Tentang MRT3D Sim", "en": "About MRT3D Sim"},
+    "meta_description": {"id": "Siapa yang membuat MRT3D Sim, model 3D stasiun MRT Bundaran HI, bagaimana caranya, dari sumber apa, dan apa bedanya dengan stasiun aslinya.", "en": "Who built MRT3D Sim, a 3D model of the MRT station Bundaran HI, how, from which sources, and how it differs from the real station."},
+    "intro": {
+      "id": [
+        {"type": "paragraph", "text": [{"text": "MRT3D Sim menampilkan stasiun MRT bawah tanah Bundaran HI di Jakarta sebagai model 3D di browser. Kereta, penumpang, dan gangguan di layar adalah hasil simulasi. Ini konsep buatan satu orang, Dida Patria, dan bukan produk MRT Jakarta."}]}
+      ],
+      "en": [
+        {"type": "paragraph", "text": [{"text": "MRT3D Sim shows the underground MRT station Bundaran HI in Jakarta as a 3D model in the browser. The trains, passengers and faults on the screen are simulated. It is a concept built by one person, Dida Patria, and not a product of MRT Jakarta."}]}
+      ]
+    },
+    "sections": {
+      "built": {
+        "title": {"id": "Cara proyek ini dibuat", "en": "How it was built"},
+        "body": {
+          "id": [
+            {"type": "paragraph", "text": [{"text": "Satu program menjalankan stasiun detik demi detik dan melaporkan apa yang terjadi. Tampilan 3D dan dasbor memperlihatkannya di browser."}]},
+            {"type": "paragraph", "text": [{"text": "Simulator Go menerbitkan kejadian ke RabbitMQ. API Go + Gin meneruskannya lewat WebSocket ke dasbor dan tampilan 3D. Kontrak ditulis dalam OpenAPI dan AsyncAPI, dan semuanya bisa dijalankan di satu laptop dengan docker compose. "}, {"text": "Lihat diagram arsitekturnya", "href": "/#architecture"}, {"text": "."}]},
+            {"type": "paragraph", "text": [{"text": "Keputusan produk, desain, dan peninjauan dipegang pemilik proyek; sebagian besar kode ditulis dengan agen AI (Claude Code)."}]}
+          ],
+          "en": [
+            {"type": "paragraph", "text": [{"text": "One program plays the station second by second and reports what happens. The 3D view and the dashboard show it in the browser."}]},
+            {"type": "paragraph", "text": [{"text": "A Go simulator publishes events to RabbitMQ. A Go + Gin API relays them over WebSocket to the dashboard and the 3D view. Contracts are written in OpenAPI and AsyncAPI, and everything can run on one laptop with docker compose. "}, {"text": "See the architecture diagram", "href": "/#architecture"}, {"text": "."}]},
+            {"type": "paragraph", "text": [{"text": "Product decisions, design and review are by the owner; most of the code was written with AI coding agents (Claude Code)."}]}
+          ]
+        }
+      },
+      "state": {
+        "title": {"id": "Stasiun di model ini", "en": "The station in the model"},
+        "body": {
+          "id": [
+            {"type": "paragraph", "text": [{"text": "Model ini menggambarkan stasiun tepat sebelum 18 Februari 2026. Pada hari itu Pintu masuk C ditutup untuk pekerjaan perluasan lantai tiket (concourse). Perluasan itu tidak ada di model."}]},
+            {"type": "paragraph", "text": [{"text": "Berita penutupannya di Kompas.com", "href": "https://money.kompas.com/read/2026/02/18/170755026/ada-proyek-jalur-transit-pintu-masuk-mrt-bundaran-hi-bank-jakarta-ditutup"}]}
+          ],
+          "en": [
+            {"type": "paragraph", "text": [{"text": "The model shows the station just before 18 February 2026. On that day Entrance C closed for the works to extend the concourse (ticket hall). The extension is not in the model."}]},
+            {"type": "paragraph", "text": [{"text": "News about the closure on Kompas.com, in Indonesian", "href": "https://money.kompas.com/read/2026/02/18/170755026/ada-proyek-jalur-transit-pintu-masuk-mrt-bundaran-hi-bank-jakarta-ditutup"}]}
+          ]
+        }
+      },
+      "differences": {
+        "title": {"id": "Beda dengan aslinya", "en": "How it differs from the real one"},
+        "body": {
+          "id": [
+            {"type": "paragraph", "text": [{"text": "Pada 24 Desember 2026 model ini dibandingkan dengan peta dan foto publik. Ini kesalahan terbesar yang masih ada."}]},
+            {"type": "list", "ordered": false, "items": [
+              [{"text": "Pintu masuk B, E, dan F berdiri 17 sampai 28 meter dari tempat aslinya. Bangunan Pintu masuk B lebih dari dua kali lebar aslinya. Di Pintu masuk A, eskalator dan tangganya tertukar."}],
+              [{"text": "Kedua lift dari jalan berdiri sekitar 20 meter dari tempat aslinya."}],
+              [{"text": "Ruang di antara kedua deret gerbang tiket kira-kira satu setengah kali panjang aslinya, karena denah publiknya tidak punya skala."}],
+              [{"text": "Di dalam tidak ada kolom, dan tidak ada loket di antara gerbang tiket. Toko, musala, dan pos kesehatan tidak berada di tempat aslinya. Langit-langitnya terlalu tinggi, dan satu tangga dari peron naik ke arah yang salah."}]
+            ]},
+            {"type": "paragraph", "text": [{"text": "Yang ini sengaja berbeda:"}]},
+            {"type": "list", "ordered": false, "items": [
+              [{"text": "Patung Selamat Datang tidak dibuat, karena itu karya seni yang dilindungi. Di tempatnya berdiri sebuah tiang polos."}],
+              [{"text": "Nama gedung ditulis sebagai teks biasa. Tidak ada logo, warna merek, atau nama sponsor."}],
+              [{"text": "Orang di model berdiri diam, dan tidak ada mobil atau bus yang lewat di jalan."}],
+              [{"text": "Kereta mengikuti jadwal publik. Jumlah penumpang, keterlambatan, dan gangguan dibuat oleh simulator."}]
+            ]}
+          ],
+          "en": [
+            {"type": "paragraph", "text": [{"text": "On 24 December 2026 the model was compared with public maps and photos. These are the largest mistakes that remain."}]},
+            {"type": "list", "ordered": false, "items": [
+              [{"text": "Entrances B, E and F stand 17 to 28 metres from their real places. The house of Entrance B is more than twice as wide as the real one. At Entrance A the escalator and the stair are swapped."}],
+              [{"text": "Both lifts from the street stand about 20 metres from their real places."}],
+              [{"text": "The hall between the two rows of ticket gates is about one and a half times as long as the real one, because the public plan has no scale."}],
+              [{"text": "Inside there are no columns, and no ticket office between the ticket gates. The shops, the prayer room and the health post are not in their real places. The ceilings are too high, and one stair from the platform rises the wrong way."}]
+            ]},
+            {"type": "paragraph", "text": [{"text": "These differ on purpose:"}]},
+            {"type": "list", "ordered": false, "items": [
+              [{"text": "The Selamat Datang statue is left out, because it is a protected work of art. A plain column stands in its place."}],
+              [{"text": "The buildings carry their names as plain text. There are no logos, brand colours or names of sponsors."}],
+              [{"text": "The people in the model stand still, and no cars or buses drive in the streets."}],
+              [{"text": "The trains follow the public timetable. Passenger numbers, delays and faults are made up by the simulator."}]
+            ]}
+          ]
+        }
+      },
+      "sources": {
+        "title": {"id": "Sumber dan lisensi", "en": "Sources and licences"},
+        "body": {
+          "id": [
+            {"type": "list", "ordered": false, "items": [
+              [{"text": "Jalan, gedung, dan pohon di sekitar stasiun dari OpenStreetMap, dengan lisensi ODbL: "}, {"text": "© OpenStreetMap contributors", "href": "https://www.openstreetmap.org/copyright"}, {"text": "."}],
+              [{"text": "Stasiunnya dibuat dengan skrip Blender, dan jalan di sekitarnya dengan kode tampilan 3D, dengan foto publik sebagai acuan. Beberapa benda, seperti bangku dan mesin tiket, dan figur orang dibuat dengan AI (Tripo3D) menurut ketentuan layanannya."}],
+              [{"text": "Kode: MIT. Dokumen, gambar, dan model 3D buatan proyek ini: CC BY 4.0. "}, {"text": "Repositorinya di GitHub", "href": "https://github.com/mrt3d-sim"}, {"text": "."}],
+              [{"text": "Huruf Archivo dan Sometype Mono: SIL Open Font License 1.1."}],
+              [{"text": "Ikon: Lucide (ISC), Simple Icons (CC0), dan Bootstrap Icons (MIT)."}],
+              [{"text": "Nama MRT Jakarta dan nama stasiun adalah milik pemiliknya."}]
+            ]}
+          ],
+          "en": [
+            {"type": "list", "ordered": false, "items": [
+              [{"text": "Streets, buildings and trees around the station from OpenStreetMap, under the ODbL: "}, {"text": "© OpenStreetMap contributors", "href": "https://www.openstreetmap.org/copyright"}, {"text": "."}],
+              [{"text": "The station is made by Blender scripts, and the streets by the code of the 3D view, with public photos as a guide. Some objects, such as the benches and the ticket machines, and the figures of people were made with AI (Tripo3D) under its terms of use."}],
+              [{"text": "Code: MIT. Docs, pictures and the 3D models of this project: CC BY 4.0. "}, {"text": "The repositories on GitHub", "href": "https://github.com/mrt3d-sim"}, {"text": "."}],
+              [{"text": "The fonts Archivo and Sometype Mono: SIL Open Font License 1.1."}],
+              [{"text": "Icons: Lucide (ISC), Simple Icons (CC0) and Bootstrap Icons (MIT)."}],
+              [{"text": "The names of MRT Jakarta and of the stations belong to their owners."}]
+            ]}
+          ]
+        }
+      },
+      "changes": {
+        "title": {"id": "Riwayat perubahan", "en": "Changes so far"},
+        "body": {
+          "id": [
+            {"type": "list", "ordered": false, "items": [
+              [{"text": "24 Des 2026", "bold": true}, {"text": " Jalan di sekitar stasiun untuk semua pengunjung. Jalur bus, halte, gedung, dan atap pintu masuk kini mengikuti peta dan foto publik. Pintu masuk A, C, dan D dipindahkan mengikuti peta publik. Panel aksesibilitas, halaman masukan, dan halaman ini."}],
+              [{"text": "23 Des 2026", "bold": true}, {"text": " Pemilih lantai, dan alamat sendiri untuk halaman utama berbahasa Inggris. Timur dan barat stasiun, yang tertukar, diperbaiki."}],
+              [{"text": "22 Des 2026", "bold": true}, {"text": " Tur singkat di tampilan 3D, dan pemuatan yang lebih cepat."}],
+              [{"text": "21 Des 2026", "bold": true}, {"text": " Semua aplikasi bisa dibuka lewat internet."}],
+              [{"text": "20 Des 2026", "bold": true}, {"text": " Akun untuk operator, dan admin untuk mengubah isi situs."}],
+              [{"text": "17 Des 2026", "bold": true}, {"text": " Desain baru, dan satu waktu acuan: simulasi mengikuti waktu Jakarta."}],
+              [{"text": "8 Des 2026", "bold": true}, {"text": " Tata letak stasiun dibuat ulang dari data dan denah publik."}],
+              [{"text": "23 Nov 2026", "bold": true}, {"text": " Versi pertama yang lengkap: tampilan 3D, dasbor, dokumentasi API, dan halaman utama."}],
+              [{"text": "20 Nov 2026", "bold": true}, {"text": " Simulator dan API."}],
+              [{"text": "19 Nov 2026", "bold": true}, {"text": " Riset tentang stasiun, dan rancangan sistemnya."}]
+            ]}
+          ],
+          "en": [
+            {"type": "list", "ordered": false, "items": [
+              [{"text": "24 Dec 2026", "bold": true}, {"text": " The streets around the station for everybody. The bus lanes, the bus station, the buildings and the roofs of the entrances now follow public maps and photos. Entrances A, C and D moved, following the public map. An accessibility panel, a feedback page and this page."}],
+              [{"text": "23 Dec 2026", "bold": true}, {"text": " Floor switch, and an address of its own for the home page in English. East and west of the station, which were swapped, were put right."}],
+              [{"text": "22 Dec 2026", "bold": true}, {"text": " A short tour of the 3D view, and faster loading."}],
+              [{"text": "21 Dec 2026", "bold": true}, {"text": " All apps can be opened on the internet."}],
+              [{"text": "20 Dec 2026", "bold": true}, {"text": " Accounts for operators, and an admin for the content of the site."}],
+              [{"text": "17 Dec 2026", "bold": true}, {"text": " New design, and one clock: the simulation follows the time in Jakarta."}],
+              [{"text": "8 Dec 2026", "bold": true}, {"text": " The layout of the station rebuilt from public data and maps."}],
+              [{"text": "23 Nov 2026", "bold": true}, {"text": " The first complete version: 3D view, dashboard, API docs and home page."}],
+              [{"text": "20 Nov 2026", "bold": true}, {"text": " Simulator and API."}],
+              [{"text": "19 Nov 2026", "bold": true}, {"text": " Research on the station, and the design of the system."}]
+            ]}
+          ]
+        }
+      }
+    }
+  },
+  "accessibility": {
+    "title": {"id": "Aksesibilitas", "en": "Accessibility"},
+    "meta_title": {"id": "Aksesibilitas MRT3D Sim", "en": "Accessibility of MRT3D Sim"},
+    "meta_description": {"id": "Yang sudah bisa, yang masih kurang, dan cara melaporkan masalah aksesibilitas di MRT3D Sim.", "en": "What works, what is still missing, and how to report an accessibility problem in MRT3D Sim."},
+    "intro": {
+      "id": [
+        {"type": "paragraph", "text": [{"text": "MRT3D Sim seharusnya bisa dipakai siapa saja: tanpa mouse, dengan teks besar, atau dengan pembaca layar. Di sini tertulis apa yang sudah bisa dan apa yang masih kurang."}]}
+      ],
+      "en": [
+        {"type": "paragraph", "text": [{"text": "Everybody should be able to use MRT3D Sim: without a mouse, with large text or with a screen reader. This page says what works and what is still missing."}]}
+      ]
+    },
+    "sections": {
+      "panel": {
+        "title": {"id": "Atur tampilannya", "en": "Set it your way"},
+        "body": {
+          "id": [
+            {"type": "paragraph", "text": [{"text": "Pilihan ini berlaku di situs ini, di tampilan 3D, dan di dasbor. Panel yang sama ada di bagian atas setiap halamannya. Kontras dan gerakan yang sudah diatur di perangkat langsung diikuti."}]}
+          ],
+          "en": [
+            {"type": "paragraph", "text": [{"text": "These choices hold on this site, in the 3D view and in the dashboard. The same panel is at the top of each of their pages. The contrast and motion settings of your device are followed from the start."}]}
+          ]
+        }
+      },
+      "works": {
+        "title": {"id": "Yang sudah bisa", "en": "What works today"},
+        "body": {
+          "id": [
+            {"type": "paragraph", "text": [{"text": "Di situs ini, di tampilan 3D, dan di dasbor:"}]},
+            {"type": "list", "ordered": false, "items": [
+              [{"text": "Semua tombol, tautan, dan menu bisa dipakai dengan keyboard, dan selalu terlihat mana yang sedang dipilih. Di tampilan 3D, kereta dan fasilitas dibuka dari daftar di panel stasiun."}],
+              [{"text": "Kontras teks minimal 4,5:1 di tema terang dan gelap, dan minimal 7:1 dengan kontras tinggi."}],
+              [{"text": "Teks bisa dibesarkan di panel. Pada zoom browser 200%, isi situs ini tetap utuh."}],
+              [{"text": "Gerakan berkurang jika perangkat memintanya atau jika dipilih di panel. Kereta di tampilan 3D tetap bergerak. Untuk menghentikannya juga, pilih “Tampilan 3D sebagai teks”."}],
+              [{"text": "Semua teksnya ada dalam bahasa Indonesia dan bahasa Inggris."}],
+              [{"text": "Tampilan 3D punya penjelasan dalam teks: lantai, kereta, kepadatan, fasilitas, dan gangguan. Bisa juga teks saja. Jika itu dipilih di sini sebelum tampilan 3D dibuka, model 3D-nya tidak diunduh."}],
+              [{"text": "Di tampilan 3D, kereta yang tiba atau berangkat dan gangguan baru diumumkan ke pembaca layar, paling sering sekali tiap 10 detik. Ini bisa dimatikan di panel di sana."}]
+            ]}
+          ],
+          "en": [
+            {"type": "paragraph", "text": [{"text": "On this site, in the 3D view and in the dashboard:"}]},
+            {"type": "list", "ordered": false, "items": [
+              [{"text": "Every button, link and menu works with the keyboard, and you can always see where you are. In the 3D view, trains and facilities open from the lists in the station panel."}],
+              [{"text": "Text has a contrast of at least 4.5:1 in the light and the dark theme, and at least 7:1 with high contrast."}],
+              [{"text": "Text can be made larger in the panel. At a browser zoom of 200%, nothing on this site is cut off."}],
+              [{"text": "There is less motion when the device asks for it or when it is chosen in the panel. The trains in the 3D view still move. To stop that too, choose “3D view as text only”."}],
+              [{"text": "Every text is there in Indonesian and in English."}],
+              [{"text": "The 3D view has a description in words: floors, trains, crowding, facilities and faults. It can also be words only. Choose that here before you open the 3D view, and the 3D model is not downloaded."}],
+              [{"text": "In the 3D view, trains that arrive or leave and new faults are announced to screen readers, at most once every 10 seconds. The panel there can turn this off."}]
+            ]}
+          ]
+        }
+      },
+      "missing": {
+        "title": {"id": "Yang masih kurang", "en": "What is still missing"},
+        "body": {
+          "id": [
+            {"type": "list", "ordered": false, "items": [
+              [{"text": "Halaman masuk, admin, dan dokumentasi API belum punya panel ini dan belum mengikuti pilihannya."}],
+              [{"text": "Belum ada rute tanpa tangga di tampilan 3D. Letak lift dan sebagian pintu masuk di model belum tepat, jadi jangan memakai model ini untuk mencari jalan di stasiun aslinya."}],
+              [{"text": "Jam, kereta, dan angka terus berjalan sendiri, dan tampilan 3D belum punya tombol jeda. Di tampilan teks, kata dan angkanya juga terus berubah."}],
+              [{"text": "Di ponsel, memperbesar dan menggeser tampilan 3D perlu dua jari, dan belum ada tombolnya. Dengan satu jari, menu “Tampilan” membawa ke tempat-tempat utama."}],
+              [{"text": "Teks di dalam diagram arsitektur di halaman utama dan di dalam grafik okupansi jalur di tampilan 3D tidak ikut membesar. Daftar di bawah diagram ikut."}],
+              [{"text": "Belum pernah diuji dengan pembaca layar sungguhan, dan belum pernah dicoba oleh orang yang memakainya setiap hari."}],
+              [{"text": "Pemeriksaan otomatis (dengan alat bernama axe) hanya menemukan sebagian masalah. Apakah sebuah penjelasan mudah dipahami, hanya orang yang bisa menilai."}]
+            ]}
+          ],
+          "en": [
+            {"type": "list", "ordered": false, "items": [
+              [{"text": "The sign-in pages, the admin and the API docs do not have this panel yet and do not follow its choices."}],
+              [{"text": "There is no step-free route in the 3D view yet. The lifts and some of the entrances in the model are not in their real places, so do not use the model to find your way in the real station."}],
+              [{"text": "The clock, the trains and the figures keep running by themselves, and the 3D view has no pause button yet. In the text view the words and figures keep changing too."}],
+              [{"text": "On a phone, zooming and moving the 3D view takes two fingers, and there are no buttons for it yet. With one finger, the menu “Views” leads to the main places."}],
+              [{"text": "The text inside the architecture diagram on the home page and inside the track occupancy graph in the 3D view does not grow with the rest. The list below the diagram does."}],
+              [{"text": "It has not been tested with a real screen reader yet, and nobody who uses one every day has tried it."}],
+              [{"text": "The automatic check (with the tool axe) finds only some of the problems. Whether a description is easy to understand is something only people can judge."}]
+            ]}
+          ]
+        }
+      },
+      "aim": {
+        "title": {"id": "Sasarannya", "en": "The aim"},
+        "body": {
+          "id": [
+            {"type": "paragraph", "text": [{"text": "Sasarannya WCAG 2.2 tingkat AA, pedoman internasional untuk situs yang bisa dipakai semua orang. Ini tujuan, bukan pernyataan bahwa semuanya sudah terpenuhi: belum ada orang di luar proyek ini yang memeriksanya."}]},
+            {"type": "paragraph", "text": [{"text": "Terakhir diperiksa pada 24 Desember 2026."}]}
+          ],
+          "en": [
+            {"type": "paragraph", "text": [{"text": "The aim is WCAG 2.2, level AA, the international guidelines for sites that everybody can use. That is a goal, not a claim that everything meets it: nobody outside this project has checked it."}]},
+            {"type": "paragraph", "text": [{"text": "Last checked on 24 December 2026."}]}
+          ]
+        }
+      },
+      "report": {
+        "title": {"id": "Laporkan masalah", "en": "Report a problem"},
+        "body": {
+          "id": [
+            {"type": "paragraph", "text": [{"text": "Ada yang sulit dibaca atau tidak bisa dipakai? Ceritakan di halaman mana, dan dengan browser atau pembaca layar apa. Formulir masukan perlu JavaScript dan bisa sedang ditutup. Kalau begitu, tulis di GitHub, dengan akun gratis di sana."}]},
+            {"type": "list", "ordered": false, "items": [
+              [{"text": "Buka halaman masukan", "href": "/masukan/?kind=bug&app=other"}],
+              [{"text": "Tulis di forum diskusi GitHub", "href": "https://github.com/mrt3d-sim/.github/discussions"}]
+            ]}
+          ],
+          "en": [
+            {"type": "paragraph", "text": [{"text": "Is something hard to read or impossible to use? Say on which page, and with which browser or screen reader. The feedback form needs JavaScript and may be closed. Then write on GitHub, with a free account there."}]},
+            {"type": "list", "ordered": false, "items": [
+              [{"text": "Open the feedback page", "href": "/en/feedback/?kind=bug&app=other"}],
+              [{"text": "Write in the discussions on GitHub", "href": "https://github.com/mrt3d-sim/.github/discussions"}]
+            ]}
+          ]
+        }
+      }
+    }
+  }
+}

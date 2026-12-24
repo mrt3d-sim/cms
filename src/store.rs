@@ -339,8 +339,10 @@ pub async fn restore(
         true => today,
         false => old.bundle,
     };
-    for (document, body) in &documents {
-        write_draft(&mut tx, document, body, restorer.login()).await?;
+    for ((document, body), (_, now)) in documents.iter().zip(&drafts) {
+        if !is_page_of_today(body, now) {
+            write_draft(&mut tx, document, body, restorer.login()).await?;
+        }
     }
     let id = insert_release(&mut tx, &bundle, restorer.login(), restorer.author()).await?;
     tx.commit().await?;
@@ -361,7 +363,9 @@ pub async fn import(pool: &PgPool, json: &[u8], publisher: &Publisher) -> Result
     let documents = upgrade::read_bundle(json, &[]).map_err(Error::Bundle)?;
     let bundle = to_bundle(&documents, today()).map_err(Error::Invalid)?;
     for (document, body) in &documents {
-        write_draft(&mut tx, document, body, publisher.login()).await?;
+        if !is_page_of_today(body, &Body::empty(document)) {
+            write_draft(&mut tx, document, body, publisher.login()).await?;
+        }
     }
     let id = insert_release(&mut tx, &bundle, publisher.login(), publisher.author()).await?;
     tx.commit().await?;
@@ -502,6 +506,12 @@ async fn begin_write(pool: &PgPool) -> Result<Transaction<'static, Postgres>, sq
     Ok(tx)
 }
 
+/// A page of its own that would not change. It gets no draft then, so one that nobody has changed here keeps the texts
+/// of `web`, also when those change.
+fn is_page_of_today(body: &Body, now: &Body) -> bool {
+    matches!(body, Body::Page(_)) && body == now
+}
+
 /// Needs the lock of `begin_write`.
 async fn check_latest(db: &mut PgConnection, seen: i32) -> Result<(), Error> {
     if latest_id(db).await? == seen {
@@ -518,7 +528,11 @@ async fn write_draft(
     body: &Body,
     author: &str,
 ) -> Result<i32, sqlx::Error> {
-    let body = serde_json::to_string(body).map_err(|e| sqlx::Error::Encode(e.into()))?;
+    let body = match body {
+        // Without its texts, it keeps following those of `web`, whoever saved it.
+        Body::Page(_) if *body == Body::empty(document) => "{}".into(),
+        body => serde_json::to_string(body).map_err(|e| sqlx::Error::Encode(e.into()))?,
+    };
     sqlx::query_scalar(
         "WITH saved AS (
              INSERT INTO cms.drafts AS d (document, rev, body, schema_version) VALUES ($1, 1, $2::json, $4)

@@ -5,24 +5,25 @@ use leptos::prelude::*;
 
 use super::{
     Page,
-    changes::{name_on_page, problem_links},
+    changes::{formatted, name_on_page, problem_links},
     documents::{Document, Site, index_crumb, path_of, saved_by, section_of},
     failed, page,
     page::no_access,
     revisions,
     table::{Column, column, grouped, table},
-    ui::{Header, Kind, empty, header, link_button, section_head, shown_chip},
+    ui::{Header, Kind, address, empty, header, link_button, section_head, shown_chip},
 };
 use crate::{
     App, answer,
     auth::{SignedIn, view_permission},
     content::{
-        Body, DOCUMENTS, Fact, FactSource, Footer, FooterGroup, Link, Localized, StationFacts,
-        TEXTS, Texts,
+        Body, DOCUMENTS, Fact, FactSource, Footer, FooterGroup, Link, Localized, PageText,
+        SitePage, StationFacts, TEXTS, Texts, split_section,
     },
     i18n::{day, t, tr},
     icons::Icon,
     islands::both,
+    rich,
     store::{self, Revision, RevisionFilter, RevisionSort, Slice},
     validate::date,
 };
@@ -100,6 +101,7 @@ fn view(
         Body::Links(links) => link_table("links", t("entry.links"), links),
         Body::Order(chapters) => story_view(chapters),
         Body::Footer(footer) => footer_view(footer),
+        Body::Page(page) => page_view(document, page),
         Body::Station(station) => station_view(station),
     };
     let edit = may.edit.then(|| {
@@ -160,45 +162,75 @@ fn text_or_empty(text: &Localized) -> AnyView {
     })
 }
 
+/// A text with its name and its key, and its two languages side by side.
+fn text_row(name: Localized, key: &str, [id, en]: [AnyView; 2]) -> AnyView {
+    let side = |language: &'static str, text: AnyView| {
+        view! {
+            <div class="text-side">
+                <span class="sr-only">{tr(&format!("lang.{language}"))} ": "</span>
+                <span class="language-tag" aria-hidden="true">{language.to_uppercase()}</span>
+                <div lang=language>{text}</div>
+            </div>
+        }
+    };
+    view! {
+        <section class="text-row">
+            <div>
+                <h3>{both(name)}</h3>
+                <code>{key.to_owned()}</code>
+            </div>
+            {side("id", id)}
+            {side("en", en)}
+        </section>
+    }
+    .into_any()
+}
+
+fn nothing() -> AnyView {
+    view! { <span class="muted">{tr("diff.empty")}</span> }.into_any()
+}
+
+fn plain_sides(text: &Localized) -> [AnyView; 2] {
+    [&text.id, &text.en].map(|text| match text.is_empty() {
+        true => nothing(),
+        false => text.clone().into_any(),
+    })
+}
+
 fn texts_view(document: &str, texts: &Texts) -> AnyView {
     let field = |key: &str| {
         let text = texts.0.get(key).cloned().unwrap_or_default();
-        let side = |language: &'static str, text: String| {
-            let text = match text.is_empty() {
-                true => view! { <span class="muted">{tr("diff.empty")}</span> }.into_any(),
-                false => view! { <span lang=language>{text}</span> }.into_any(),
-            };
-            view! {
-                <p>
-                    <span class="sr-only">{tr(&format!("lang.{language}"))} ": "</span>
-                    <span class="language-tag" aria-hidden="true">{language.to_uppercase()}</span>
-                    {text}
-                </p>
-            }
-        };
-        view! {
-            <section class="text-row">
-                <div>
-                    <h3>{both(name_on_page(document, key))}</h3>
-                    <code>{key.to_owned()}</code>
-                </div>
-                {side("id", text.id)}
-                {side("en", text.en)}
-            </section>
-        }
+        text_row(name_on_page(document, key), key, plain_sides(&text))
     };
     let fields = TEXTS.iter().filter(|field| field.document == document);
     view! { <div class="texts card">{fields.map(|of| field(of.key)).collect_view()}</div> }
         .into_any()
 }
 
-/// The address of a draft can be any text, so only an `https` one becomes a link.
-fn link(url: &str, text: AnyView) -> AnyView {
-    if url.starts_with("https://") {
-        view! { <a href=url.to_owned()>{text}</a> }.into_any()
-    } else {
-        text
-    }
+/// As on the site: first what belongs to the whole page, then one card for each section.
+fn page_view(document: &str, page: &SitePage) -> AnyView {
+    let row = |(path, text): &(String, PageText)| {
+        let sides = match text {
+            PageText::Plain(text, _) => plain_sides(text),
+            PageText::Rich(text) => [&text.id, &text.en].map(|text| match text.is_empty() {
+                true => nothing(),
+                // Below the `h3` of the row.
+                false => formatted(&rich::rows(text), &[], 4),
+            }),
+        };
+        let (_, part) = split_section(path);
+        text_row(t(&format!("part.{part}")), path, sides)
+    };
+    let texts = page.texts(document);
+    let sections = texts.chunk_by(|(a, _), (b, _)| split_section(a).0 == split_section(b).0);
+    let sections = sections.map(|texts| {
+        let (section, _) = split_section(&texts[0].0);
+        view! {
+            {section.map(|name| section_head(t(&format!("section.{name}")), None, None))}
+            <div class="texts card">{texts.iter().map(row).collect_view()}</div>
+        }
+    });
+    sections.collect_view().into_any()
 }
 
 fn target(link: &Link) -> AnyView {
@@ -206,7 +238,7 @@ fn target(link: &Link) -> AnyView {
         return tr(&format!("app.{app}"));
     }
     let href = link.target.href.clone().unwrap_or_default();
-    self::link(&href, view! { <code>{href.clone()}</code> }.into_any())
+    address(&href, view! { <code>{href.clone()}</code> }.into_any())
 }
 
 fn link_columns() -> [Column<'static, Link>; 3] {
@@ -292,14 +324,14 @@ fn footer_view(footer: &Footer) -> AnyView {
         }
     };
     let profiles = footer.profiles.entries().into_iter();
-    let profiles = profiles.filter(|(_, address)| !address.is_empty());
-    let profile = |(network, address): (&str, &String)| {
-        let shown = view! { {address.clone()} }.into_any();
+    let profiles = profiles.filter(|(_, url)| !url.is_empty());
+    let profile = |(network, url): (&str, &String)| {
+        let shown = view! { {url.clone()} }.into_any();
         view! {
             <li>
                 <b>{both(name_on_page("footer", &format!("footer.{network}")))}</b>
                 " "
-                {self::link(address, shown)}
+                {address(url, shown)}
             </li>
         }
     };
@@ -319,7 +351,7 @@ fn footer_view(footer: &Footer) -> AnyView {
 fn station_view(station: &StationFacts) -> AnyView {
     let sources = &station.sources;
     let source = |key: &str| match sources.iter().find(|source| source.key == key) {
-        Some(source) => link(&source.url, text_or_empty(&source.label)),
+        Some(source) => address(&source.url, text_or_empty(&source.label)),
         None => view! { <span class="muted">{key.to_owned()}</span> }.into_any(),
     };
     let facts = station
@@ -349,7 +381,7 @@ fn station_view(station: &StationFacts) -> AnyView {
             source.key.clone().into_any()
         }),
         column(t("part.url"), |source: &FactSource| {
-            link(&source.url, source.url.clone().into_any())
+            address(&source.url, source.url.clone().into_any())
         }),
         column(t("part.accessed"), |source: &FactSource| {
             match date(&source.accessed) {

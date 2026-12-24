@@ -16,6 +16,7 @@ RUN cargo chef cook --recipe-path /recipe.json --locked --profile browser --targ
   --no-default-features --features hydrate
 COPY Cargo.toml Cargo.lock build.rs ./
 COPY i18n ./i18n
+COPY seed/pages.json ./seed/
 COPY src ./src
 # Without `target`, the cache in CI keeps only the layer with the dependencies.
 RUN cargo rustc --locked --lib --crate-type cdylib --profile browser --target wasm32-unknown-unknown \
