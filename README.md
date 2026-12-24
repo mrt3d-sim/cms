@@ -27,7 +27,8 @@ How it fits:
 - Publishing stores a release. The container of [web](https://github.com/mrt3d-sim/web) asks for the latest release every 30
   seconds and builds the landing page again from a new one. With a GitHub key, this service also commits the content file to the
   `web` repo.
-- The browser of a visitor never calls this service. Without it, the landing page keeps the content it has.
+- The browser of a visitor calls this service only on the feedback page of the landing page, to send feedback and to read what is
+  published. Without this service, the landing page keeps the content it has.
 - It shares a PostgreSQL database with the [api](https://github.com/mrt3d-sim/api), but keeps everything,
   including its migration table, in its own schema `cms`.
 - People sign in at [auth](https://github.com/mrt3d-sim/auth), which stores all accounts. The pages here for users, roles,
@@ -40,6 +41,7 @@ All planned parts work. There is no picture upload, because the landing page has
 
 - Admin interface at `/admin`: edit, review, publish, compare and restore
 - Publishing to `web`: one commit per changed release, and `cms push` to repeat one
+- Feedback of visitors: an API for the form of the landing page, and an inbox at `/admin/feedback`
 - `cms seed`: stores a content file as release 1, once; `cms import` does the same, but fails when there is content
 - `GET /api/v1/releases/latest`, `/api/v1/releases/{id}`, `/api/v1/preview`
 - Sign-in through `auth`, with a right for each action
@@ -91,8 +93,8 @@ The full stack (simulator, api, web and the others) starts with `make up` in the
 | `CMS_POSTGRES_DSN` | none, required | PostgreSQL URL. Never logged, not even when it is invalid |
 | `CMS_ADDR` | `0.0.0.0:8082` | IP address and port to listen on |
 | `CMS_PREVIEW_KEY` | none | Key for `GET /api/v1/preview`, sent as `Authorization: Bearer <key>`; at least 32 characters. Without it, only a signed-in person with both view rights gets an answer |
-| `CMS_PUBLIC_ORIGIN` | `http://localhost:8082` | Origin of this service in the browser. A request that is not GET or HEAD must send it as `Origin` |
-| `CMS_LANDING_URL` | `http://localhost:4321/` | The landing page, where the mark in the header leads |
+| `CMS_PUBLIC_ORIGIN` | `http://localhost:8082` | Origin of this service in the browser. A request that is not GET or HEAD must send it as `Origin`; only feedback comes from the landing page instead |
+| `CMS_LANDING_URL` | `http://localhost:4321/` | The landing page, where the mark in the header leads. Only its origin may send feedback |
 | `CMS_WEB_URL` | unset | The landing page as this service reaches it, like `http://web:4321`; "Rilis" then shows the release that `/bundle.sha256` there names as "Tayang" (ADR 0016) |
 | `CMS_AUTH_URL` | `http://localhost:8083` | Origin of `auth` in the browser; also the issuer that its tokens must name |
 | `CMS_AUTH_JWKS_URL` | `<CMS_AUTH_URL>/.well-known/jwks.json` | Address from which this service reads the public keys of `auth` |
@@ -103,6 +105,9 @@ The full stack (simulator, api, web and the others) starts with `make up` in the
 | `CMS_OWNER_GITHUB_EMAIL` | none | GitHub noreply address that names an owner as the author of a commit in `web` when their account (`/account` at `auth`) has none. Any other address is refused |
 | `CMS_GITHUB_API_URL` | `https://api.github.com` | Address of the GitHub API; the key is sent there, so another one is only for tests |
 | `CMS_CORS_ALLOWED_ORIGINS` | `http://localhost:4322` | Origins, separated by commas, whose pages may read the health and release endpoints. `*` is refused |
+| `CMS_TURNSTILE_SITE_KEY`, `CMS_TURNSTILE_KEY` | none | The public and the private key of Cloudflare Turnstile, the check against robots. Set both or none; without them the feedback form is closed. The private one is never logged |
+| `CMS_TURNSTILE_URL` | `https://challenges.cloudflare.com` | Address of that check; the key is sent there, so another one is only for tests |
+| `CMS_CLIENT_ADDRESS_HEADER` | none | Header in which a proxy writes the address of the client, like `X-Real-IP`. Without it the address of the connection counts. Set it only behind a proxy that always writes it |
 
 A missing DSN or an invalid value stops the process with exit code 1 and one log line that names the variable.
 
@@ -260,6 +265,19 @@ last sent them.
 
 `proto/` is a copy of the gRPC contract; `pnpm sync:upstream --check` in `e2e/` compares it.
 
+## Feedback of visitors
+
+Visitors send feedback from the landing page without an account. The service checks every field again, asks Cloudflare Turnstile
+whether the sender is a robot, stores the entry and answers with a random code. Whoever has the code can read the state of the entry.
+
+- **Inbox:** `/admin/feedback` needs `content.update` to read, to set a state and to write a note. Publishing, taking back and deleting
+  need `releases.publish`, which this service asks `auth` at that moment. An entry can be published only when its sender agreed.
+- **Limits:** one place can try five times at once and then once every ten minutes. All places together can store 60 entries at once and
+  then one every 30 seconds.
+- **Privacy:** the address of a visitor stays in memory, only as a hash with a random salt that is new every day. It is in no table
+  and no log, and Cloudflare does not get it from this service. Only people with `releases.publish` see an e-mail address. An entry is
+  deleted after twelve months.
+
 ## Behaviour
 
 | Situation | What happens |
@@ -273,6 +291,7 @@ last sent them.
 | `auth` is away | Open sessions continue for up to ten minutes, the life of a token. Publishing and restoring answer 503 after 2 s and change nothing. The pages for users, roles, invitations and the audit log say so after 2 s and offer to try again |
 | `auth` is slow or stops answering while it sends a mail | Creating a user, a set-up link or an invitation waits up to 12 s, because `auth` sends the mail before it answers |
 | RabbitMQ is away | One warning in the log; tried again every 5 s |
+| Turnstile is away, slow (5 s) or refuses the key | Nothing is stored, sending answers 503, and the log has the reason. Published entries still show |
 | GitHub is away or refuses | The release is stored and the page answers as always; the log has the error |
 | SIGTERM or SIGINT | Finishes open requests for up to 5 s, then exits with code 0. A push is cut off; `cms push` repeats it |
 

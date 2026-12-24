@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Content service for the landing page texts and station facts (ADR 0011). Publishing stores a release and commits that content bundle to the `web` repo; the hosted `web` container also fetches the latest release and builds again, and the admin reads `/bundle.sha256` of `web` (`CMS_WEB_URL`) to show which release is live (ADR 0016). It takes no part in the live simulation. A portfolio service: a git-based CMS would be the pragmatic choice for one page.
+Content service for the landing page texts and station facts (ADR 0011). Publishing stores a release and commits that content bundle to the `web` repo; the hosted `web` container also fetches the latest release and builds again, and the admin reads `/bundle.sha256` of `web` (`CMS_WEB_URL`) to show which release is live (ADR 0016). It also takes feedback of visitors from the landing page and has the inbox for it (CMS-16). It takes no part in the live simulation. A portfolio service: a git-based CMS would be the pragmatic choice for one page.
 
 ## Stack
 
@@ -14,7 +14,7 @@ Content service for the landing page texts and station facts (ADR 0011). Publish
 
 ## Commands
 
-Status: M6: content (bundle version 2), validation, drafts, releases, delivery API, seed, sign-in through `auth`, the admin interface, and pushing a release to `web`; also the pages for users, roles, invitations and the audit log of `auth`. No pictures: M5 is skipped (decision 206).
+Status: M6: content (bundle version 2), validation, drafts, releases, delivery API, seed, sign-in through `auth`, the admin interface, and pushing a release to `web`; also the pages for users, roles, invitations and the audit log of `auth`, and feedback of visitors. No pictures: M5 is skipped (decision 206).
 
 - `cargo run` — run on port 8082; needs `CMS_POSTGRES_DSN`, and `auth` on 8083 and 9083 to sign in; `CMS_PREVIEW_KEY` opens the preview, `CMS_GITHUB_KEY` lets it push to `web`
 - `cargo run -- seed < seed/bundle.json` — fill an empty database with release 1; with content in it, change nothing. `import` is the same, but fails then
@@ -41,18 +41,20 @@ Platform docs (same private repo): `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/
 
 ## Rules
 
-- No credentials in any file, prompt, commit or log. `.env` is untracked; `.env.example` has names only. Never log the DSN, the preview key, `CMS_GITHUB_KEY`, a cookie or an access token, and keep `Config` and `User` without `Debug`.
+- No credentials in any file, prompt, commit or log. `.env` is untracked; `.env.example` has names only. Never log the DSN, the preview key, `CMS_GITHUB_KEY`, `CMS_TURNSTILE_KEY`, a cookie or an access token, and keep `Config` and `User` without `Debug`.
 - The database is shared with the Go api. Everything here lives in schema `cms`: write `cms.<table>` in every migration and query, never an unqualified name.
 - Every write goes through `src/store.rs`, whose transactions take one lock first. A release never changes; a trigger enforces it. The sha256 is of the stored bytes, so never format a bundle again when serving it.
+- Feedback is the exception: `src/feedback.rs` alone writes `cms.feedback`, and never takes that lock, because a form for everybody must not keep an editor waiting.
+- Feedback is text of strangers. Show it as text, never as HTML. No log line has a message, a name, an e-mail address, the code of an entry or the address of a visitor; that address is in no table either, and Turnstile does not get it. Limits live in memory (`src/limit.rs`). An e-mail address is selected only for who has `releases.publish`.
 - Never edit an applied migration; add a new file to `migrations/`.
 - Use SQLx queries checked at run time (`sqlx::query`), not the macros that need a database while compiling: check-secrets.sh rejects the name of the variable they use.
-- `/healthz` never asks the database; every other endpoint answers within about 2 s, except the three forms for which `auth` sends mail (12 s, decision 305).
-- Who may write is decided by types: `store` takes `&Editor`, `&Publisher` or `&Restorer`, made in `src/auth/` from a `User` with the right; publishing and restoring ask `auth` at that moment. Never make another way; `Publisher::of_the_command_line` is only for `main.rs`.
-- Routes behind the sign-in go into `private` of `src/server.rs` (no-store), pages through `admin::routes`. The origin check covers the whole router; a GET must not change anything.
+- `/healthz` never asks the database; every other endpoint answers within about 2 s, except the three forms for which `auth` sends mail (12 s, decision 305) and sending feedback, which also waits for the body (10 s) and for Turnstile (5 s).
+- Who may write is decided by types: `store` takes `&Editor`, `&Publisher` or `&Restorer`, made in `src/auth/` from a `User` with the right; publishing and restoring ask `auth` at that moment. In the same way `feedback` takes `&Reader` or `&Moderator`, and a `Moderator` asks `auth`. Never make another way; `Publisher::of_the_command_line` is only for `main.rs`.
+- Routes behind the sign-in go into `private` of `src/server.rs` (no-store), pages through `admin::routes`. The origin check covers the whole router except the two feedback routes, which have their own: only the origin of `CMS_LANDING_URL` may send. A GET must not change anything.
 - People sign in at `auth` (ADR 0014); there are no accounts, sessions or sign-in pages here. `src/auth/` checks the token and calls `auth`; a page without a token goes to `auth` (GET only), a form comes back with its text. check-secrets.sh allows sign-in wording only in `src/auth/`.
 - Users, roles, the matrix, invitations and the audit log are data of `auth`: `src/auth/accounts.rs` has one method for each gRPC call, `src/admin/{users,roles,matrix,invitations,audit}.rs` the pages. Check the permission before the call, show the refusal of `auth` by its reason, and never work around it.
 - A set-up or invitation link appears only in the answer to the form that made it: never in a redirect, an address, a log or a second page.
-- CORS is per route: only the routes in `public` of `src/server.rs` (health, releases) may be read by other origins. Never the preview, sign-in or admin.
+- CORS is per route: only the routes in `public` of `src/server.rs` (health, releases) may be read by the configured origins, and the feedback routes only by the landing page. Never the preview, sign-in or admin.
 - Every action of the admin is a form or a link that works without WASM; an island only adds comfort. A save that is refused answers with the form and the typed text. No Leptos server functions (see `src/admin/mod.rs`).
 - The library compiles twice: `ssr` (server) and `hydrate` (browser). Only `content`, `validate`, `icons` and `islands` (with `src/islands/`) reach the browser; nothing of the server may.
 - UI texts are in `i18n/id.json` and `en.json`, both in every page; the few with sign-in wording are in `src/auth/i18n/`; the tests find a missing or unused key. Every page goes through `admin::page`, which has the disclaimer and the security headers.
@@ -86,5 +88,6 @@ Owned (PRD `CMS-*`); all are done:
 - CMS-13 one set of shared controls with breadcrumbs, and one reorder list for everything with an order
 - CMS-14 `cms seed` fills an empty service once and never touches what is there; `make up` calls it
 - CMS-15 the admin refuses everything that the tests of `web` refuse, by the shared content rules; pinned facts say so in the editor
+- CMS-16 feedback of visitors: API, inbox, privacy
 
 Applicable NFRs: NFR-09 (Indonesian and English), NFR-10 (disclaimer), NFR-12 (data provenance), NFR-13 (no credentials), NFR-14 (public, hosted), NFR-15 (contract-first), NFR-16 (Rust in cms and auth), NFR-17 (runs standalone), NFR-18 (CI: lint, tests, check-secrets).
