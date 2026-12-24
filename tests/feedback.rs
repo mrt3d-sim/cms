@@ -1075,6 +1075,15 @@ impl Inbox {
         http::post(&self.app, path, who, &fields(sent)).await
     }
 
+    /// The numbers in the messages "pesan-<number>" of a list, from the top.
+    async fn found(&self, query: &str) -> Vec<u32> {
+        let path = format!("/admin/feedback{query}");
+        let page = self.get(&path, &self.editor).await;
+        assert_eq!(page.status, 200, "{query}");
+        let parts = page.body.split(">pesan-").skip(1);
+        parts.map(|part| part[..2].parse().unwrap()).collect()
+    }
+
     /// State, note, and whether it is published; `None` when the entry is gone.
     async fn stored(&self, id: i32) -> Option<(String, String, bool)> {
         let query = "SELECT status, note, published_at IS NOT NULL FROM cms.feedback WHERE id = $1";
@@ -1423,16 +1432,7 @@ async fn filters_and_pages_of_the_inbox() {
     for sql in sql {
         sqlx::query(sql).execute(&inbox.pool).await.unwrap();
     }
-    let found = async |query: &str| {
-        let page = inbox
-            .get(&format!("/admin/feedback{query}"), &inbox.editor)
-            .await;
-        assert_eq!(page.status, 200, "{query}");
-        let parts = page.body.split(">pesan-").skip(1);
-        parts
-            .map(|part| part[..2].parse::<u32>().unwrap())
-            .collect::<Vec<_>>()
-    };
+    let found = |query: &'static str| inbox.found(query);
     assert_eq!(found("").await, (0..25).collect::<Vec<_>>());
     assert_eq!(found("?page=2").await, (25..30).collect::<Vec<_>>());
     assert_eq!(found("?sort=sent&dir=asc&page=2").await, [4, 3, 2, 1, 0]);
@@ -1448,5 +1448,53 @@ async fn filters_and_pages_of_the_inbox() {
     }
     // A value that the page does not offer is no filter.
     assert_eq!(found("?kind=spam&status='&published=1").await.len(), 25);
+    inbox.db.drop().await;
+}
+
+/// For who asks to delete an entry and names its code (the privacy note of the landing page).
+#[tokio::test]
+async fn an_entry_is_found_by_its_code_and_no_log_line_has_it() {
+    let Some(inbox) = inbox("feedback_code").await else {
+        return;
+    };
+    for (message, code) in [
+        ("pesan-01", "K7QM-3XWD-9FHT"),
+        ("pesan-02", "K7QM-3XWD-9FHU"),
+    ] {
+        let stored = insert(&inbox.pool, &new(message), || code.into()).await;
+        stored.unwrap();
+    }
+    let (log, _guard) = common::Log::start();
+    for (query, expected) in [
+        ("?code=K7QM-3XWD-9FHT", &[1][..]),
+        // As the landing page reads what somebody types.
+        ("?code=k7qm3xwd9fht", &[1]),
+        ("?code=+K7QM+3XWD+9FHT+", &[1]),
+        ("?code=k7qm%E2%80%933xwd%E2%80%939fht", &[1]),
+        ("?code=K7QM-3XWD-9FHT&kind=idea&page=2&sort=sent", &[1]),
+        ("?code=K7QM-3XWD-9FHT&kind=bug", &[]),
+        ("?code=2222-2222-2222", &[]),
+        // No codes: a part of one, one letter more, a letter that no code has, and nothing that a code can have.
+        ("?code=K7QM-3XWD-9FH", &[]),
+        ("?code=K7QM-3XWD-9FHTT", &[]),
+        ("?code=K7QM-3XWD-9FHI", &[]),
+        ("?code=%25", &[]),
+        ("?code=---", &[]),
+        ("?code=+", &[2, 1]),
+    ] {
+        assert_eq!(inbox.found(query).await, expected, "{query}");
+    }
+
+    let part = inbox.get("/admin/feedback?code=K7QM", &inbox.editor).await;
+    assert!(part.has("Tidak ada baris yang cocok dengan filter ini."));
+    let path = "/admin/feedback?code=k7qm3xwd9fht";
+    let page = inbox.get(path, &inbox.editor).await;
+    check_page(&page, path);
+    assert!(page.has(r#"name="code" type="search" value="k7qm3xwd9fht""#));
+    let away = cms::router(no_database().await, inbox.auth.config(&[]));
+    assert_eq!(http::get(&away, path, &inbox.editor).await.status, 503);
+    let lines = json!(log.take()).to_string();
+    assert!(lines.contains("the database does not answer"), "{lines}");
+    assert!(!lines.to_uppercase().contains("K7QM"), "{lines}");
     inbox.db.drop().await;
 }
