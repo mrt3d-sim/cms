@@ -80,6 +80,8 @@ struct Around {
     /// The kind of an item here.
     list: Kind,
     is_cell: bool,
+    /// The line breaks of a text are seen here.
+    is_pre: bool,
     bold: bool,
     italic: bool,
     href: Option<Arc<str>>,
@@ -91,6 +93,7 @@ impl Default for Around {
             kind: Kind::Paragraph,
             list: Kind::Bullet,
             is_cell: false,
+            is_pre: false,
             bold: false,
             italic: false,
             href: None,
@@ -107,10 +110,10 @@ struct Reader {
     is_own: bool,
 }
 
-const SKIPPED: [&str; 24] = [
-    "audio", "button", "canvas", "embed", "head", "iframe", "img", "input", "link", "math", "meta",
-    "noscript", "object", "picture", "script", "select", "style", "svg", "template", "textarea",
-    "title", "video", "wbr", "xml",
+const SKIPPED: [&str; 25] = [
+    "audio", "button", "canvas", "del", "embed", "head", "iframe", "img", "input", "link", "math",
+    "meta", "noscript", "object", "picture", "script", "select", "style", "svg", "template",
+    "textarea", "title", "video", "wbr", "xml",
 ];
 
 const BLOCKS: [&str; 44] = [
@@ -164,9 +167,27 @@ impl Reader {
     fn all(&mut self, pieces: &[Piece], around: &Around) {
         for piece in pieces {
             match piece {
+                Piece::Text(text) if around.is_pre => {
+                    for (i, line) in text.split('\n').enumerate() {
+                        if i > 0 {
+                            self.line_break(around);
+                        }
+                        self.text(line, around);
+                    }
+                }
                 Piece::Text(text) => self.text(text, around),
                 Piece::Element(element) => self.element(element, around.clone()),
             }
+        }
+    }
+
+    fn line_break(&mut self, around: &Around) {
+        match around.kind {
+            // The place of a caret in an empty row.
+            _ if self.is_exact => {}
+            Kind::Paragraph | Kind::Quote if !around.is_cell => self.is_open = false,
+            // One item and one heading are one line.
+            _ => self.text(" ", around),
         }
     }
 
@@ -217,14 +238,7 @@ impl Reader {
         }
         let is_block = BLOCKS.contains(&tag);
         if tag == "br" {
-            match around.kind {
-                // The place of a caret in an empty row.
-                _ if self.is_exact => {}
-                Kind::Paragraph | Kind::Quote if !around.is_cell => self.is_open = false,
-                // One item and one heading are one line.
-                _ => self.text(" ", &around),
-            }
-            return;
+            return self.line_break(&around);
         }
         match tag {
             "b" | "strong" => around.bold = true,
@@ -242,6 +256,7 @@ impl Reader {
             "ol" => (around.list, around.kind) = (Kind::Number, Kind::Number),
             "li" => around.kind = around.list,
             "blockquote" if around.kind == Kind::Paragraph => around.kind = Kind::Quote,
+            "pre" => around.is_pre = true,
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                 let level = tag[1..].parse().unwrap_or(6);
                 around.kind = Kind::Heading(element.own_level.unwrap_or(level));
@@ -255,6 +270,9 @@ impl Reader {
         }
         if let Some(italic) = style.italic {
             around.italic = italic;
+        }
+        if let Some(is_pre) = style.is_pre {
+            around.is_pre = is_pre;
         }
         // A row of a table is one line.
         let is_cell = matches!(tag, "td" | "th");
@@ -283,6 +301,7 @@ impl Reader {
 struct Style {
     bold: Option<bool>,
     italic: Option<bool>,
+    is_pre: Option<bool>,
     is_hidden: bool,
     /// Word writes an item of a list as a paragraph.
     is_item: bool,
@@ -292,14 +311,27 @@ impl Style {
     fn of(style: &str) -> Self {
         let mut found = Self::default();
         for (name, value) in style.split(';').filter_map(|rule| rule.split_once(':')) {
-            let value = value.trim().to_ascii_lowercase();
-            match (name.trim().to_ascii_lowercase().as_str(), value.as_str()) {
+            let value = value.to_ascii_lowercase();
+            let value = value.trim().trim_end_matches("!important").trim_end();
+            match (name.trim().to_ascii_lowercase().as_str(), value) {
                 ("font-weight", "bold" | "bolder") => found.bold = Some(true),
                 ("font-weight", "normal" | "lighter") => found.bold = Some(false),
                 ("font-weight", number) => {
                     found.bold = number.parse::<u16>().ok().map(|number| number >= 600);
                 }
-                ("font-style", value) => found.italic = Some(value != "normal"),
+                // Many a page has `inherit` everywhere, which says nothing here.
+                ("font-style", "normal" | "initial") => found.italic = Some(false),
+                ("font-style", value) if value == "italic" || value.starts_with("oblique") => {
+                    found.italic = Some(true);
+                }
+                ("white-space" | "white-space-collapse", "normal" | "nowrap" | "collapse") => {
+                    found.is_pre = Some(false);
+                }
+                ("white-space" | "white-space-collapse", value)
+                    if value.starts_with("pre") || value == "break-spaces" =>
+                {
+                    found.is_pre = Some(true);
+                }
                 // `mso-list: ignore` is the sign or the number that Word writes before an item.
                 ("display", "none") | ("visibility", "hidden") | ("mso-hide", "all") => {
                     found.is_hidden = true;
@@ -477,6 +509,24 @@ style='font-family:Symbol'><span style='mso-list:Ignore'>·<span style='font:7.0
                 "**a**b",
             ),
             ("&lt;b>a&lt;/b> # b", "<b>a</b> # b"),
+            (
+                "<p style=\"font-style: inherit\">a <i style=\"font-style: initial\">b</i></p>",
+                "a b",
+            ),
+            (
+                "<span style=\"font-weight: bold !important; font-style: oblique 10deg\">a</span>",
+                "***a***",
+            ),
+            ("a <del>b</del><ins>c</ins>", "a c"),
+            ("<pre>a\n\n  <b>b\nc</b> d</pre>", "a\n\n**b**\n\n**c** d"),
+            (
+                "<div style=\"white-space: pre-wrap\">a\nb<p style=\"white-space: normal\">c\nd</p></div>",
+                "a\n\nb\n\nc d",
+            ),
+            (
+                "<ul style=\"white-space-collapse: preserve\"><li>a\nb</li></ul>",
+                "- a b",
+            ),
         ] {
             assert_eq!(after(html), markdown, "{html}");
         }
