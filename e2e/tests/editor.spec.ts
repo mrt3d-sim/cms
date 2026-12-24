@@ -147,6 +147,12 @@ test('a link is for the word at the caret, with an address that the site allows'
   await address.fill('https://example.org/a');
   await box.getByRole('button', { name: 'Pasang tautan' }).click();
   await expect(markdown).toHaveValue('lihat [masukayn](https://example.org/a)x di sini');
+  // Other words in the place of its words are still the link.
+  for (let i = 0; i < 8; i++) await press('Shift+ArrowLeft');
+  await type('umpan balij');
+  await press('Backspace');
+  await type('k');
+  await expect(markdown).toHaveValue('lihat [umpan balik](https://example.org/a)x di sini');
   // Nothing happens to the text when somebody thinks again.
   await tool('Tautan').click();
   await address.fill('/lain');
@@ -155,10 +161,10 @@ test('a link is for the word at the caret, with an address that the site allows'
   await expect(text).toBeFocused();
   await tool('Tautan').click();
   await box.getByRole('button', { name: 'Batal' }).click();
-  await expect(markdown).toHaveValue('lihat [masukayn](https://example.org/a)x di sini');
+  await expect(markdown).toHaveValue('lihat [umpan balik](https://example.org/a)x di sini');
   await tool('Tautan').click();
   await box.getByRole('button', { name: 'Hapus tautan' }).click();
-  await expect(markdown).toHaveValue('lihat masukaynx di sini');
+  await expect(markdown).toHaveValue('lihat umpan balikx di sini');
 });
 
 test('every step can be taken back and made again', async ({ cms }) => {
@@ -247,6 +253,10 @@ test('a paste leaves words, headings, lists, bold, italic and links, and no HTML
   await clipboard(text, 'paste', { 'text/html': 'x <strong>y</strong>' });
   await type('z');
   await expect(markdown).toHaveValue(lines('\\# satu', '<b>dua</bx **yz**>'));
+  // A picture has no words, and takes none away.
+  await press('ControlOrMeta+a');
+  await clipboard(text, 'paste', { 'text/html': '<img src="x">' });
+  await expect(markdown).toHaveValue(lines('\\# satu', '<b>dua</bx **yz**>'));
 });
 
 test('what is copied or cut here comes back as it was', async ({ cms }) => {
@@ -274,11 +284,61 @@ test('what is copied or cut here comes back as it was', async ({ cms }) => {
   await expect(markdown).toHaveValue(`${all}.`);
 });
 
+test('a text that is dropped gets in where it falls, and so do words that the browser writes itself', async ({ cms }) => {
+  const { text, markdown, type } = await empty(cms);
+  await type('satu dua');
+  // Made up: a test can drag a text in every browser, but not dictate one.
+  const isLeftToBrowser = await text.evaluate((element) => {
+    const words = element.querySelector('p')?.firstChild;
+    if (!words) throw new Error('there is no text');
+    const dataTransfer = new DataTransfer();
+    dataTransfer.setData('text/html', '<h1>x <i>y</i></h1>');
+    const range = new StaticRange({ startContainer: words, startOffset: 5, endContainer: words, endOffset: 5 });
+    const event = new InputEvent('beforeinput', { inputType: 'insertFromDrop', bubbles: true, cancelable: true });
+    // WebKit takes neither from the constructor.
+    Object.defineProperties(event, { dataTransfer: { value: dataTransfer }, getTargetRanges: { value: () => [range] } });
+    return element.dispatchEvent(event);
+  });
+  expect(isLeftToBrowser).toBe(false);
+  await expect(markdown).toHaveValue('satu x *y*dua');
+  const isDictated = await text.evaluate((element) => {
+    const isLeftToBrowser = element.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, cancelable: true }));
+    element.querySelector('p')?.append(' tiga');
+    element.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    return isLeftToBrowser;
+  });
+  expect(isDictated).toBe(true);
+  await expect(markdown).toHaveValue('satu x *y*dua tiga');
+});
+
+test('what somebody types before the editor runs goes on in it', async ({ cms }) => {
+  const page = await cms.signIn('owner');
+  let run = (): void => undefined;
+  const isTime = new Promise<void>((resolve) => {
+    run = resolve;
+  });
+  await page.route('**/*.wasm', async (route) => {
+    await isTime;
+    await route.continue();
+  });
+  await page.goto(EDIT, { waitUntil: 'domcontentloaded' });
+  const field = page.locator('[name="intro.id"]');
+  await field.fill('**satu** tiga');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft');
+  await page.keyboard.type('dua');
+  run();
+  await expect(page.locator('.rich-edit[id="intro.id"]')).toBeFocused();
+  await page.keyboard.type(' ');
+  await expect(field).toHaveValue('**satu** dua tiga');
+});
+
 test('the form around it works as before: label, counter, warning, problems and saving', async ({ cms }) => {
   const { page, text, box, markdown, tool, type, press } = await empty(cms);
   const other = page.locator('[name="intro.en"]');
   const english = await other.inputValue();
   await expect(page.locator('#rich-hint')).toBeHidden();
+  // A browser that translates the page leaves the text alone.
+  await expect(text).toHaveAttribute('translate', 'no');
   await type('Tidak ');
   await tool('Tebal').click();
   await type('resmi');
@@ -364,7 +424,7 @@ test('a character that is composed gets in once', async ({ cms, browserName }) =
 
 test('light, dark and on a phone: nothing serious for axe, nothing too wide, and a picture', async ({ cms }, info) => {
   test.slow();
-  const { page, text, box, tool, press } = await empty(cms);
+  const { page, text, box, tool, type, press } = await empty(cms);
   await clipboard(text, 'paste', {
     'text/html': `<h2>Cara membaca model ini</h2><p>Kereta, penumpang, dan gangguan di layar adalah <strong>hasil simulasi</strong>. Denah stasiunnya digambar dari <a href="https://jakartamrt.co.id/id">sumber publik</a>.</p>
       <h3>Yang dapat dicoba</h3><ul><li>Berkeliling dengan <em>kamera orbit</em></li><li>Melihat setiap lantai</li></ul><ol><li>Pilih lantai</li><li>Pilih kamera</li></ol><blockquote>Ini konsep buatan satu orang.</blockquote>`,
@@ -399,10 +459,18 @@ test('light, dark and on a phone: nothing serious for axe, nothing too wide, and
   await press('Escape');
   const long = Array.from({ length: 40 }, (_, i) => `<p>Baris ${i + 1}</p>`).join('');
   await clipboard(text, 'paste', { 'text/html': long });
-  await expect(text.getByText('Baris 40')).toBeInViewport({ ratio: 1 });
-  await expect(tool('Tebal')).toBeInViewport({ ratio: 1 });
-  expect(await tool('Tebal').evaluate((button) => {
-    const { x, y, width, height } = button.getBoundingClientRect();
-    return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
-  })).toBe(true);
+  const isSeen = (one: Locator): Promise<boolean> =>
+    one.evaluate((element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    });
+  expect(await isSeen(text.getByText('Baris 40'))).toBe(true);
+  expect(await isSeen(tool('Tebal'))).toBe(true);
+  // On a phone held sideways it scrolls with the text, and leaves room for the line that somebody types.
+  await page.setViewportSize({ width: 844, height: 390 });
+  await text.getByText('Baris 20').click();
+  await press('End');
+  await type(' di sini');
+  expect(await isSeen(text.getByText('Baris 20 di sini'))).toBe(true);
+  await look('phone-wide');
 });
