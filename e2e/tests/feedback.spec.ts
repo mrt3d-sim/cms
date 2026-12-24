@@ -35,14 +35,17 @@ test('an entry is sent, read, answered, published and deleted', async ({ cms, re
   await page.getByRole('link', { name: 'Contoh pesan <b>baris dua</b>' }).click();
   // As it was typed: the line break shows, and the tag is text.
   expect(await page.locator('.as-typed').innerText()).toBe(message);
-  await expect(page.getByText('Concourse')).toBeVisible();
+  // The same word in both languages, and one of the two is hidden.
+  await expect(page.getByText('Concourse').filter({ visible: true })).toHaveCount(1);
 
   await hydrated(page);
   await choose(page, page.locator('#status'), 'Akan dikerjakan');
-  await page.locator('#note').fill('Contoh catatan');
+  const note = 'A & B <c> &amp; d';
+  await page.locator('#note').fill(note);
   await page.getByRole('button', { name: 'Simpan status dan catatan' }).click();
   await expect(page.locator('.toast')).toContainText('Status dan catatan disimpan.');
-  await expect(page.locator('#note')).toHaveValue('Contoh catatan');
+  await hydrated(page);
+  await expect(page.locator('#note')).toHaveValue(note);
   expect(await state()).toMatchObject({ status: 'planned', published: false });
   expect(await published()).toEqual([]);
 

@@ -1212,6 +1212,7 @@ async fn who_may_do_what_in_the_inbox() {
             403
         );
     }
+    let save = [("seen", page.hidden("seen")), save[0], save[1]];
     assert_eq!(inbox.post(&path, &inbox.editor, &save).await.status, 303);
     let read = Some(("read".to_owned(), String::new(), false));
     assert_eq!(inbox.stored(id).await, read);
@@ -1342,9 +1343,13 @@ async fn a_state_and_a_note_are_saved_and_no_typed_text_is_lost() {
     };
     let id = inbox.insert(&new("a")).await;
     let path = format!("/admin/feedback/{id}");
-    let save = async |status: &str, note: &str| {
-        let sent = [("status", status), ("note", note)];
+    let post = async |seen: &str, status: &str, note: &str| {
+        let sent = [("seen", seen), ("status", status), ("note", note)];
         inbox.post(&path, &inbox.editor, &sent).await
+    };
+    let save = async |status: &str, note: &str| {
+        let page = inbox.get(&path, &inbox.editor).await;
+        post(page.hidden("seen"), status, note).await
     };
     let answer = save("planned", " satu\r\n\tdua\0 </textarea><b>\r\n").await;
     let back = format!("{path}?done=saved");
@@ -1364,8 +1369,8 @@ async fn a_state_and_a_note_are_saved_and_no_typed_text_is_lost() {
     let longest = "😀".repeat(2000);
     assert_eq!(save("done", &longest).await.status, 303);
     assert_eq!(inbox.stored(id).await.unwrap().1, longest);
-    let refused = save("read", &format!("{longest}!")).await;
-    assert_eq!(refused.status, 400);
+    let refused = post("old", "read", &format!("{longest}!")).await;
+    assert_eq!((refused.status, refused.hidden("seen")), (400, "old"));
     assert!(refused.has(&format!("{longest}!</textarea>")) && refused.has("Terlalu panjang."));
     assert!(
         refused.has(r#"<option value="read" selected"#),
@@ -1373,6 +1378,18 @@ async fn a_state_and_a_note_are_saved_and_no_typed_text_is_lost() {
         refused.body
     );
     assert_eq!(inbox.stored(id).await.unwrap().0, "done");
+
+    // Somebody else was faster: nothing is lost, and the page has both notes.
+    let old = inbox.get(&path, &inbox.editor).await;
+    assert_eq!(save("done", "catatan satu").await.status, 303);
+    let conflict = post(old.hidden("seen"), "read", "catatan dua").await;
+    assert_eq!(conflict.status, 409);
+    assert!(conflict.has("Orang lain baru saja mengubah") && conflict.has(">catatan satu</p>"));
+    assert!(conflict.has("catatan dua</textarea>"), "{}", conflict.body);
+    assert_eq!(inbox.stored(id).await.unwrap().1, "catatan satu");
+    let again = post(conflict.hidden("seen"), "read", "catatan dua").await;
+    assert_eq!(again.status, 303);
+    assert_eq!(inbox.stored(id).await.unwrap().1, "catatan dua");
 
     assert_eq!(save("spam", "").await.status, 400);
     let nowhere = inbox

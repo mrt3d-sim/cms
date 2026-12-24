@@ -20,8 +20,8 @@ use super::{
     releases::refused,
     table::{List, ListState, Sort, column, list, when},
     ui::{
-        self, Header, Kind, asking_link, button, chip, described_by, header, in_textarea, notice,
-        section_head, toast,
+        self, Header, Kind, asking_link, button, chip, described_by, header, hidden, in_textarea,
+        notice, section_head, toast,
     },
 };
 use crate::{
@@ -154,8 +154,7 @@ fn index_view(state: &ListState<By>, rows: Vec<Entry>, total: i32, deleted: bool
             }),
             column(t("column.rating"), |entry: &Entry| {
                 or_none(entry.rating.map(|rating| rating.to_string().into_any()))
-            })
-            .numeric(),
+            }),
             column(t("column.status"), |entry: &Entry| {
                 status_chip(&entry.status)
             }),
@@ -258,7 +257,14 @@ pub async fn show(
         "take-back" if !is_published => Some(t("feedback.done.taken_back")),
         _ => None,
     };
-    entry_page(&user, entry, StatusCode::OK, done).await
+    entry_page(&user, entry, StatusCode::OK, done, None).await
+}
+
+/// What the form starts with: what is stored, or what was typed and could not be saved.
+struct Form {
+    seen: String,
+    status: String,
+    note: String,
 }
 
 async fn entry_page(
@@ -266,6 +272,7 @@ async fn entry_page(
     entry: Entry,
     status: StatusCode,
     done: Option<Localized>,
+    typed: Option<Form>,
 ) -> Response {
     let of = Page {
         status,
@@ -274,10 +281,15 @@ async fn entry_page(
         user: Some(user),
     };
     let may_moderate = user.can(MODERATE);
-    page(of, move || entry_view(&entry, may_moderate, done)).await
+    page(of, move || entry_view(&entry, may_moderate, done, typed)).await
 }
 
-fn entry_view(entry: &Entry, may_moderate: bool, done: Option<Localized>) -> AnyView {
+fn entry_view(
+    entry: &Entry,
+    may_moderate: bool,
+    done: Option<Localized>,
+    typed: Option<Form>,
+) -> AnyView {
     let link = |kind, action: Action| asking_link(kind, action.address(entry.id), action.submit());
     let actions = may_moderate.then(|| {
         let public = match (entry.published_at, entry.public_ok) {
@@ -291,6 +303,21 @@ fn entry_view(entry: &Entry, may_moderate: bool, done: Option<Localized>) -> Any
         let why = view! { <p>{tr("feedback.no_consent.body")}</p> };
         notice("info", t("feedback.no_consent.title"), why)
     });
+    // What was typed and is not too long was refused because somebody else saved in the meantime.
+    let changed = typed
+        .as_ref()
+        .is_some_and(|form| length(&form.note) <= TEXT_LIMIT);
+    let changed = changed.then(|| {
+        let note = (!entry.note.is_empty()).then(|| entry.note.clone().into_any());
+        let stored =
+            view! { <p>{tr("feedback.changed.body")}</p> <p class="as-typed">{or_none(note)}</p> };
+        notice("crit", t("feedback.changed.title"), stored)
+    });
+    let form = typed.unwrap_or_else(|| Form {
+        seen: entry.seen.clone(),
+        status: entry.status.clone(),
+        note: entry.note.clone(),
+    });
     let head = Header {
         above: vec![(PATH.into(), t("title.feedback"))],
         title: title_of(entry.id),
@@ -301,10 +328,11 @@ fn entry_view(entry: &Entry, may_moderate: bool, done: Option<Localized>) -> Any
     view! {
         {done.map(toast)}
         {header(head)}
+        {changed}
         {no_consent}
         {sent_view(entry)}
         {place_view(entry)}
-        {answer_form(entry)}
+        {answer_form(entry.id, form)}
     }
     .into_any()
 }
@@ -370,20 +398,19 @@ fn camera_words(camera: &str) -> Localized {
         .with("towards", same(towards.join(", ")))
 }
 
-fn answer_form(entry: &Entry) -> AnyView {
+fn answer_form(id: i32, form: Form) -> AnyView {
     let states = STATES.map(|state| (state.to_owned(), t(&format!("feedback_state.{state}"))));
     let status = view! {
         <Select
             id="status".into()
             name="status".into()
-            value=entry.status.clone()
+            value=form.status
             options=states.to_vec()
             wrong=false
             described_by=described_by("status", true, &[])
         />
     };
-    // What is stored is never too long, so this is what was typed and refused.
-    let too_long = length(&entry.note) > TEXT_LIMIT;
+    let too_long = length(&form.note) > TEXT_LIMIT;
     let errors = too_long.then(|| t("rule.too_long").with("max", TEXT_LIMIT));
     let errors: Vec<_> = errors.into_iter().collect();
     let note = view! {
@@ -395,14 +422,15 @@ fn answer_form(entry: &Entry) -> AnyView {
             aria-invalid=too_long.then_some("true")
             aria-describedby=described_by("note", true, &errors)
         >
-            {in_textarea(&entry.note)}
+            {in_textarea(&form.note)}
         </textarea>
     };
     let status_hint = Some(t("feedback.status_hint"));
     let note_hint = Some(t("feedback.note_hint"));
     view! {
         {section_head(t("feedback.answer"), None, None)}
-        <form class="card form" method="post" action=path_of(entry.id) novalidate>
+        <form class="card form" method="post" action=path_of(id) novalidate>
+            {hidden([("seen", form.seen)])}
             {ui::field("status".into(), t("column.status"), status_hint, &[], status.into_any())}
             {ui::field("note".into(), t("column.note"), note_hint, &errors, note.into_any())}
             <div class="actions">{button(Kind::Primary, None, t("feedback.save"))}</div>
@@ -436,26 +464,34 @@ pub async fn save(
     let note = sent.one("note").replace("\r\n", "\n");
     let note = note.replace(|c: char| c.is_control() && c != '\n', " ");
     let note = note.trim().to_owned();
+    let seen = sent.one("seen");
     if length(&note) > TEXT_LIMIT {
         return match load(&app, id, &reader).await {
             Ok(entry) => {
-                // The same page, with what was typed.
-                let entry = Entry {
-                    status,
-                    note,
-                    ..entry
-                };
-                entry_page(&user, entry, StatusCode::BAD_REQUEST, None).await
+                let typed = Some(Form { seen, status, note });
+                entry_page(&user, entry, StatusCode::BAD_REQUEST, None, typed).await
             }
             Err(answer) => answer,
         };
     }
-    match answer(feedback::save(&app.pool, id, &status, &note, &reader)).await {
+    match answer(feedback::save(
+        &app.pool, id, &seen, &status, &note, &reader,
+    ))
+    .await
+    {
         Some(true) => {
             tracing::info!(id, status, login = reader.login(), "feedback answered");
             Redirect::to(&format!("{address}?done=saved")).into_response()
         }
-        Some(false) => failed("not_found").await,
+        Some(false) => match load(&app, id, &reader).await {
+            Ok(entry) => {
+                // The page shows what is stored now, so the next try may replace it.
+                let seen = entry.seen.clone();
+                let typed = Some(Form { seen, status, note });
+                entry_page(&user, entry, StatusCode::CONFLICT, None, typed).await
+            }
+            Err(answer) => answer,
+        },
         None => send_again("unavailable", Some(&user), address, sent.0).await,
     }
 }
@@ -480,7 +516,7 @@ pub async fn confirm(
     };
     if action == Action::Publish && !entry.public_ok {
         // The entry says why it cannot be published.
-        return entry_page(&user, entry, StatusCode::CONFLICT, None).await;
+        return entry_page(&user, entry, StatusCode::CONFLICT, None, None).await;
     }
     let name = action.name();
     let question = Question {
@@ -546,7 +582,7 @@ pub async fn act(
         }
         // It is gone, or its sender did not agree, and then the entry says so.
         Some(false) => match load(&app, id, &reader).await {
-            Ok(entry) => entry_page(&user, entry, StatusCode::CONFLICT, None).await,
+            Ok(entry) => entry_page(&user, entry, StatusCode::CONFLICT, None, None).await,
             Err(answer) => answer,
         },
         None => failed("unavailable").await,

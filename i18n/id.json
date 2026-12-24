@@ -692,6 +692,8 @@
   "feedback.status_hint": "Pengirim dapat melihat status ini dengan kodenya.",
   "feedback.note_hint": "Hanya untuk orang di admin ini. Pengirim tidak dapat melihatnya.",
   "feedback.save": "Simpan status dan catatan",
+  "feedback.changed.title": "Orang lain baru saja mengubah masukan ini",
+  "feedback.changed.body": "Yang Anda tulis belum disimpan dan masih ada di formulir di bawah. Simpan lagi untuk mengganti catatan yang tersimpan sekarang:",
   "feedback.done.saved": "Status dan catatan disimpan.",
   "feedback.done.published": "Masukan ini sekarang tampil di halaman depan.",
   "feedback.done.taken_back": "Masukan ini tidak lagi tampil di halaman depan.",

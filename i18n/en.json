@@ -692,6 +692,8 @@
   "feedback.status_hint": "The sender can see this status with their code.",
   "feedback.note_hint": "Only for people in this admin. The sender cannot see it.",
   "feedback.save": "Save status and note",
+  "feedback.changed.title": "Somebody else has just changed this feedback",
+  "feedback.changed.body": "What you wrote is not saved yet and is still in the form below. Save again to replace the note that is stored now:",
   "feedback.done.saved": "Status and note saved.",
   "feedback.done.published": "This entry is now on the landing page.",
   "feedback.done.taken_back": "This entry is no longer on the landing page.",

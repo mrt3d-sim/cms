@@ -395,13 +395,15 @@ pub struct Entry {
     pub view: View,
     pub status: String,
     pub note: String,
+    /// Of the state and the note, to notice that somebody else changed them.
+    pub seen: String,
     pub sent_at: OffsetDateTime,
     pub published_at: Option<OffsetDateTime>,
 }
 
 /// Of an entry, for everybody who reads one: that there is an address, but not which.
 const COLUMNS: &str = "id, reference, kind, app, message, rating, name, email IS NOT NULL AS has_email, public_ok, lang,
-     floor, camera, sim_time, version, status, note, sent_at, published_at";
+     floor, camera, sim_time, version, status, note, md5(status || note) AS seen, sent_at, published_at";
 
 /// Its number and its code. `reference` makes a code, and another one when an entry has that already.
 pub async fn insert(
@@ -518,20 +520,24 @@ pub async fn entry(pool: &PgPool, id: i32, reader: &Reader) -> Result<Option<Ent
         .await
 }
 
-/// Whether the entry is there. shortcut: the last save wins, a check of what was seen when more than two people answer.
+/// `false`: the entry is gone, or it no longer has the state and the note that were `seen`.
 pub async fn save(
     pool: &PgPool,
     id: i32,
+    seen: &str,
     status: &str,
     note: &str,
     _: &Reader,
 ) -> Result<bool, sqlx::Error> {
-    let saved = sqlx::query("UPDATE cms.feedback SET status = $2, note = $3 WHERE id = $1")
-        .bind(id)
-        .bind(status)
-        .bind(note)
-        .execute(pool)
-        .await?;
+    let saved = sqlx::query(
+        "UPDATE cms.feedback SET status = $3, note = $4 WHERE id = $1 AND md5(status || note) = $2",
+    )
+    .bind(id)
+    .bind(seen)
+    .bind(status)
+    .bind(note)
+    .execute(pool)
+    .await?;
     Ok(saved.rows_affected() == 1)
 }
 
