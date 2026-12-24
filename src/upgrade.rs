@@ -203,6 +203,8 @@ fn upgrade(
                     .position(|f| f.station_id == station.station_id);
                 place.map_or_else(|| Body::empty(document), |i| Body::Station(facts.remove(i)))
             }
+            // Version 1 had none, so `web` showed its own, as with a bundle of version 2 without pages.
+            Body::Page(_) => seed.clone(),
             seed => {
                 let is_complete = wrong.is_some_and(|wrong| wrong.is_empty());
                 let base = now.filter(|_| is_complete).unwrap_or(seed);
@@ -356,6 +358,7 @@ mod tests {
                 Body::Links(cards) => cards.retain(|card| card.key != "viewer"),
                 Body::Order(chapters) => chapters.reverse(),
                 Body::Footer(footer) => footer.groups[0].links.clear(),
+                Body::Page(page) => page.title.id = "Judul".into(),
                 _ => {}
             }
         }
@@ -384,6 +387,8 @@ mod tests {
         assert_eq!(page.0["meta.title"].id, "Judul");
         assert_eq!(page.0["jump.label"].id, "Di halaman ini");
         assert_ne!(page.0["notFound.title"].id, "Hilang");
+        // Restoring an old release publishes no page that somebody is still writing.
+        assert_eq!(body(&new, "page.about"), &Body::empty("page.about"));
         let seed = seed();
         // An incomplete footer is not taken over, and a card that version 1 has is there again; the note is of version 1.
         let (Body::Footer(footer), Body::Footer(seed)) =

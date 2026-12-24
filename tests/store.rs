@@ -294,12 +294,27 @@ async fn a_page_has_a_draft_and_a_place_in_the_bundle_only_after_a_change() {
     };
     assert_eq!(revs().await, [0, 0]);
 
+    // Saved as it is, or changed and changed back, it goes on following the texts of `web`.
+    let stored = async || -> String {
+        let of_page = "SELECT body::text FROM cms.drafts WHERE document = 'page.about'";
+        sqlx::query_scalar(of_page).fetch_one(&pool).await.unwrap()
+    };
     let editor = auth.editor("a", "page.about").await;
-    let mut page = serde_json::to_value(Body::empty("page.about")).unwrap();
+    let same = serde_json::to_value(Body::empty("page.about")).unwrap();
+    let mut page = same.clone();
     page["title"]["en"] = "Another title".into();
-    let page = page.to_string();
-    let saved = store::save_draft(&pool, 0, &page, &editor).await;
-    assert_eq!(saved.unwrap(), 1);
+    for (rev, page) in [&same, &page, &same].into_iter().enumerate() {
+        let saved = store::save_draft(&pool, rev as i32, &page.to_string(), &editor).await;
+        assert_eq!(saved.unwrap(), rev as i32 + 1);
+        assert_eq!(stored().await == "{}", page == &same);
+        let drafts = store::load_drafts(&pool).await.unwrap();
+        let draft = drafts.iter().find(|d| d.document == "page.about").unwrap();
+        assert_eq!(serde_json::to_value(&draft.body).unwrap(), *page);
+    }
+    assert_eq!(store::draft_bundle(&pool).await.unwrap(), SEED);
+
+    let saved = store::save_draft(&pool, 3, &page.to_string(), &editor).await;
+    assert_eq!(saved.unwrap(), 4);
     let publisher = auth.publisher("a").await;
     assert_eq!(store::publish(&pool, None, &publisher).await.unwrap(), 2);
     let release = store::latest_release(&pool).await.unwrap().unwrap();
@@ -310,7 +325,8 @@ async fn a_page_has_a_draft_and_a_place_in_the_bundle_only_after_a_change() {
     // The first release has no page: its texts were those of `web`.
     let restorer = auth.restorer("b").await;
     assert_eq!(store::restore(&pool, 1, None, &restorer).await.unwrap(), 3);
-    assert_eq!(revs().await, [2, 0]);
+    assert_eq!(revs().await, [5, 0]);
+    assert_eq!(stored().await, "{}");
     assert_eq!(store::draft_bundle(&pool).await.unwrap(), SEED);
     db.drop().await;
 }
