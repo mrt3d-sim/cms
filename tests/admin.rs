@@ -12,7 +12,11 @@ use axum::{
     body::Body,
     http::{HeaderMap, Request, header},
 };
-use cms::{auth::Publisher, content::TEXTS, store};
+use cms::{
+    auth::Publisher,
+    content::{self, PageText, TEXTS},
+    store,
+};
 use common::{
     OLD_SEED, SEED, TestDb,
     auth::{FakeAuth, ISSUER, claims, cookie, session, signed},
@@ -110,6 +114,12 @@ async fn every_page_needs_a_session_and_has_the_safe_headers() {
         ("/admin/content/app_links/edit", 200),
         ("/admin/content/footer", 200),
         ("/admin/content/footer/edit", 200),
+        ("/admin/content/page.about", 200),
+        ("/admin/content/page.about/edit", 200),
+        ("/admin/content/page.accessibility", 200),
+        ("/admin/content/page.accessibility/edit", 200),
+        ("/admin/content/page.other", 404),
+        ("/admin/revisions/page.about/1", 404),
         ("/admin/revisions/footer/1", 200),
         ("/admin/station-facts/hero", 404),
         ("/admin/publish", 200),
@@ -854,6 +864,93 @@ async fn the_navbar_the_story_and_the_footer_are_edited_in_their_forms() {
         .cloned()
         .collect();
     assert_eq!(post(app, footer, &site.editor, &broken).await.status, 400);
+    site.db.drop().await;
+}
+
+/// The form of a page of its own with the texts of `web`, and these in the place of some.
+fn page_form(document: &str, rev: i32, changes: &[(&str, &str)]) -> Vec<(String, String)> {
+    let content::Body::Page(page) = content::Body::empty(document) else {
+        panic!("{document} is no page")
+    };
+    let mut form = vec![("rev".to_owned(), rev.to_string())];
+    for (path, text) in page.texts(document) {
+        let text = match text {
+            PageText::Plain(text, _) => text.clone(),
+            PageText::Rich(text) => text.markdown(),
+        };
+        form.push((format!("{path}.id"), text.id));
+        form.push((format!("{path}.en"), text.en));
+    }
+    for (name, value) in changes {
+        let field = form.iter_mut().find(|(field, _)| field == name).unwrap();
+        field.1 = (*value).to_owned();
+    }
+    form
+}
+
+/// CMS-17, without scripts: the form carries Markdown, and every other page shows the text itself.
+#[tokio::test]
+async fn a_page_is_written_as_markdown_and_shown_as_text() {
+    let Some(site) = site("admin_page").await else {
+        return;
+    };
+    let (app, editor) = (&site.app, &site.editor);
+    let (path, edit) = (
+        "/admin/content/page.about",
+        "/admin/content/page.about/edit",
+    );
+    let page = get(app, path, editor).await;
+    assert!(page.has("Never saved") && page.has("Complete") && !page.has("Changed since"));
+    let page = get(app, edit, editor).await;
+    assert!(page.has(r#"name="sections.changes.body.en""#) && page.has("- **24 Dec 2026**"));
+
+    // What a browser sends for the form as it is changes nothing.
+    let same = page_form("page.about", 0, &[]);
+    assert_eq!(post(app, edit, editor, &same).await.status, 303);
+    let page = get(app, "/admin/publish", &site.owner).await;
+    assert!(page.has("There is nothing to publish"));
+
+    let id = "# Judul\r\n\r\n1. **satu**\r\n2. [dua](https://example.org/dua)\r\n\r\n> [tiga](/masukan/)";
+    let form = page_form("page.about", 1, &[("intro.id", id)]);
+    let saved = post(app, edit, editor, &form).await;
+    assert_eq!(saved.header(header::LOCATION), format!("{edit}?saved=2"));
+    for path in [path, "/admin/revisions/page.about/2", "/admin/publish"] {
+        let page = get(app, path, &site.owner).await;
+        for part in [
+            "<strong>satu</strong>",
+            r#"<a href="https://example.org/dua">dua<"#,
+            "https://example.org/dua<",
+            "/masukan/",
+        ] {
+            assert!(page.has(part), "{path} {part}: {}", page.body);
+        }
+        // This service has no such page.
+        assert!(!page.has(r#"href="/masukan/""#), "{path}");
+    }
+    let page = get(app, "/admin/revisions/page.about/2", &site.owner).await;
+    assert!(page.has("Introduction") && page.has("Changed<"));
+
+    // A draft can have anything; it becomes neither HTML nor a link.
+    let id = "<img src=x onerror=alert(1)> [a](javascript:alert(2)) Tidak **resmi**";
+    let form = page_form("page.about", 2, &[("intro.id", id)]);
+    assert_eq!(post(app, edit, editor, &form).await.status, 303);
+    for path in [path, edit, "/admin/revisions/page.about/3"] {
+        let page = get(app, path, editor).await;
+        for part in ["<img src=x", r#"href="javascript"#] {
+            assert!(!page.has(part), "{path} {part}: {}", page.body);
+        }
+    }
+    let page = get(app, edit, editor).await;
+    for advice in [
+        "Mend the address of the link \u{201c}javascript:alert(2)\u{201d}",
+        "Remove HTML tags",
+        "Remove the word \u{201c}resmi\u{201d}",
+    ] {
+        assert!(page.has(advice), "{advice}");
+    }
+    assert!(page.has("&lt;img src=x onerror=alert(1)> [a](javascript:alert\\(2\\))"));
+    let page = get(app, "/admin/publish", &site.owner).await;
+    assert!(page.has(r##"href="/admin/content/page.about/edit#intro.id""##));
     site.db.drop().await;
 }
 

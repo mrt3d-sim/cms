@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
-    content::{Body, Footer, Link, Localized, StationFacts, TEXTS},
+    content::{Body, Footer, Link, Localized, PageText, StationFacts, TEXTS},
     validate::is_key,
 };
 
@@ -63,6 +63,14 @@ fn fields(document: &str, body: &Body) -> Vec<(Field, String)> {
         Body::Links(links) => found.links("links", None, links),
         Body::Order(chapters) => found.plain("chapters".into(), &chapters.join(", ")),
         Body::Footer(footer) => found.footer(footer),
+        Body::Page(page) => {
+            for (path, text) in page.texts(document) {
+                match text {
+                    PageText::Plain(text, _) => found.text(path, text),
+                    PageText::Rich(text) => found.text(path, &text.markdown()),
+                }
+            }
+        }
         Body::Station(station) => found.station(station),
     }
     found.0
@@ -326,6 +334,29 @@ mod tests {
         assert_ne!(last(footer("a/b", "c")), last(footer("a", "b/c")));
     }
 
+    #[test]
+    fn a_mark_and_an_address_are_changes() {
+        let body = |intro: &str| {
+            let json = format!(r#"{{"intro":{{"id":[{{"type":"paragraph","text":[{intro}]}}]}}}}"#);
+            Body::parse("page.about", &json).unwrap()
+        };
+        let plain = body(r#"{"text":"a"}"#);
+        for (other, value) in [
+            (body(r#"{"text":"a","bold":true}"#), "**a**"),
+            (body(r#"{"text":"a","href":"/b"}"#), "[a](/b)"),
+        ] {
+            assert_eq!(
+                diff("page.about", &plain, &other),
+                [Change {
+                    field: "intro".into(),
+                    language: Some("id"),
+                    old: Some("a".into()),
+                    new: Some(value.into()),
+                }]
+            );
+        }
+    }
+
     /// Every field counts: no two different documents may look the same.
     #[test]
     fn nothing_of_the_seed_is_left_out() {
@@ -335,6 +366,7 @@ mod tests {
                 .iter()
                 .filter(|((_, language), _)| language.is_some())
                 .count();
+            assert!(texts > 0 || document == "story_order", "{document}");
             assert_eq!(texts, json.matches("\"id\":").count() * 2, "{document}");
         }
     }

@@ -81,7 +81,8 @@ pub fn drafts(old: &[(String, String)]) -> Result<Vec<(&'static str, Option<Body
     }
     let changed = |document: &str, body: &Body| match old.iter().find(|(d, _)| d == document) {
         Some((_, json)) => to_value(body).ok() != from_str::<Value>(json).ok(),
-        None => true,
+        // Version 1 had no pages of their own: they keep the texts of `web`.
+        None => !matches!(body, Body::Page(_)),
     };
     Ok(upgrade(&texts, facts, &[])?
         .into_iter()

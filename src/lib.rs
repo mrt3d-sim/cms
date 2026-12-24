@@ -10,6 +10,7 @@
 pub mod content;
 mod icons;
 mod islands;
+pub mod rich;
 pub mod validate;
 
 #[cfg(feature = "ssr")]

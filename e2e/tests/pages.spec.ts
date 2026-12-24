@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import {
+  ABOUT,
   type Cms,
   DISCLAIMER_EN,
   DISCLAIMER_ID,
@@ -40,6 +41,11 @@ async function everyPage(page: Page, cms: Cms, look: (name: string) => Promise<v
     await page.goto(path);
     await look(path);
   }
+  await page.goto(`${ABOUT}/edit`);
+  await field(page, 'intro', 'id').fill('# Judul\n## Kecil\n- satu\n- [dua](https://example.org/)\n> **tiga**');
+  await page.locator('.bar .btn-primary').click();
+  await page.goto('/admin/revisions/page.about/1');
+  await look('two formatted texts compared');
   cms.sql(`INSERT INTO cms.feedback (reference, kind, app, message, rating, public_ok, lang, floor, sim_time)
     VALUES ('2222-2222-2222', 'bug', 'viewer', 'Contoh pesan', 4, true, 'id', 'concourse', 1798000000)`);
   for (const path of ['', '/1', '/1/delete']) {

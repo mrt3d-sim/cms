@@ -339,8 +339,10 @@ pub async fn restore(
         true => today,
         false => old.bundle,
     };
-    for (document, body) in &documents {
-        write_draft(&mut tx, document, body, restorer.login()).await?;
+    for ((document, body), (_, now)) in documents.iter().zip(&drafts) {
+        if !is_page_of_today(body, now) {
+            write_draft(&mut tx, document, body, restorer.login()).await?;
+        }
     }
     let id = insert_release(&mut tx, &bundle, restorer.login(), restorer.author()).await?;
     tx.commit().await?;
@@ -361,7 +363,9 @@ pub async fn import(pool: &PgPool, json: &[u8], publisher: &Publisher) -> Result
     let documents = upgrade::read_bundle(json, &[]).map_err(Error::Bundle)?;
     let bundle = to_bundle(&documents, today()).map_err(Error::Invalid)?;
     for (document, body) in &documents {
-        write_draft(&mut tx, document, body, publisher.login()).await?;
+        if !is_page_of_today(body, &Body::empty(document)) {
+            write_draft(&mut tx, document, body, publisher.login()).await?;
+        }
     }
     let id = insert_release(&mut tx, &bundle, publisher.login(), publisher.author()).await?;
     tx.commit().await?;
@@ -500,6 +504,12 @@ async fn begin_write(pool: &PgPool) -> Result<Transaction<'static, Postgres>, sq
         .execute(&mut *tx)
         .await?;
     Ok(tx)
+}
+
+/// A page of its own that would not change. It gets no draft then, so one that nobody has changed here keeps the texts
+/// of `web`, also when those change.
+fn is_page_of_today(body: &Body, now: &Body) -> bool {
+    matches!(body, Body::Page(_)) && body == now
 }
 
 /// Needs the lock of `begin_write`.

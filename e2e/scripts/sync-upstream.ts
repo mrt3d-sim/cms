@@ -10,6 +10,7 @@ const FILES = [
     from: resolve(root, '../platform/contracts/auth/proto/mrt3d/auth/v1/auth.proto'),
     to: resolve(root, 'proto/mrt3d/auth/v1/auth.proto'),
   },
+  { from: resolve(root, '../web/src/content/pages.json'), to: resolve(root, 'seed/pages.json') },
   ...['logo-light.png', 'logo-light.provenance.json', 'logo-dark.png', 'logo-dark.provenance.json'].map((name) => ({
     from: resolve(root, '../assets/dist/brand', name),
     to: resolve(root, 'public', name),

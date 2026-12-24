@@ -1,16 +1,22 @@
 //! How fields, problems and changes look and what they are called, on every page alike.
 
+use std::collections::HashSet;
+
 use leptos::prelude::*;
 
 use crate::{
-    content::{Body, Localized, TEXTS},
+    content::{Body, Localized, TEXTS, split_section},
     diff::{Change, diff},
     i18n::{join, t, tr},
     islands::both,
+    rich::{self, Block, Kind, Row},
     validate::{Problem, Rule},
 };
 
-use super::{form::split_index, ui::shown_chip};
+use super::{
+    form::split_index,
+    ui::{address, shown_chip},
+};
 
 /// What to do about a problem.
 pub fn advice(rule: &Rule) -> Localized {
@@ -39,6 +45,7 @@ pub fn advice(rule: &Rule) -> Localized {
         Rule::OneTarget => t("rule.target"),
         Rule::UnknownApp => t("rule.app"),
         Rule::Address => t("rule.address"),
+        Rule::LinkAddress(address) => t("rule.link").with("word", address.as_str()),
         Rule::NoneVisible => t("rule.visible"),
         Rule::Labels {
             language,
@@ -71,6 +78,9 @@ fn name_of_field(problem: &Problem) -> Localized {
     if is_text(&problem.key) {
         return t(&format!("field.{}", problem.key));
     }
+    if let (Some(section), part) = split_section(&problem.key) {
+        return name_in_section(section, part);
+    }
     let (at, part) = match problem.key.rsplit_once('.') {
         Some((at, part)) if split_index(at).is_some() => (at, Some(part)),
         _ => (problem.key.as_str(), None),
@@ -94,6 +104,12 @@ fn name_of_field(problem: &Problem) -> Localized {
         Some(part) => join(&[name, t(&format!("part.{part}"))], " — "),
         None => name,
     }
+}
+
+/// A text of a page of its own: "Riwayat perubahan — Judul".
+fn name_in_section(section: &str, part: &str) -> Localized {
+    let section = t(&format!("section.{section}"));
+    join(&[section, t(&format!("part.{part}"))], " — ")
 }
 
 /// A text on the page of its own document, whose title says "Hero" already: "Judul".
@@ -173,37 +189,103 @@ pub fn list(changes: Vec<Change>, old: &Localized, new: &Localized) -> AnyView {
     let side = |tone: &'static str,
                 name: &Localized,
                 language: Option<&'static str>,
-                text: Option<String>,
-                is_visible: bool| {
+                (text, other): (Option<&str>, Option<&str>),
+                field: &str| {
         let text = match text {
             None => view! { <p class="muted">{tr("diff.none")}</p> }.into_any(),
-            Some(text) if text.is_empty() => {
-                view! { <p class="muted">{tr("diff.empty")}</p> }.into_any()
+            Some("") => view! { <p class="muted">{tr("diff.empty")}</p> }.into_any(),
+            Some(text) if field.ends_with(".visible") => shown_chip(text == "yes"),
+            Some(text) if is_rich(field) => {
+                let other = rich::read(other.unwrap_or_default());
+                let text = formatted(&rich::read(text), Some(&other));
+                view! { <div lang=language>{text}</div> }.into_any()
             }
-            Some(text) if is_visible => shown_chip(text == "yes"),
-            Some(text) => view! { <p lang=language>{text}</p> }.into_any(),
+            Some(text) => view! { <p lang=language>{text.to_owned()}</p> }.into_any(),
         };
         let language = language.map(|l| view! { " · " {l.to_uppercase()} });
         view! { <div class="side" data-tone=tone><h5>{both(name.clone())} {language}</h5> {text}</div> }
     };
     let views = fields.into_iter().map(|(field, changes)| {
-        let is_visible = field.ends_with(".visible");
-        let pairs = changes.into_iter().map(|change| {
+        let pairs = changes.iter().map(|change| {
+            let (before, after) = (change.old.as_deref(), change.new.as_deref());
             view! {
                 <div class="pair">
-                    {side("old", old, change.language, change.old, is_visible)}
-                    {side("new", new, change.language, change.new, is_visible)}
+                    {side("old", old, change.language, (before, after), &field)}
+                    {side("new", new, change.language, (after, before), &field)}
                 </div>
             }
         });
+        let pairs = pairs.collect_view();
         view! {
             <div class="change">
                 <h4>{both(name_of_change(&field))} " " <code>{field}</code></h4>
-                {pairs.collect_view()}
+                {pairs}
             </div>
         }
     });
     views.collect_view().into_any()
+}
+
+/// The fields of `PageText::Rich`, whose value is Markdown in a `Change`.
+fn is_rich(field: &str) -> bool {
+    field == "intro" || matches!(split_section(field), (Some(_), "body"))
+}
+
+/// A formatted text as the site shows it, with the address of every link in words. `other` is the same text on the other
+/// side of a comparison: a row that is not there is marked.
+pub fn formatted(text: &[Block], other: Option<&[Block]>) -> AnyView {
+    let other = other.map(|other| rich::rows(other).into_iter().collect::<HashSet<_>>());
+    let is_changed = |row: &Row| other.as_ref().is_some_and(|other| !other.contains(row));
+    let words = |row: &Row| {
+        let mark = is_changed(row).then(|| {
+            view! { <span class="sr-only">{tr("diff.changed")} ": "</span> }
+        });
+        let links = rich::links(&row.text).map(|(href, spans)| {
+            let spans = spans.iter().map(|span| {
+                let text = span.text.clone();
+                match (span.bold, span.italic) {
+                    (true, true) => view! { <strong><em>{text}</em></strong> }.into_any(),
+                    (true, false) => view! { <strong>{text}</strong> }.into_any(),
+                    (false, true) => view! { <em>{text}</em> }.into_any(),
+                    (false, false) => text.into_any(),
+                }
+            });
+            let spans = spans.collect_view().into_any();
+            match href {
+                None => spans,
+                Some(href) => view! {
+                    {address(href, spans)}
+                    " "
+                    <span class="address">"(" {href.to_owned()} ")"</span>
+                }
+                .into_any(),
+            }
+        });
+        view! { {mark} {links.collect_view()} }.into_any()
+    };
+    let class = |row: &Row| is_changed(row).then_some("changed");
+    let rows = rich::rows(text);
+    let blocks = rows.chunk_by(|a, b| a.kind == b.kind && a.kind.is_list());
+    let blocks = blocks.map(|rows| {
+        let (row, class_of_row) = (&rows[0], class(&rows[0]));
+        let items = || {
+            let item = |row: &Row| view! { <li class=class(row)>{words(row)}</li> };
+            rows.iter().map(item).collect_view()
+        };
+        match row.kind {
+            Kind::Bullet => view! { <ul>{items()}</ul> }.into_any(),
+            Kind::Number => view! { <ol>{items()}</ol> }.into_any(),
+            Kind::Paragraph => view! { <p class=class_of_row>{words(row)}</p> }.into_any(),
+            Kind::Quote => {
+                view! { <blockquote class=class_of_row>{words(row)}</blockquote> }.into_any()
+            }
+            // Below every heading of the admin that can stand above it.
+            Kind::Heading(level) => {
+                view! { <h6 class=class_of_row data-level=level>{words(row)}</h6> }.into_any()
+            }
+        }
+    });
+    view! { <div class="rich">{blocks.collect_view()}</div> }.into_any()
 }
 
 /// `Change::field` in words: a text key, the order of a list, or `facts.<key>.<part>`.
@@ -211,6 +293,9 @@ fn name_of_change(field: &str) -> Localized {
     // `facts.title` is a text of the landing page, not a fact.
     if is_text(field) {
         return t(&format!("field.{field}"));
+    }
+    if let (Some(section), part) = split_section(field) {
+        return name_in_section(section, part);
     }
     let Some((list, rest)) = field.split_once('.') else {
         return t(&format!("part.{field}"));
@@ -268,6 +353,12 @@ mod tests {
                 "groups[0].links[2].app",
                 "Group 1, Link 3 — Goes to",
             ),
+            ("page.about", "intro", "Introduction"),
+            (
+                "page.about",
+                "sections.built.body",
+                "How it was built — Text",
+            ),
         ] {
             assert_eq!(name(document, key), text);
         }
@@ -288,8 +379,33 @@ mod tests {
             ("chapters", "Order of chapters"),
             ("footer.note", "Footer — what the project is"),
             ("footer.linkedin", "Footer — LinkedIn of the author"),
+            ("title", "Title"),
+            ("sections.aim.title", "The aim — Title"),
         ] {
             assert_eq!(name_of_change(field).en, text);
         }
+    }
+
+    #[test]
+    fn a_formatted_text_shows_its_marks_and_addresses() {
+        let old = "# A\n\n- one\n- two";
+        let new = "# A\n\n- one\n- **two** [<b>](https://example.org/a \"b) [c](/d)";
+        let html = formatted(&rich::read(new), Some(&rich::read(old))).to_html();
+        // Only what is different has the mark of a change.
+        assert_eq!(html.matches("changed").count(), 1, "{html}");
+        for part in [
+            r#"data-level="1""#,
+            "<strong>two</strong>",
+            r#"<a href="https://example.org/a &quot;b""#,
+            "&lt;b&gt;",
+            "/d",
+        ] {
+            assert!(html.contains(part), "{part}: {html}");
+        }
+        // A path would lead to a page of this service.
+        assert_eq!(html.matches("<a ").count(), 1, "{html}");
+        assert!(!html.contains("<b>"), "{html}");
+        let alone = formatted(&rich::read(new), None).to_html();
+        assert!(!alone.contains("changed"), "{alone}");
     }
 }
