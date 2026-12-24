@@ -2184,6 +2184,17 @@ details.card > .problems {
   }
 }
 
+/* On a phone held sideways, it would leave no room for the text. */
+@media (height < 480px) {
+  .rich-head {
+    position: relative;
+    top: 0;
+  }
+  .rich-edit {
+    scroll-margin-top: 0;
+  }
+}
+
 .below {
   margin-top: var(--space-3);
 }

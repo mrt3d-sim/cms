@@ -603,7 +603,7 @@ impl Found<'_> {
 }
 
 /// Enough of a text to find it.
-fn start_of(text: &str) -> String {
+pub(crate) fn start_of(text: &str) -> String {
     match text.char_indices().nth(40) {
         Some((end, _)) => format!("{}…", text[..end].trim_end()),
         None => text.into(),

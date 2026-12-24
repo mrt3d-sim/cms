@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use super::{Block, Kind, Line, Row, Span, links, rows, words};
-use crate::validate::is_hidden;
+use super::{Block, Kind, Line, Row, Span, blocks, length, links, read, rows, words};
+use crate::validate::{is_hidden, start_of};
 
 /// A place between two characters. Rows and characters count from 0.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -53,6 +53,8 @@ pub struct Sheet {
     focus: Place,
     /// Bold and italic for what is typed next, chosen without a selection.
     typed: Option<(bool, bool)>,
+    /// What is typed next goes on in the link before it: it takes the place of words of that link.
+    in_link: bool,
 }
 
 impl Sheet {
@@ -66,8 +68,36 @@ impl Sheet {
             anchor: Place::default(),
             focus: Place::default(),
             typed: None,
+            in_link: false,
         };
         sheet.replace(rows);
+        sheet
+    }
+
+    /// The text of a field in which somebody has begun to type, with the caret where they are. `caret`: in units of
+    /// UTF-16, as a browser counts. In the middle of a mark there is no such place; then it is the end of the text.
+    pub fn typed_in(markdown: &str, caret: usize) -> Self {
+        const HERE: char = '\u{e000}';
+        let text = read(markdown);
+        let mut units = 0;
+        let before = markdown.chars().take_while(|c| {
+            units += c.len_utf16();
+            units <= caret
+        });
+        let (before, after) = markdown.split_at(before.map(char::len_utf8).sum());
+        let mut sheet = Self::new(&read(&format!("{before}{HERE}{after}")));
+        let rows = sheet.rows.iter().enumerate();
+        let found = rows.rev().find_map(|(row, Row { text, .. })| {
+            let at = words(text).chars().position(|c| c == HERE)?;
+            Some((Place { row, at }, Place { row, at: at + 1 }))
+        });
+        if let Some((from, to)) = found {
+            sheet.remove(from, to);
+        }
+        if blocks(&sheet.rows) != text {
+            sheet = Self::new(&text);
+            sheet.caret(sheet.end_of(sheet.rows.len() - 1));
+        }
         sheet
     }
 
@@ -99,6 +129,7 @@ impl Sheet {
         if (anchor, focus) != (self.anchor, self.focus) {
             (self.anchor, self.focus) = (anchor, focus);
             self.typed = None;
+            self.in_link = false;
         }
     }
 
@@ -116,6 +147,7 @@ impl Sheet {
     fn caret(&mut self, place: Place) {
         (self.anchor, self.focus) = (place, place);
         self.typed = None;
+        self.in_link = false;
     }
 
     /// The selection from its start to its end. A triple click selects up to the start of the next row, which is not meant.
@@ -208,7 +240,10 @@ impl Sheet {
         } else if at > 0 {
             let from = from.filter(|from| from.row == row && from.at < at);
             let one = Place { row, at: at - 1 };
+            let in_link = self.in_link;
             self.remove(from.unwrap_or(one), self.focus);
+            // Whoever mends a typing error goes on in the same link.
+            self.in_link = in_link;
         } else if self.rows[row].kind != Kind::Paragraph {
             // At its start, a heading or an item first becomes a plain paragraph.
             self.rows[row].kind = Kind::Paragraph;
@@ -238,12 +273,23 @@ impl Sheet {
         }
     }
 
-    /// Typed text in the place of the selection. It looks like the character before it, and is part of a link only inside one.
+    /// Typed or plain text in the place of the selection. It looks like the character before it, and is part of a link
+    /// only inside one or in the place of words of one.
     pub fn insert(&mut self, text: &str) {
         if text.contains(['\n', '\r']) {
-            return self.paste(plain(text));
+            let lines: Vec<&str> = text.split(['\n', '\r']).collect();
+            for (i, line) in lines.iter().enumerate() {
+                // An empty line says nothing, but a break at the end is the Enter key.
+                if i > 0 && (i + 1 == lines.len() || !line.is_empty()) {
+                    self.split();
+                }
+                self.insert(line);
+            }
+            return;
         }
         let text = clean(text);
+        let is_in_place = self.in_link || !self.is_caret();
+        let replaced = self.look().href.filter(|_| is_in_place);
         let first = self.copy().swap_remove(0).text.into_iter().next();
         let typed = self.typed;
         self.delete();
@@ -253,7 +299,9 @@ impl Sheet {
         let (bold, italic) = typed.or(like.map(marks)).unwrap_or_default();
         let around = before.last().zip(after.first());
         let link = around.filter(|(before, after)| before.href == after.href);
-        let href = link.and_then(|(before, _)| before.href.clone());
+        let inside = link.and_then(|(before, _)| before.href.clone());
+        let in_link = replaced.is_some();
+        let href = replaced.or(inside);
         let at = at + text.chars().count();
         let new = Span {
             text,
@@ -263,6 +311,7 @@ impl Sheet {
         };
         self.rows[row].text = join(before.into_iter().chain([new]).chain(after));
         self.caret(Place { row, at });
+        self.in_link = in_link;
     }
 
     /// The Enter key.
@@ -340,13 +389,13 @@ impl Sheet {
         (Place { row, at: start }, Place { row, at })
     }
 
-    /// The words of `for_link`.
+    /// The words of `for_link`, or the first of them.
     pub fn link_words(&self) -> String {
         let mut sheet = self.clone();
         (sheet.anchor, sheet.focus) = self.for_link();
         let rows = sheet.copy();
         let rows: Vec<_> = rows.iter().map(|row| words(&row.text)).collect();
-        rows.join(" ")
+        start_of(&rows.join(" "))
     }
 
     /// `None` takes the link away. Without any words, the address is what people read.
@@ -380,10 +429,10 @@ impl Sheet {
         let (before, after) = cut(&self.rows[i].text, at);
         let last = pasted.len() - 1;
         let end = count(&pasted[last].text) + if last == 0 { at } else { 0 };
-        // The first one goes on where the caret stands. Only an empty row takes its kind.
+        // The first one goes on where the caret stands. Only a heading, an item or a quote in an empty row keeps its kind.
         let first = &mut pasted[0];
-        let is_words = last == 0 && (first.kind == Kind::Paragraph || !after.is_empty());
-        if !before.is_empty() || is_words {
+        let is_inside = !before.is_empty() || last == 0 && !after.is_empty();
+        if is_inside || first.kind == Kind::Paragraph {
             first.kind = kind;
         }
         first.text = join(before.into_iter().chain(std::mem::take(&mut first.text)));
@@ -476,19 +525,6 @@ pub fn clean(text: &str) -> String {
     text.chars().map(space).filter(|c| !is_hidden(*c)).collect()
 }
 
-/// The lines of a plain text. An empty one says nothing.
-pub fn plain(text: &str) -> Vec<Row> {
-    let lines = text.lines().map(|line| clean(line).trim().to_owned());
-    let lines = lines.filter(|line| !line.is_empty());
-    let span = |text| Span {
-        text,
-        ..Default::default()
-    };
-    lines
-        .map(|line| row(Kind::Paragraph, vec![span(line)]))
-        .collect()
-}
-
 /// The rows as HTML, for the editor and for a copy. `data-level` and `data-href` save a paste here from guessing.
 pub fn html(rows: &[Row]) -> String {
     let mut html = String::new();
@@ -565,18 +601,22 @@ const PAUSE: f64 = 1000.0;
 pub struct History {
     past: Vec<Sheet>,
     future: Vec<Sheet>,
-    /// Where typing would go on, and when it stopped.
-    typing: Option<(Place, f64)>,
+    /// Where typing would go on, when it stopped, and whether it was deleting.
+    typing: Option<(Place, f64, bool)>,
 }
 
 impl History {
-    /// To call after a change. What is typed without a pause and in one place is one step.
+    /// To call after a change. What is typed without a pause and in one place is one step, and so is what is deleted.
     pub fn keep(&mut self, before: Sheet, after: &Sheet, is_typing: bool, time: f64) {
         if before.rows == after.rows {
             return;
         }
-        let goes_on = |(place, last): (Place, f64)| {
-            is_typing && before.selection() == (place, place) && time - last < PAUSE
+        let size = |sheet: &Sheet| (sheet.rows.len(), length(&sheet.rows));
+        // The first letter in the place of a selection belongs to the next ones, however much it took away.
+        let is_less = before.is_caret() && size(after) < size(&before);
+        let goes_on = |(place, last, was_less): (Place, f64, bool)| {
+            let is_same = is_typing && is_less == was_less;
+            is_same && before.selection() == (place, place) && time - last < PAUSE
         };
         if !self.typing.is_some_and(goes_on) {
             if self.past.len() == STEPS {
@@ -585,7 +625,7 @@ impl History {
             self.past.push(before);
         }
         self.future.clear();
-        self.typing = is_typing.then_some((after.focus, time));
+        self.typing = is_typing.then_some((after.focus, time, is_less));
     }
 
     /// Whether there is a step back and one forward.
@@ -610,7 +650,7 @@ impl History {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{blocks, read, write};
+    use super::super::write;
     use super::*;
 
     /// A sheet from Markdown lines in which `|` stands for the caret, or for both ends of the selection.
@@ -708,6 +748,10 @@ mod tests {
             (x, "[a|b](/c)", "[ax|b](/c)"),
             // At the end of a link the next word is not part of it.
             (x, "[ab|](/c)", "[ab](/c)x|"),
+            // A word that is mended stays in its link.
+            (x, "[a |bc|](/d) e", "[a x|](/d) e"),
+            (x, "[|a| b](/c)", "[x| b](/c)"),
+            (x, "a [b|c](/d) e|f", "a [b](/d)x|f"),
             (x, "a |**bc**| d", "a **x|** d"),
             (x, "a|b\ncd\ne|f", "ax|f"),
             // A triple click: the next row stays.
@@ -744,6 +788,59 @@ mod tests {
         // What the browser says about another row counts for nothing.
         let other: Change = |sheet| sheet.delete_before(Some(Place { row: 0, at: 0 }));
         assert_eq!(after("a\nbcd|", other), "a\nbc|");
+    }
+
+    #[test]
+    fn other_words_for_a_link() {
+        let typed = |sheet: &mut Sheet| {
+            for text in ["x", " ", "yy"] {
+                sheet.insert(text);
+            }
+            sheet.delete_before(None);
+            sheet.insert("z");
+        };
+        assert_eq!(after("a [|b c|](/d) e", typed), "a [x yz|](/d) e");
+        let moved = |sheet: &mut Sheet| {
+            typed(sheet);
+            sheet.select(Place::default(), Place::default());
+            sheet.select(Place { row: 0, at: 6 }, Place { row: 0, at: 6 });
+            sheet.insert("w");
+        };
+        assert_eq!(after("a [|b c|](/d) e", moved), "a [x yz](/d)w| e");
+        let entered = |sheet: &mut Sheet| {
+            typed(sheet);
+            sheet.split();
+            sheet.insert("w");
+        };
+        assert_eq!(after("a [|b c|](/d) e", entered), "a [x yz](/d)\nw| e");
+    }
+
+    #[test]
+    fn a_field_in_which_somebody_types_goes_on_there() {
+        for (field, expected) in [
+            ("ab|c", "ab|c"),
+            ("😀 a|b", "😀 a|b"),
+            ("a **b|c** d", "a **b|c** d"),
+            ("[a|b](/c)", "[a|b](/c)"),
+            ("- a\n- b|", "- a\n- b|"),
+            ("a\n\n# |b", "a\n# |b"),
+            // What the Markdown leaves out: a space at the end and a new line.
+            ("a |", "a |"),
+            ("a\n\n|", "a\n|"),
+            ("|", "|"),
+            // In the middle of a mark.
+            ("*|*a** b\n\nc", "**a** b\nc|"),
+            ("#| a", "# a|"),
+            ("[a](/|c) d", "[a](/c) d|"),
+            // The character that stands for the caret is in the text already.
+            ("a|b\u{e000}", "a|b\u{e000}"),
+            ("a|b\n\n\u{e000}", "ab\n\u{e000}|"),
+        ] {
+            let caret = field[..field.find('|').unwrap()].encode_utf16().count();
+            let sheet = Sheet::typed_in(&field.replace('|', ""), caret);
+            assert_eq!(shown(&sheet), expected, "{field:?}");
+        }
+        assert_eq!(shown(&Sheet::typed_in("a", 9)), "a|");
     }
 
     #[test]
@@ -809,8 +906,16 @@ mod tests {
         assert_eq!(after("a|d", paste("b\n- c")), "ab\n- c|d");
         assert_eq!(after("|", paste("# b\n- c")), "# b\n- c|");
         assert_eq!(after("a|x|d", paste("")), "ax|d");
-        let typed = |sheet: &mut Sheet| sheet.insert("b\r\n\n\u{200b}c\td");
-        assert_eq!(after("a|", typed), "ab\nc d|");
+        assert_eq!(after("- |", paste("b\n\nc")), "- b\nc|");
+        assert_eq!(after("- |d", paste("b\n\nc")), "- b\nc|d");
+        assert_eq!(after("# |", paste("b\n\nc")), "# b\nc|");
+
+        let typed = |text: &'static str| move |sheet: &mut Sheet| sheet.insert(text);
+        assert_eq!(after("a|", typed("b\r\n\n\u{200b}c\td")), "ab\nc d|");
+        assert_eq!(after("**a|** d", typed(" b\nc")), "**a b**\nc| d");
+        assert_eq!(after("a|b", typed("\n")), "a\n|b");
+        assert_eq!(after("- |", typed("b\r\nc")), "- b\n- c|");
+        assert_eq!(after("# a|", typed("b\nc\n")), "# ab\nc\n|");
 
         let copied = |text: &str| write(&blocks(&sheet(text).copy()));
         assert_eq!(copied("# a|bc|d"), "bc");
@@ -860,6 +965,31 @@ mod tests {
         assert_eq!(history.has(), (true, false));
     }
 
+    #[test]
+    fn typing_and_deleting_are_steps_of_their_own() {
+        let (mut sheet, mut history) = (sheet("|a|"), History::default());
+        let mut time = 0.0;
+        let mut step = |change: &dyn Fn(&mut Sheet)| {
+            let before = sheet.clone();
+            change(&mut sheet);
+            time += 100.0;
+            history.keep(before, &sheet, true, time);
+        };
+        // The first letter takes away what was selected, and belongs to the next ones.
+        for text in ["b", "c", "d"] {
+            step(&|sheet| sheet.insert(text));
+        }
+        step(&|sheet| sheet.delete_before(None));
+        step(&|sheet| sheet.delete_before(None));
+        step(&|sheet| sheet.insert("e"));
+        assert_eq!(shown(&sheet), "be|");
+        for expected in ["b", "bcd", "a"] {
+            history.back(&mut sheet);
+            assert_eq!(words(&sheet.rows[0].text), expected);
+        }
+        assert_eq!(history.has(), (false, true));
+    }
+
     /// Whatever somebody does: no crash, the selection stays inside, and the text survives its Markdown.
     #[test]
     fn any_order_of_keys_and_buttons_works() {
@@ -877,7 +1007,7 @@ mod tests {
             };
             let (anchor, focus) = (place(), place());
             match pick(20) {
-                0..4 => sheet.insert(["a", " ", "é ", "**"][pick(4)]),
+                0..4 => sheet.insert(["a", " ", "é ", "**", " b\nc"][pick(5)]),
                 4 => sheet.split(),
                 5 => sheet.delete_before((pick(2) == 0).then_some(anchor)),
                 6 => sheet.delete_after((pick(2) == 0).then_some(anchor)),

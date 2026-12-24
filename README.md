@@ -228,9 +228,9 @@ rights allow.
   - a listbox instead of each native select, and a calendar beside each date
   - moving rows without a page load, by dragging or with the arrows
   - an editor for formatted text (`src/islands/rich.rs`): what is typed looks like the page, with the usual shortcuts, steps back and
-    forward, and a paste from Word, Google Docs or a web page that keeps only the formats of the tree. It stops every input of the
-    browser and changes the rows itself (`src/rich/editing.rs`, `src/rich/paste.rs`), so it needs no library and can be tested without a
-    browser
+    forward, and what is pasted or dropped from Word, Google Docs or a web page keeps only the formats of the tree. It stops every input
+    of the browser and changes the rows itself (`src/rich/editing.rs`, `src/rich/paste.rs`), so it needs no library and can be tested
+    without a browser
   - questions in a dialog instead of on a separate page, and toasts that go away
 - **Language and theme** are one choice for every app of the site. They stand in the cookie `mrt3d_prefs`, for example
   `theme=dark&lang=en`, which the scripts of all apps read and write; nothing else depends on it. An address can name them:

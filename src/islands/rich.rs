@@ -9,12 +9,12 @@ use leptos::{
     prelude::*,
     wasm_bindgen::{JsCast, closure::Closure},
     web_sys::{
-        AbstractRange, DomParser, DomRect, Element, EventTarget, FocusOptions, HtmlElement,
-        HtmlTextAreaElement, KeyboardEvent, Node, Range, SupportedType, Text,
+        AbstractRange, DataTransfer, DomParser, DomRect, Element, EventTarget, FocusOptions,
+        HtmlElement, HtmlTextAreaElement, KeyboardEvent, Node, Range, SupportedType, Text,
     },
 };
 
-use super::{both, changed, length_of, now, query, root as page, text_of};
+use super::{both, changed, length_of, now, query, root as page};
 use crate::{
     content::Localized,
     icons::{Icon, icon},
@@ -121,12 +121,16 @@ pub fn RichField(
             select(&text, sheet().selection());
         }
     };
-    // Safari gives the focus to a text that a link leads to, but no caret: nobody could type then.
+    // Safari gives the focus to a text that a link leads to, but no caret: nobody could type then. A tap sets its own
+    // caret after the focus, but on an iPhone only where there is none yet.
     let on_focus = move |_| {
-        let text = text.get_untracked();
-        if let Some(text) = text.filter(|text| selected(text).is_none()) {
-            select(&text, sheet().selection());
-        }
+        request_animation_frame(move || {
+            let has_focus = |text: &_| document().active_element().as_ref() == Some(text);
+            let text = text.get_untracked().filter(|text| has_focus(text));
+            if let Some(text) = text.filter(|text| selected(text).is_none()) {
+                select(&text, sheet().selection());
+            }
+        });
     };
     let show = move |before: &Sheet| {
         let (Some(text), after) = (text.get_untracked(), sheet()) else {
@@ -193,9 +197,38 @@ pub fn RichField(
         }
     };
 
+    // What a paste or a drop has for this text.
+    let take = move |data: &DataTransfer, place: Option<(Place, Place)>| {
+        let get = |format| data.get_data(format).unwrap_or_default();
+        let parse = |html: &str| {
+            let page = DomParser::new()
+                .ok()?
+                .parse_from_string(html, SupportedType::TextHtml);
+            let body = page.ok()?.body()?;
+            Some(pasted(&pieces_of(&body))).filter(|found| !found.is_empty())
+        };
+        let (found, plain) = (parse(&get("text/html")), get("text/plain"));
+        let plain = plain.trim_end_matches(['\n', '\r']);
+        // A picture has no words, and takes none away.
+        if found.is_none() && plain.is_empty() {
+            return;
+        }
+        edit(false, &|sheet| {
+            if let Some((from, to)) = place {
+                sheet.select(from, to);
+            }
+            match &found {
+                Some(rows) => sheet.paste(rows.clone()),
+                None => sheet.insert(plain),
+            }
+        });
+    };
+
     let on_input_soon = move |ev: ev::InputEvent| {
         let kind = ev.input_type();
-        if ev.is_composing() || !ev.cancelable() || kind.contains("omposition") {
+        let is_composed = ev.is_composing() || kind.contains("omposition");
+        // Safari does not say what it is about when it writes what somebody has dictated.
+        if is_composed || !ev.cancelable() || kind.is_empty() {
             return;
         }
         ev.prevent_default();
@@ -225,6 +258,11 @@ pub fn RichField(
             "historyRedo" => press(Tool::Redo),
             "formatBold" => press(Tool::Format(Format::Bold)),
             "formatItalic" => press(Tool::Format(Format::Italic)),
+            "insertFromDrop" => {
+                if let Some(data) = ev.data_transfer() {
+                    take(&data, target);
+                }
+            }
             // Half of moving a text with the mouse, which this has not: without the other half, the text would be gone.
             "deleteByDrag" => {}
             _ if kind.starts_with("delete") => edit(true, &|sheet| {
@@ -333,21 +371,10 @@ pub fn RichField(
     };
     let on_paste = move |ev: ev::ClipboardEvent| {
         ev.prevent_default();
-        let Some(data) = ev.clipboard_data() else {
-            return;
-        };
         follow();
-        let get = |format| data.get_data(format).unwrap_or_default();
-        let parse = |html: &str| {
-            let page = DomParser::new()
-                .ok()?
-                .parse_from_string(html, SupportedType::TextHtml);
-            let body = page.ok()?.body()?;
-            Some(pasted(&pieces_of(&body)))
-        };
-        let found = parse(&get("text/html")).filter(|found| !found.is_empty());
-        let found = found.unwrap_or_else(|| editing::plain(&get("text/plain")));
-        edit(false, &|sheet| sheet.paste(found.clone()));
+        if let Some(data) = ev.clipboard_data() {
+            take(&data, None);
+        }
     };
 
     let set_link = move || {
@@ -356,7 +383,9 @@ pub fn RichField(
         };
         let address = input.value().trim().to_owned();
         if !is_address(&address) || address.chars().count() > ADDRESS {
-            is_wrong.set(true);
+            // Gone for a moment, so that a screen reader says it every time.
+            is_wrong.set(false);
+            request_animation_frame(move || is_wrong.set(true));
             let _ = input.focus();
             return;
         }
@@ -424,13 +453,22 @@ pub fn RichField(
         let (Some(field), Some(text)) = (field, text.get_untracked()) else {
             return;
         };
+        let field: HtmlTextAreaElement = field.unchecked_into();
         // A browser can have filled the form again after a reload. Until somebody changes the text, it is sent as it came.
-        let sheet = Sheet::new(&read(&text_of(&field)));
-        count.set(length(sheet.rows()));
+        let markdown = field.value();
+        let blocks = read(&markdown);
+        count.set(length(&rows(&blocks)));
+        // Somebody can have begun to type.
+        let has_focus = document().active_element().as_ref() == Some(&field);
+        let caret = field.selection_end().ok().flatten();
+        let sheet = match caret.filter(|_| has_focus) {
+            Some(caret) => Sheet::typed_in(&markdown, caret as usize),
+            None => Sheet::new(&blocks),
+        };
         draw(&text, sheet.rows());
         state.set_value((sheet, History::default()));
         refresh();
-        if document().active_element().as_ref() == Some(&field) {
+        if has_focus {
             request_animation_frame(enter);
         }
         field.set_hidden(true);
@@ -563,6 +601,8 @@ pub fn RichField(
                 aria-describedby=described_by
                 aria-invalid=wrong.then_some("true")
                 lang=lang
+                // A browser that translates the page would write its words into the text.
+                translate="no"
                 on:focus=on_focus
                 on:beforeinput=on_input_soon
                 on:input=on_input
@@ -572,6 +612,7 @@ pub fn RichField(
                 on:copy=move |ev| copy(&ev)
                 on:cut=on_cut
                 on:paste=on_paste
+                on:dragstart=|ev| ev.prevent_default()
             ></div>
             {children()}
             {length_of(count, max, over)}
@@ -750,16 +791,22 @@ fn keep_in_sight(head: Option<&HtmlElement>) {
         range.set_end(&node, at.max(1)).ok()?;
         Some(range.get_bounding_client_rect())
     };
-    let bottom = || -> Option<f64> {
+    let edges = || -> Option<(f64, f64)> {
         let style = window().get_computed_style(&page()).ok()??;
-        let kept = style.get_property_value("scroll-padding-bottom").ok()?;
-        let kept: f64 = kept.strip_suffix("px")?.parse().ok()?;
-        Some(window().inner_height().ok()?.as_f64()? - kept)
+        let kept = |side: &str| -> Option<f64> {
+            let kept = style.get_property_value(&format!("scroll-padding-{side}"));
+            kept.ok()?.strip_suffix("px")?.parse().ok()
+        };
+        let bottom = window().inner_height().ok()?.as_f64()? - kept("bottom")?;
+        // The keyboard of an iPhone covers the page and does not make it smaller.
+        let seen = window().visual_viewport();
+        let seen = seen.map(|seen| seen.offset_top() + seen.height());
+        Some((kept("top")?, seen.map_or(bottom, |seen| seen.min(bottom))))
     };
-    let (Some(caret), Some(bottom), Some(head)) = (place(), bottom(), head) else {
+    let (Some(caret), Some((top, bottom)), Some(head)) = (place(), edges(), head) else {
         return;
     };
-    let top = head.get_bounding_client_rect().bottom();
+    let top = head.get_bounding_client_rect().bottom().max(top);
     let by = (caret.bottom() - bottom).max(0.0) + (caret.top() - top).min(0.0);
     if by != 0.0 {
         window().scroll_by_with_x_and_y(0.0, by);
