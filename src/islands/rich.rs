@@ -121,6 +121,13 @@ pub fn RichField(
             select(&text, sheet().selection());
         }
     };
+    // Safari gives the focus to a text that a link leads to, but no caret: nobody could type then.
+    let on_focus = move |_| {
+        let text = text.get_untracked();
+        if let Some(text) = text.filter(|text| selected(text).is_none()) {
+            select(&text, sheet().selection());
+        }
+    };
     let show = move |before: &Sheet| {
         let (Some(text), after) = (text.get_untracked(), sheet()) else {
             return;
@@ -556,6 +563,7 @@ pub fn RichField(
                 aria-describedby=described_by
                 aria-invalid=wrong.then_some("true")
                 lang=lang
+                on:focus=on_focus
                 on:beforeinput=on_input_soon
                 on:input=on_input
                 on:keydown=on_key
