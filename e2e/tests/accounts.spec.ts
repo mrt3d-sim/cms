@@ -220,13 +220,13 @@ test('the second group is in the rail, and behind one item on a phone', async ({
   const page = await cms.signIn('owner');
   const rail = page.getByRole('navigation', { name: 'Halaman' });
   if (info.project.name === 'phone') {
-    await expect(rail.getByRole('link')).toHaveCount(5);
+    await expect(rail.getByRole('link')).toHaveCount(6);
     await rail.getByRole('link', { name: 'Akses' }).click();
     await title(page, 'Akses');
     await page.locator('.links').getByRole('link', { name: 'Log audit' }).click();
     await expect(rail.getByRole('link', { name: 'Akses' })).toHaveAttribute('aria-current', 'page');
   } else {
-    await expect(rail.getByRole('link')).toHaveCount(8);
+    await expect(rail.getByRole('link')).toHaveCount(9);
     await rail.getByRole('link', { name: 'Log audit' }).click();
   }
   await title(page, 'Log audit');

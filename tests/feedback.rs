@@ -1,4 +1,4 @@
-//! Feedback of visitors: what the landing page may send, and what the public may read of it.
+//! Feedback of visitors: what the landing page may send, what the public may read of it, and the inbox in the admin.
 
 mod common;
 
@@ -18,15 +18,17 @@ use axum::{
 use cms::feedback::{New, View, clean_up, delete_old, insert, new_reference};
 use common::{
     TestDb,
+    auth::{FakeAuth, session},
     cms, config,
     contract::{check, contract, declared, validator},
-    http::{self, Answer},
+    http::{self, Answer, check_page, fields},
     turnstile::{FakeTurnstile, KEY, SITE_KEY},
     unreachable_pool,
 };
 use serde_json::{Value, json};
 use sqlx::{AssertSqlSafe, ConnectOptions, PgPool, Row};
 use tokio::time::{sleep, timeout};
+use tonic::Code;
 
 const LANDING: &str = "http://localhost:4321";
 const PAGE: &str = "/api/v1/feedback";
@@ -998,4 +1000,399 @@ async fn the_table_keeps_to_the_contract_too() {
     // The agreement cannot go while the entry is public.
     assert!(update("public_ok = false").await.is_err());
     db.drop().await;
+}
+
+struct Inbox {
+    db: TestDb,
+    pool: PgPool,
+    auth: FakeAuth,
+    app: Router,
+    owner: HeaderMap,
+    editor: HeaderMap,
+}
+
+/// An owner `tester-a` and an editor `tester-b`, both signed in.
+async fn inbox(test: &str) -> Option<Inbox> {
+    let db = TestDb::create(test).await?;
+    let auth = FakeAuth::start().await;
+    let pool = migrated(&db).await;
+    Some(Inbox {
+        app: cms::router(pool.clone(), auth.config(&[])),
+        owner: session("tester-a", "owner"),
+        editor: session("tester-b", "editor"),
+        pool,
+        auth,
+        db,
+    })
+}
+
+impl Inbox {
+    async fn insert(&self, new: &New) -> i32 {
+        insert(&self.pool, new, new_reference).await.unwrap().0
+    }
+
+    async fn get(&self, path: &str, who: &HeaderMap) -> Answer {
+        http::get(&self.app, path, who).await
+    }
+
+    async fn post(&self, path: &str, who: &HeaderMap, sent: &[(&str, &str)]) -> Answer {
+        http::post(&self.app, path, who, &fields(sent)).await
+    }
+
+    /// State, note, and whether it is published; `None` when the entry is gone.
+    async fn stored(&self, id: i32) -> Option<(String, String, bool)> {
+        let query = "SELECT status, note, published_at IS NOT NULL FROM cms.feedback WHERE id = $1";
+        let query = sqlx::query_as(query).bind(id);
+        query.fetch_optional(&self.pool).await.unwrap()
+    }
+}
+
+fn from_the_viewer() -> New {
+    New {
+        kind: "looks_wrong".into(),
+        app: "viewer".into(),
+        message: "<script>alert(1)</script> & \"satu\"\n  dua <img src=x onerror=alert(2)>".into(),
+        rating: Some(4),
+        name: Some("<b>Contoh</b>".into()),
+        email: Some("nama@example.org".into()),
+        public_ok: true,
+        lang: "id".into(),
+        view: View {
+            floor: Some("concourse".into()),
+            camera: Some("12.5,3,-40.25,0,1.7,-38".into()),
+            sim_time: Some(1_798_000_000),
+            version: Some("a5b3975".into()),
+        },
+    }
+}
+
+#[tokio::test]
+async fn the_inbox_shows_the_text_of_strangers_as_text() {
+    let Some(inbox) = inbox("feedback_inbox").await else {
+        return;
+    };
+    let empty = inbox.get("/admin/feedback", &inbox.owner).await;
+    check_page(&empty, "/admin/feedback");
+    assert!(empty.has("Belum ada masukan."));
+
+    let id = inbox.insert(&from_the_viewer()).await;
+    let list = inbox.get("/admin/feedback", &inbox.owner).await;
+    check_page(&list, "/admin/feedback");
+    let path = format!("/admin/feedback/{id}");
+    let page = inbox.get(&path, &inbox.owner).await;
+    check_page(&page, &path);
+    for page in [&list, &page] {
+        assert_eq!(page.status, 200);
+        assert!(
+            page.has("&lt;script&gt;alert(1)&lt;/script&gt; &amp;"),
+            "{}",
+            page.body
+        );
+        for tag in ["<script>alert", "<img", "<b>Contoh"] {
+            assert!(!page.has(tag), "{tag}");
+        }
+    }
+    // The line break and the spaces are there, and the style sheet keeps them.
+    assert!(page.has("\n  dua &lt;img src=x onerror=alert(2)&gt;</p>"));
+    for text in [
+        "&lt;b&gt;Contoh&lt;/b&gt;",
+        "nama@example.org",
+        "4 dari 5",
+        "Concourse",
+        "23 Desember 2026 11.26 WIB",
+        "Di 12.5, 3, -40.25, menghadap 0, 1.7, -38 (meter)",
+        "a5b3975",
+    ] {
+        assert!(page.has(text), "{text}: {}", page.body);
+    }
+    // An entry without all that may be left out, and a floor that this version does not know.
+    let least = inbox.insert(&new("a")).await;
+    let page = inbox
+        .get(&format!("/admin/feedback/{least}"), &inbox.owner)
+        .await;
+    assert!(!page.has("Dari tampilan 3D") && page.has("(tidak ada)"));
+    let mut other = new("a");
+    other.view.floor = Some("roof".into());
+    let other = inbox.insert(&other).await;
+    let page = inbox
+        .get(&format!("/admin/feedback/{other}"), &inbox.owner)
+        .await;
+    assert!(page.has("Dari tampilan 3D") && page.has("roof"));
+    for nowhere in [
+        "/admin/feedback/99",
+        "/admin/feedback/x",
+        "/admin/feedback/1/archive",
+    ] {
+        let page = inbox.get(nowhere, &inbox.owner).await;
+        assert_eq!(page.status, 404, "{nowhere}");
+    }
+    inbox.db.drop().await;
+}
+
+/// Decision 632, with the rights that exist.
+#[tokio::test]
+async fn who_may_do_what_in_the_inbox() {
+    let Some(inbox) = inbox("feedback_rights").await else {
+        return;
+    };
+    let id = inbox.insert(&from_the_viewer()).await;
+    let path = format!("/admin/feedback/{id}");
+    let ask = |action: &str| format!("{path}/{action}");
+    let save = [("status", "read"), ("note", "")];
+    let nobody = HeaderMap::new();
+    for page in ["/admin/feedback", &path, &ask("publish")] {
+        let answer = inbox.get(page, &nobody).await;
+        assert_eq!(
+            answer.header(header::LOCATION),
+            http::resume(&format!("{page}?resumed=1"))
+        );
+    }
+    for who in [&nobody, &session("a", "viewer"), &session("a", "operator")] {
+        let expected = if who.is_empty() { 401 } else { 403 };
+        assert_eq!(inbox.post(&path, who, &save).await.status, expected);
+        assert_eq!(inbox.post(&ask("delete"), who, &[]).await.status, expected);
+        if !who.is_empty() {
+            assert_eq!(inbox.get("/admin/feedback", who).await.status, 403);
+            assert_eq!(inbox.get(&path, who).await.status, 403);
+            assert!(!inbox.get("/admin/access", who).await.has("/admin/feedback"));
+        }
+    }
+
+    // An editor reads and answers. That there is an address is all the editor learns about it, also from the queries.
+    let page = inbox.get(&path, &inbox.editor).await;
+    assert!(page.status == 200 && page.has("Ada alamat e-mail") && page.has("Masukan"));
+    assert!(
+        !page.has("nama@example.org") && !page.has(&ask("publish")) && !page.has(&ask("delete"))
+    );
+    let user = inbox.auth.user("tester-b", "editor").await;
+    let entry = cms::feedback::entry(&inbox.pool, id, &user.reader().unwrap()).await;
+    let entry = entry.unwrap().unwrap();
+    assert_eq!((entry.email, entry.has_email), (None, true));
+    assert!(inbox.auth.user("a", "viewer").await.reader().is_none());
+    for action in ["publish", "take-back", "delete"] {
+        assert_eq!(inbox.get(&ask(action), &inbox.editor).await.status, 403);
+        assert_eq!(
+            inbox.post(&ask(action), &inbox.editor, &[]).await.status,
+            403
+        );
+    }
+    assert_eq!(inbox.post(&path, &inbox.editor, &save).await.status, 303);
+    let read = Some(("read".to_owned(), String::new(), false));
+    assert_eq!(inbox.stored(id).await, read);
+
+    // What the token says is not enough for the rest: `auth` is asked at that moment.
+    for action in ["publish", "take-back", "delete"] {
+        inbox.auth.state().rights_gone = true;
+        assert_eq!(
+            inbox.post(&ask(action), &inbox.owner, &[]).await.status,
+            403
+        );
+        inbox.auth.state().rights_gone = false;
+        inbox.auth.state().error = Some((Code::Unavailable, "unavailable"));
+        assert_eq!(
+            inbox.post(&ask(action), &inbox.owner, &[]).await.status,
+            503
+        );
+        inbox.auth.state().error = None;
+    }
+    let asked = inbox.auth.state().questions.clone();
+    assert!(
+        asked.len() >= 6
+            && asked
+                .iter()
+                .all(|(_, permission)| permission == "releases.publish")
+    );
+    assert_eq!(inbox.stored(id).await, read);
+    let page = inbox.get(&path, &inbox.owner).await;
+    assert!(page.has("nama@example.org") && page.has(&ask("publish")) && page.has(&ask("delete")));
+    inbox.db.drop().await;
+}
+
+#[tokio::test]
+async fn an_entry_is_published_only_with_consent_and_can_go_again() {
+    let Some(inbox) = inbox("feedback_publish").await else {
+        return;
+    };
+    let (log, _guard) = common::Log::start();
+    let mut agreed = from_the_viewer();
+    agreed.message = "hunter2 pesan".into();
+    let id = inbox.insert(&agreed).await;
+    let refused = New {
+        public_ok: false,
+        ..agreed
+    };
+    let refused = inbox.insert(&refused).await;
+    let public = async || {
+        let page = read(&inbox.app, PAGE).await.json();
+        page["entries"].as_array().unwrap().len()
+    };
+
+    let path = format!("/admin/feedback/{refused}");
+    let page = inbox.get(&path, &inbox.owner).await;
+    assert!(page.has("Pengirimnya tidak setuju") && !page.has(&format!("{path}/publish")));
+    let publish = format!("{path}/publish");
+    for page in [
+        inbox.get(&publish, &inbox.owner).await,
+        inbox.post(&publish, &inbox.owner, &[]).await,
+    ] {
+        assert_eq!(page.status, 409);
+        assert!(page.has("Pengirimnya tidak setuju"));
+    }
+    assert_eq!(public().await, 0);
+
+    let path = format!("/admin/feedback/{id}");
+    for (action, done, published) in [
+        ("publish", "sekarang tampil di halaman depan", 1),
+        ("take-back", "tidak lagi tampil di halaman depan", 0),
+    ] {
+        let address = format!("{path}/{action}");
+        let question = inbox.get(&address, &inbox.owner).await;
+        check_page(&question, &address);
+        assert!(question.has(&format!(r#"action="{address}""#)));
+        assert_eq!(public().await, 1 - published);
+        let answer = inbox.post(&address, &inbox.owner, &[]).await;
+        let back = format!("{path}?done={action}");
+        assert_eq!(
+            (answer.status, answer.header(header::LOCATION)),
+            (303, &*back)
+        );
+        assert_eq!(public().await, published);
+        assert!(inbox.get(&back, &inbox.owner).await.has(done));
+    }
+    // The address of a moment ago says nothing that is not so any more.
+    let old = inbox
+        .get(&format!("{path}?done=publish"), &inbox.owner)
+        .await;
+    assert!(!old.has("sekarang tampil di halaman depan"));
+
+    let delete = format!("{path}/delete");
+    let question = inbox.get(&delete, &inbox.owner).await;
+    assert!(question.has("Ini tidak dapat dibatalkan.") && question.has("btn-filled"));
+    assert!(inbox.stored(id).await.is_some());
+    let answer = inbox.post(&delete, &inbox.owner, &[]).await;
+    assert_eq!(
+        answer.header(header::LOCATION),
+        "/admin/feedback?done=delete"
+    );
+    assert_eq!(inbox.stored(id).await, None);
+    assert!(inbox.stored(refused).await.is_some());
+    let list = inbox.get("/admin/feedback?done=delete", &inbox.owner).await;
+    assert!(list.has("Masukan itu dihapus."));
+    assert_eq!(inbox.get(&path, &inbox.owner).await.status, 404);
+    assert_eq!(inbox.post(&delete, &inbox.owner, &[]).await.status, 404);
+
+    // Who did what with which entry, and not a word of it.
+    let lines = log.take();
+    let done = lines
+        .iter()
+        .filter(|line| line["msg"] == "feedback moderated");
+    let done: Vec<_> = done
+        .map(|line| [&line["action"], &line["login"], &line["id"]])
+        .collect();
+    let login = json!("tester-a");
+    let expected = [json!("publish"), json!("take-back"), json!("delete")];
+    let expected: Vec<_> = expected
+        .iter()
+        .map(|action| [action, &login, &json!(1)].map(Clone::clone))
+        .collect();
+    assert_eq!(json!(done), json!(expected));
+    inbox.db.drop().await;
+}
+
+#[tokio::test]
+async fn a_state_and_a_note_are_saved_and_no_typed_text_is_lost() {
+    let Some(inbox) = inbox("feedback_note").await else {
+        return;
+    };
+    let id = inbox.insert(&new("a")).await;
+    let path = format!("/admin/feedback/{id}");
+    let save = async |status: &str, note: &str| {
+        let sent = [("status", status), ("note", note)];
+        inbox.post(&path, &inbox.editor, &sent).await
+    };
+    let answer = save("planned", " satu\r\n\tdua\0 <b>\r\n").await;
+    let back = format!("{path}?done=saved");
+    assert_eq!(
+        (answer.status, answer.header(header::LOCATION)),
+        (303, &*back)
+    );
+    let planned = Some(("planned".to_owned(), "satu\n dua  <b>".to_owned(), false));
+    assert_eq!(inbox.stored(id).await, planned);
+    let page = inbox.get(&back, &inbox.editor).await;
+    assert!(
+        page.has("Status dan catatan disimpan.") && page.has("satu\n dua  &lt;b&gt;</textarea>")
+    );
+
+    // As long as it may be, and one more: then the page comes back with it.
+    let longest = "😀".repeat(2000);
+    assert_eq!(save("done", &longest).await.status, 303);
+    assert_eq!(inbox.stored(id).await.unwrap().1, longest);
+    let refused = save("read", &format!("{longest}!")).await;
+    assert_eq!(refused.status, 400);
+    assert!(refused.has(&format!("{longest}!</textarea>")) && refused.has("Terlalu panjang."));
+    assert!(
+        refused.has(r#"<option value="read" selected"#),
+        "{}",
+        refused.body
+    );
+    assert_eq!(inbox.stored(id).await.unwrap().0, "done");
+
+    assert_eq!(save("spam", "").await.status, 400);
+    let nowhere = inbox
+        .post("/admin/feedback/99", &inbox.editor, &[("status", "read")])
+        .await;
+    assert_eq!(nowhere.status, 404);
+
+    let away = cms::router(no_database().await, inbox.auth.config(&[]));
+    let sent = fields(&[("status", "read"), ("note", "contoh")]);
+    let answer = http::post(&away, &path, &inbox.editor, &sent).await;
+    assert_eq!((answer.status, answer.hidden("note")), (503, "contoh"));
+    inbox.db.drop().await;
+}
+
+#[tokio::test]
+async fn filters_and_pages_of_the_inbox() {
+    let Some(inbox) = inbox("feedback_filters").await else {
+        return;
+    };
+    for i in 0..30 {
+        let id = inbox.insert(&new(&format!("pesan-{i:02}"))).await;
+        let update =
+            "UPDATE cms.feedback SET sent_at = now() - make_interval(hours => $2) WHERE id = $1";
+        let update = sqlx::query(update).bind(id).bind(i);
+        update.execute(&inbox.pool).await.unwrap();
+    }
+    let sql = [
+        "UPDATE cms.feedback SET kind = 'bug', app = 'viewer' WHERE message IN ('pesan-03', 'pesan-28')",
+        "UPDATE cms.feedback SET status = 'done', published_at = now() WHERE message = 'pesan-28'",
+    ];
+    for sql in sql {
+        sqlx::query(sql).execute(&inbox.pool).await.unwrap();
+    }
+    let found = async |query: &str| {
+        let page = inbox
+            .get(&format!("/admin/feedback{query}"), &inbox.editor)
+            .await;
+        assert_eq!(page.status, 200, "{query}");
+        let parts = page.body.split(">pesan-").skip(1);
+        parts
+            .map(|part| part[..2].parse::<u32>().unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(found("").await, (0..25).collect::<Vec<_>>());
+    assert_eq!(found("?page=2").await, (25..30).collect::<Vec<_>>());
+    assert_eq!(found("?sort=sent&dir=asc&page=2").await, [4, 3, 2, 1, 0]);
+    for (query, expected) in [
+        ("?kind=bug", &[3, 28][..]),
+        ("?app=viewer&status=new", &[3]),
+        ("?status=done", &[28]),
+        ("?published=yes", &[28]),
+        ("?kind=bug&published=no", &[3]),
+        ("?kind=praise", &[]),
+    ] {
+        assert_eq!(found(query).await, expected, "{query}");
+    }
+    // A value that the page does not offer is no filter.
+    assert_eq!(found("?kind=spam&status='&published=1").await.len(), 25);
+    inbox.db.drop().await;
 }

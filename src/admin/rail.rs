@@ -8,7 +8,7 @@ use axum::{
 use leptos::prelude::*;
 
 use super::{
-    Page, audit, invitations, page,
+    Page, audit, feedback, invitations, page,
     page::no_access,
     roles,
     ui::{Header, header},
@@ -52,6 +52,12 @@ const CONTENT: &[Entry] = &[
         key: "revisions",
         icon: Icon::History,
         permission: "revisions.view",
+    },
+    Entry {
+        path: feedback::PATH,
+        key: "feedback",
+        icon: Icon::Message,
+        permission: feedback::PERMISSION,
     },
 ];
 
@@ -192,7 +198,7 @@ mod tests {
         let content: Vec<_> = CONTENT.iter().collect();
         let users = &ACCESS[0];
         let html = view(&content, &[users], users.path).to_html();
-        assert_eq!(html.matches("rail-item").count(), 6);
+        assert_eq!(html.matches("rail-item").count(), 7);
         assert_eq!(html.matches(r#"data-shown="wide""#).count(), 1);
         assert_eq!(html.matches(r#"data-shown="phone""#).count(), 1);
         assert!(html.contains("rail-rule"));

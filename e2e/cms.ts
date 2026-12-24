@@ -198,6 +198,7 @@ export const PAGES = [
   '/admin/revisions?author=nobody',
   '/admin/revisions/hero/1',
   '/admin/revisions/station.BHI/1',
+  '/admin/feedback',
   '/admin/access',
   '/admin/users',
   '/admin/users?q=nobody',

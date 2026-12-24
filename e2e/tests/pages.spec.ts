@@ -40,6 +40,12 @@ async function everyPage(page: Page, cms: Cms, look: (name: string) => Promise<v
     await page.goto(path);
     await look(path);
   }
+  cms.sql(`INSERT INTO cms.feedback (reference, kind, app, message, rating, public_ok, lang, floor, sim_time)
+    VALUES ('2222-2222-2222', 'bug', 'viewer', 'Contoh pesan', 4, true, 'id', 'concourse', 1798000000)`);
+  for (const path of ['', '/1', '/1/delete']) {
+    await page.goto(`/admin/feedback${path}`);
+    await look(`feedback${path}`);
+  }
   await page.goto(`${HERO}/edit`);
   await page.locator('[id="hero.title.id"]').fill('');
   await page.locator('.bar .btn-primary').click();

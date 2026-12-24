@@ -95,11 +95,12 @@ pub fn resume(back: &str) -> String {
 }
 
 /// The pages that the rail opens. Every other page has the way back to one of them.
-const INDEXES: [&str; 9] = [
+const INDEXES: [&str; 10] = [
     "content",
     "station-facts",
     "releases",
     "revisions",
+    "feedback",
     "access",
     "users",
     "roles",

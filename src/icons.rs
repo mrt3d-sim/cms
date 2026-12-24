@@ -23,6 +23,7 @@ pub enum Icon {
     Log,
     Mail,
     Menu,
+    Message,
     Minus,
     Monitor,
     Moon,
@@ -89,6 +90,9 @@ impl Icon {
                 r#"<path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"/><rect x="2" y="4" width="20" height="16" rx="2"/>"#
             }
             Self::Menu => r#"<path d="M4 5h16M4 12h16M4 19h16"/>"#,
+            Self::Message => {
+                r#"<path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/>"#
+            }
             Self::Minus => r#"<path d="M5 12h14"/>"#,
             Self::Monitor => {
                 r#"<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8M12 17v4"/>"#

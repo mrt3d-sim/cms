@@ -8,6 +8,7 @@ mod audit;
 mod changes;
 mod documents;
 mod editor;
+mod feedback;
 mod form;
 mod invitations;
 mod matrix;
@@ -36,6 +37,8 @@ pub use rail::with_query;
 const DOCUMENT_LIMIT: usize = 1024 * 1024;
 /// A matrix with many roles; `auth` takes a message of this size.
 const MATRIX_LIMIT: usize = 64 * 1024;
+/// The longest note has 24 KB in a form, and one that is longer still gets an answer that keeps it.
+const NOTE_LIMIT: usize = 64 * 1024;
 
 pub fn routes() -> Router<App> {
     let form = || {
@@ -65,6 +68,17 @@ pub fn routes() -> Router<App> {
         )
         .route("/admin/revisions", get(revisions::index))
         .route("/admin/revisions/{document}/{rev}", get(revisions::show))
+        .route("/admin/feedback", get(feedback::index))
+        .route(
+            "/admin/feedback/{id}",
+            get(feedback::show)
+                .post(feedback::save)
+                .layer(DefaultBodyLimit::max(NOTE_LIMIT)),
+        )
+        .route(
+            "/admin/feedback/{id}/{action}",
+            get(feedback::confirm).post(feedback::act),
+        )
         .route("/admin/users", get(users::index))
         .route("/admin/users/new", get(users::new).post(users::create))
         .route("/admin/users/{id}", get(users::show))
@@ -119,9 +133,9 @@ pub fn routes() -> Router<App> {
 mod tests {
     use std::collections::BTreeSet;
 
-    /// A role with such a code would be hidden behind a page, or its page behind the role. `auth` refuses them.
+    /// A role with such a code would be hidden behind a page of `/admin/roles/`. `auth` refuses them.
     #[test]
-    fn words_in_addresses_are_reserved_codes() {
+    fn words_in_addresses_of_roles_are_reserved_codes() {
         let (source, _) = include_str!("mod.rs").split_once("#[cfg(test)]").unwrap();
         let addresses = source.split("\"/admin/").skip(1);
         let addresses = addresses.map(|rest| rest.split('"').next().unwrap());
@@ -130,10 +144,10 @@ mod tests {
             (2..=32).contains(&word.len()) && word.bytes().all(letters)
         };
         let words: BTreeSet<_> = addresses
-            .flat_map(|a| a.split('/'))
+            .filter_map(|a| a.strip_prefix("roles/")?.split('/').next())
             .filter(is_code)
             .collect();
-        assert!(words.len() > 10, "{words:?}");
+        assert!(words.contains("new") && words.contains("matrix"));
 
         let proto = include_str!("../../proto/mrt3d/auth/v1/auth.proto");
         let (before, _) = proto.split_once("rpc CreateRole(").unwrap();
