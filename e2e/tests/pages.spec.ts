@@ -42,7 +42,10 @@ async function everyPage(page: Page, cms: Cms, look: (name: string) => Promise<v
     await look(path);
   }
   await page.goto(`${ABOUT}/edit`);
-  await field(page, 'intro', 'id').fill('# Judul\n## Kecil\n- satu\n- [dua](https://example.org/)\n> **tiga**');
+  // What the editor would write there.
+  await page.locator('[name="intro.id"]').evaluate((area: HTMLTextAreaElement) => {
+    area.value = '# Judul\n## Kecil\n- satu\n- [dua](https://example.org/)\n> **tiga**';
+  });
   await page.locator('.bar .btn-primary').click();
   await page.goto('/admin/revisions/page.about/1');
   await look('two formatted texts compared');
