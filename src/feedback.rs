@@ -22,7 +22,7 @@ use serde::{Deserialize, Deserializer, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
 use sqlx::{AssertSqlSafe, PgPool};
 use time::OffsetDateTime;
-use tokio::time::interval;
+use tokio::time::{interval, timeout};
 
 use crate::{
     App, answer,
@@ -39,6 +39,8 @@ pub const STATES: [&str; 5] = ["new", "read", "planned", "done", "declined"];
 
 /// Of a request.
 pub const BODY_LIMIT: usize = 16 * 1024;
+/// For the body to arrive.
+const BODY_TIMEOUT: Duration = Duration::from_secs(10);
 /// Of a message and of a note, in characters.
 pub const TEXT_LIMIT: usize = 2000;
 
@@ -151,9 +153,11 @@ fn checked(sent: Map<String, Value>) -> Result<(New, String), String> {
     Ok((new, sent.turnstile))
 }
 
-/// Plain text as it is stored: without spaces at both ends, and a line break is one character.
+/// Plain text as it is stored: without spaces at both ends, and a line break is one character. The marks that turn the
+/// direction of text go too, because they show the words after them backwards; some apps add them to what people copy.
 fn text(field: &str, sent: &str, max: usize) -> Result<String, String> {
-    let text = sent.replace("\r\n", "\n");
+    let turns = |c| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let text = sent.replace("\r\n", "\n").replace(turns, "");
     let text = text.trim();
     if text.is_empty() {
         return Err(format!("{field}: empty"));
@@ -291,13 +295,17 @@ pub async fn send(State(app): State<App>, place: Place, request: Request) -> Res
     if let Err(wait) = app.limits.send(place, today()) {
         return too_many(wait);
     }
-    let sent = match Json::from_request(request, &app).await {
-        Ok(Json(sent)) => sent,
-        Err(refused) if refused.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+    let Some(_running) = app.limits.start() else {
+        return too_many(BODY_TIMEOUT);
+    };
+    let sent = match timeout(BODY_TIMEOUT, Json::from_request(request, &app)).await {
+        Ok(Ok(Json(sent))) => sent,
+        Ok(Err(refused)) if refused.status() == StatusCode::PAYLOAD_TOO_LARGE => {
             let message = "the body has more than 16 KB";
             return error(refused.status(), "too_large", message);
         }
-        Err(refused) => return invalid(&refused.body_text()),
+        Ok(Err(refused)) => return invalid(&refused.body_text()),
+        Err(_) => return invalid("the body did not arrive within 10 s"),
     };
     let (new, token) = match checked(sent) {
         Ok(checked) => checked,
@@ -313,6 +321,9 @@ pub async fn send(State(app): State<App>, place: Place, request: Request) -> Res
             let message = "the check against robots does not answer";
             return error(StatusCode::SERVICE_UNAVAILABLE, "unavailable", message);
         }
+    }
+    if let Err(wait) = app.limits.store(today()) {
+        return too_many(wait);
     }
     let Some((id, reference)) = answer(insert(&app.pool, &new, new_reference)).await else {
         return unavailable();
@@ -374,6 +385,9 @@ pub struct Entry {
     pub message: String,
     pub rating: Option<i16>,
     pub name: Option<String>,
+    pub has_email: bool,
+    /// Only from `entry`, and only for a `Reader` who may see it.
+    #[sqlx(default)]
     pub email: Option<String>,
     pub public_ok: bool,
     pub lang: String,
@@ -384,6 +398,10 @@ pub struct Entry {
     pub sent_at: OffsetDateTime,
     pub published_at: Option<OffsetDateTime>,
 }
+
+/// Of an entry, for everybody who reads one: that there is an address, but not which.
+const COLUMNS: &str = "id, reference, kind, app, message, rating, name, email IS NOT NULL AS has_email, public_ok, lang,
+     floor, camera, sim_time, version, status, note, sent_at, published_at";
 
 /// Its number and its code. `reference` makes a code, and another one when an entry has that already.
 pub async fn insert(
@@ -429,15 +447,16 @@ async fn rating(pool: &PgPool) -> Result<Option<(f64, i64)>, sqlx::Error> {
 }
 
 async fn published(pool: &PgPool) -> Result<Vec<Entry>, sqlx::Error> {
-    sqlx::query_as(
-        "SELECT * FROM cms.feedback WHERE published_at IS NOT NULL ORDER BY sent_at DESC, id DESC LIMIT 50",
-    )
+    sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM cms.feedback WHERE published_at IS NOT NULL ORDER BY sent_at DESC, id DESC LIMIT 50"
+    )))
     .fetch_all(pool)
     .await
 }
 
 async fn by_reference(pool: &PgPool, reference: &str) -> Result<Option<Entry>, sqlx::Error> {
-    sqlx::query_as("SELECT * FROM cms.feedback WHERE reference = $1")
+    let query = format!("SELECT {COLUMNS} FROM cms.feedback WHERE reference = $1");
+    sqlx::query_as(AssertSqlSafe(query))
         .bind(reference)
         .fetch_optional(pool)
         .await
@@ -474,7 +493,7 @@ pub async fn list<S>(
 ) -> Result<Vec<Entry>, sqlx::Error> {
     let direction = slice.direction();
     sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT *{FILTERED} ORDER BY sent_at {direction}, id {direction} LIMIT $5 OFFSET $6"
+        "SELECT {COLUMNS}{FILTERED} ORDER BY sent_at {direction}, id {direction} LIMIT $5 OFFSET $6"
     )))
     .bind(&filter.kind)
     .bind(&filter.app)
@@ -486,8 +505,14 @@ pub async fn list<S>(
     .await
 }
 
-pub async fn entry(pool: &PgPool, id: i32, _: &Reader) -> Result<Option<Entry>, sqlx::Error> {
-    sqlx::query_as("SELECT * FROM cms.feedback WHERE id = $1")
+pub async fn entry(pool: &PgPool, id: i32, reader: &Reader) -> Result<Option<Entry>, sqlx::Error> {
+    let email = if reader.sees_addresses() {
+        ", email"
+    } else {
+        ""
+    };
+    let query = format!("SELECT {COLUMNS}{email} FROM cms.feedback WHERE id = $1");
+    sqlx::query_as(AssertSqlSafe(query))
         .bind(id)
         .fetch_optional(pool)
         .await
@@ -589,6 +614,12 @@ mod tests {
         let sent = |sent: &str| text("message", sent, 5);
         assert_eq!(sent("  a\r\nb \n").unwrap(), "a\nb");
         assert_eq!(sent(" 😀😀😀😀😀 ").unwrap(), "😀😀😀😀😀");
+        assert_eq!(
+            sent("\u{202e}ab\u{202c} \u{2066}שלום\u{2069}").unwrap_err(),
+            "message: longer than 5 characters"
+        );
+        assert_eq!(sent("\u{202e}ab\u{202c}\u{2066}ש\u{2069}").unwrap(), "abש");
+        assert_eq!(sent(" \u{2067} ").unwrap_err(), "message: empty");
         for (wrong, problem) in [
             ("", "message: empty"),
             (" \r\n ", "message: empty"),

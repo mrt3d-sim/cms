@@ -1,11 +1,11 @@
-//! Feedback of visitors: what the landing page may send, and what the public may read of it. The admin is in admin.rs.
+//! Feedback of visitors: what the landing page may send, and what the public may read of it.
 
 mod common;
 
 use std::{
     collections::BTreeSet,
-    io::{BufRead, BufReader},
     net::SocketAddr,
+    process::Stdio,
     time::{Duration, Instant},
 };
 
@@ -17,7 +17,8 @@ use axum::{
 };
 use cms::feedback::{New, View, clean_up, delete_old, insert, new_reference};
 use common::{
-    TestDb, cms, config,
+    TestDb,
+    cms, config,
     contract::{check, contract, declared, validator},
     http::{self, Answer},
     turnstile::{FakeTurnstile, KEY, SITE_KEY},
@@ -25,7 +26,7 @@ use common::{
 };
 use serde_json::{Value, json};
 use sqlx::{AssertSqlSafe, ConnectOptions, PgPool, Row};
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 
 const LANDING: &str = "http://localhost:4321";
 const PAGE: &str = "/api/v1/feedback";
@@ -198,12 +199,11 @@ async fn every_answer_is_the_one_of_the_contract() {
         assert_eq!(answer.status, status, "{code}");
         checked.insert(check(&contract, "get", ENTRY, &answer));
     }
-    let many = loop {
-        let answer = read(&open, &format!("{PAGE}/{code}")).await;
-        if answer.status != 200 {
-            break answer;
-        }
-    };
+    for _ in 0..30 {
+        read(&open, &format!("{PAGE}/{code}")).await;
+    }
+    let many = read(&open, &format!("{PAGE}/{code}")).await;
+    assert_eq!(reason(&many), (429, "too_many".into()));
     checked.insert(check(&contract, "get", ENTRY, &many));
 
     assert_eq!(checked, declared(&contract, |path| path.starts_with(PAGE)));
@@ -554,6 +554,7 @@ async fn what_turnstile_says() {
     for token in [
         "wrong key",
         "no key",
+        "own fault",
         "page",
         "other JSON",
         "fault",
@@ -603,7 +604,8 @@ async fn what_is_sent_is_stored_and_only_its_state_can_be_read_back() {
     let app = cms::router(pool.clone(), config(&turnstile.variables()));
     let mut body = full();
     body["message"] = json!("  <b>Contoh</b>\r\nBaris kedua 😀 \n");
-    body["name"] = json!(" Contoh Nama ");
+    // A mark that turns the direction of text would show what stands after the name backwards.
+    body["name"] = json!(" Contoh\u{202e} Nama ");
     let sent = send(&app, "192.0.2.1", &body).await;
     let code = sent.json()["reference"].as_str().unwrap().to_owned();
     let row = sqlx::query(
@@ -741,7 +743,7 @@ async fn one_place_has_a_limit_and_its_address_comes_from_the_proxy() {
     let turnstile = FakeTurnstile::start().await;
     let pool = no_database().await;
     let accepted = async |app: &Router, headers: &[&str], peer: Option<&str>| {
-        for count in 0.. {
+        for count in 0..9 {
             let mut request = request(LANDING, "", JSON, full().to_string());
             request.headers_mut().remove("X-Real-IP");
             for value in headers {
@@ -760,7 +762,7 @@ async fn one_place_has_a_limit_and_its_address_comes_from_the_proxy() {
                 return count;
             }
         }
-        unreachable!()
+        panic!("there is no limit")
     };
     let app = cms::router(pool.clone(), config(&turnstile.variables()));
     assert_eq!(accepted(&app, &["192.0.2.1"], None).await, 5);
@@ -779,6 +781,60 @@ async fn one_place_has_a_limit_and_its_address_comes_from_the_proxy() {
     let app = cms::router(pool, config(&without));
     assert_eq!(accepted(&app, &["192.0.2.1"], Some("192.0.2.4:1")).await, 5);
     assert_eq!(accepted(&app, &["192.0.2.5"], Some("192.0.2.4:1")).await, 0);
+}
+
+/// Twenty places that send nothing useful must not close the form for everybody.
+#[tokio::test]
+async fn only_entries_that_passed_every_check_use_up_what_all_share() {
+    let turnstile = FakeTurnstile::start().await;
+    let app = cms::router(no_database().await, config(&turnstile.variables()));
+    let used = with("/turnstile", Some(json!("used")));
+    for place in 0..20 {
+        let from = format!("192.0.2.{place}");
+        for _ in 0..4 {
+            assert_eq!(send(&app, &from, &json!({})).await.status, 400);
+        }
+        assert_eq!(send(&app, &from, &used).await.status, 403);
+        assert_eq!(send(&app, &from, &full()).await.status, 429);
+    }
+    for i in 0..60 {
+        let answer = send(&app, &format!("198.51.100.{i}"), &full()).await;
+        assert_eq!(reason(&answer), (503, "unavailable".into()), "{i}");
+    }
+    let answer = send(&app, "203.0.113.1", &full()).await;
+    assert_eq!(reason(&answer), (429, "too_many".into()));
+    let wait: u64 = answer.header(header::RETRY_AFTER).parse().unwrap();
+    assert!((20..=30).contains(&wait), "{wait}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_sender_who_falls_silent_is_given_up() {
+    let turnstile = FakeTurnstile::start().await;
+    let app = cms::router(no_database().await, config(&turnstile.variables()));
+    let silent = |i: usize| {
+        let mut request = request(LANDING, &format!("192.0.2.{i}"), JSON, String::new());
+        let nothing = tokio_stream::pending::<Result<Vec<u8>, std::io::Error>>();
+        *request.body_mut() = Body::from_stream(nothing);
+        let app = app.clone();
+        async move { http::send(&app, request).await }
+    };
+    let start = tokio::time::Instant::now();
+    let waiting: Vec<_> = (0..32).map(|i| tokio::spawn(silent(i))).collect();
+    tokio::task::yield_now().await;
+    // So many at once and no more: the next one is not kept waiting.
+    let next = send(&app, "198.51.100.1", &json!({})).await;
+    assert_eq!(reason(&next), (429, "too_many".into()));
+    assert_eq!(next.header(header::RETRY_AFTER), "10");
+    assert_eq!(start.elapsed(), Duration::ZERO);
+
+    for answer in waiting {
+        assert_eq!(
+            reason(&answer.await.unwrap()),
+            (400, "feedback_invalid".into())
+        );
+    }
+    assert_eq!(start.elapsed().as_secs(), 10);
+    assert_eq!(send(&app, "198.51.100.1", &json!({})).await.status, 400);
 }
 
 /// The key of the check against robots has the text that no log line may have, and here everything else has it too.
@@ -868,9 +924,13 @@ async fn an_entry_is_gone_after_twelve_months() {
 
     sent("13 months").await;
     let dsn = db.options.to_url_lossy().to_string();
-    let mut process = cms(&dsn).spawn().unwrap();
-    let mut lines = BufReader::new(process.stdout.take().unwrap()).lines();
-    assert!(lines.any(|line| line.unwrap().contains("older than twelve months")));
+    let mut process = cms(&dsn).stdout(Stdio::null()).spawn().unwrap();
+    for _ in 0..50 {
+        if count(&pool).await == 2 {
+            break;
+        }
+        sleep(Duration::from_millis(100)).await;
+    }
     process.kill().unwrap();
     process.wait().unwrap();
     assert_eq!(count(&pool).await, 2);

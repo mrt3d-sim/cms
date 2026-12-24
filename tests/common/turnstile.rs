@@ -35,7 +35,10 @@ impl FakeTurnstile {
             questions.lock().unwrap().push(question);
             answer(&token).await
         };
-        let app = Router::new().route("/turnstile/v0/siteverify", post(verify));
+        let elsewhere = async || Json(json!({ "success": true }));
+        let app = Router::new()
+            .route("/turnstile/v0/siteverify", post(verify))
+            .route("/elsewhere", post(elsewhere));
         tokio::spawn(async move { axum::serve(listener, app).await });
         Self { url, asked }
     }
@@ -62,10 +65,11 @@ async fn answer(token: &str) -> Response {
         "good" => Json(json!({ "success": true, "error-codes": [] })).into_response(),
         "wrong key" => refused("invalid-input-secret"),
         "no key" => refused("missing-input-secret"),
+        "own fault" => refused("internal-error"),
         "page" => "<html>hunter2</html>".into_response(),
         "other JSON" => Json(json!({ "success": "hunter2" })).into_response(),
         "fault" => StatusCode::BAD_GATEWAY.into_response(),
-        "moved" => (StatusCode::TEMPORARY_REDIRECT, [(LOCATION, "/other")]).into_response(),
+        "moved" => (StatusCode::TEMPORARY_REDIRECT, [(LOCATION, "/elsewhere")]).into_response(),
         "silent" => {
             sleep(Duration::from_secs(20)).await;
             refused("internal-error")

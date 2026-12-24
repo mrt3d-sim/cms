@@ -53,8 +53,14 @@ impl Turnstile {
         };
         let codes = answer["error-codes"].as_array().into_iter().flatten();
         let mut codes = codes.filter_map(Value::as_str);
-        if codes.any(|code| matches!(code, "missing-input-secret" | "invalid-input-secret")) {
-            tracing::error!("Turnstile refuses CMS_TURNSTILE_KEY");
+        // These have `success: false` too, and the visitor cannot do anything about them.
+        let fault = codes.find_map(|code| match code {
+            "missing-input-secret" | "invalid-input-secret" => Some("refuses CMS_TURNSTILE_KEY"),
+            "internal-error" => Some("has a fault of its own"),
+            _ => None,
+        });
+        if let Some(fault) = fault {
+            tracing::error!("Turnstile {fault}");
             return None;
         }
         let good = answer["success"].as_bool();

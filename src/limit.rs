@@ -1,8 +1,9 @@
-//! How much feedback comes from one place (decision 633). Only in memory, and never the address itself: its sha256 with a
-//! random salt chooses a slot, and salt and slots are new every day (UTC). Where a proxy or Docker hides the addresses,
-//! everybody is one place.
+//! How much feedback comes from one place (decision 633), and how much at all. Only in memory, and never the address
+//! itself: its sha256 with a random salt chooses a slot, and salt and slots are new every day (UTC). Where a proxy or
+//! Docker hides the addresses, everybody is one place.
 //!
-//! An attempt counts before it is checked, so a parallel burst gains nothing.
+//! A try of one place counts before it is checked, so a parallel burst gains nothing. What everybody shares is used up
+//! only by entries that passed every check: otherwise a few places could close the form for all.
 
 use std::{
     convert::Infallible,
@@ -17,7 +18,10 @@ use axum::{
 };
 use sha2::{Digest, Sha256};
 use time::Date;
-use tokio::time::Instant;
+use tokio::{
+    sync::{Semaphore, SemaphorePermit},
+    time::Instant,
+};
 
 use crate::App;
 
@@ -70,7 +74,13 @@ const ONE_READER: Rate = rate(30, 10);
 /// Places share these, so the memory is fixed whatever comes.
 const SLOTS: usize = 4096;
 
-pub struct Limits(Mutex<Used>);
+/// Requests that may wait for their body or for Turnstile at one moment.
+const RUNNING: usize = 32;
+
+pub struct Limits {
+    used: Mutex<Used>,
+    running: Semaphore,
+}
 
 /// Each value is the time at which the full burst is there again.
 struct Used {
@@ -104,30 +114,38 @@ impl Used {
 
 impl Limits {
     pub fn new(today: Date) -> Self {
-        Self(Mutex::new(Used::new(today)))
+        Self {
+            used: Mutex::new(Used::new(today)),
+            running: Semaphore::new(RUNNING),
+        }
     }
 
-    /// One try to send. `Err`: how long to wait for the next one.
+    /// One try of a place to send. `Err`: how long to wait for the next one.
     pub fn send(&self, place: Place, today: Date) -> Result<(), Duration> {
         let mut used = self.used(today);
         let slot = used.slot(place);
-        let used = &mut *used;
-        // The place comes first, so that one alone cannot use up what everybody shares.
-        take(&mut [
-            (&mut used.senders[slot], &ONE_SENDER),
-            (&mut used.all_senders, &ALL_SENDERS),
-        ])
+        take(&mut used.senders[slot], &ONE_SENDER)
+    }
+
+    /// One entry that passed every check, from wherever, as `send`.
+    pub fn store(&self, today: Date) -> Result<(), Duration> {
+        take(&mut self.used(today).all_senders, &ALL_SENDERS)
+    }
+
+    /// Until it is dropped, one of the requests that are being handled. `None`: there are too many.
+    pub fn start(&self) -> Option<SemaphorePermit<'_>> {
+        self.running.try_acquire().ok()
     }
 
     /// One question about the state of an entry, as `send`.
     pub fn read(&self, place: Place, today: Date) -> Result<(), Duration> {
         let mut used = self.used(today);
         let slot = used.slot(place);
-        take(&mut [(&mut used.readers[slot], &ONE_READER)])
+        take(&mut used.readers[slot], &ONE_READER)
     }
 
     fn used(&self, today: Date) -> MutexGuard<'_, Used> {
-        let mut used = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut used = self.used.lock().unwrap_or_else(PoisonError::into_inner);
         if used.day != today {
             *used = Used {
                 all_senders: used.all_senders,
@@ -138,19 +156,15 @@ impl Limits {
     }
 }
 
-/// One of each or none at all: what one of them refuses does not use up the others.
-fn take(all: &mut [(&mut Instant, &Rate)]) -> Result<(), Duration> {
+/// `full` is the time at which the full burst is there again. What is refused does not move it.
+fn take(full: &mut Instant, rate: &Rate) -> Result<(), Duration> {
     let now = Instant::now();
-    for (full, rate) in all.iter() {
-        let until_full = full.saturating_duration_since(now);
-        let wait = until_full.saturating_sub(rate.every * (rate.burst - 1));
-        if !wait.is_zero() {
-            return Err(wait);
-        }
+    let until_full = full.saturating_duration_since(now);
+    let wait = until_full.saturating_sub(rate.every * (rate.burst - 1));
+    if !wait.is_zero() {
+        return Err(wait);
     }
-    for (full, rate) in all {
-        **full = (**full).max(now) + rate.every;
-    }
+    *full = (*full).max(now) + rate.every;
     Ok(())
 }
 
@@ -163,8 +177,6 @@ pub fn random<const N: usize>() -> [u8; N] {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
-
     use time::Month;
     use tokio::time::advance;
 
@@ -176,13 +188,6 @@ mod tests {
 
     fn place(address: &str) -> Place {
         address.parse::<IpAddr>().unwrap().into()
-    }
-
-    /// Places that do not meet in a slot.
-    fn places(limits: &Limits) -> impl Iterator<Item = Place> {
-        let mut slots = HashSet::new();
-        let all = (0..).map(|i| Place::from(IpAddr::from(Ipv4Addr::from_bits(i))));
-        all.filter(move |place| slots.insert(limits.used(day(24)).slot(*place)))
     }
 
     fn sent(limits: &Limits, place: Place) -> usize {
@@ -206,18 +211,19 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn all_places_share_a_ceiling_that_one_alone_does_not_reach() {
+    async fn all_places_share_a_ceiling_that_stays_on_a_new_day() {
         let limits = Limits::new(day(24));
-        let places: Vec<_> = places(&limits).take(20).collect();
-        let sent = |place: &Place| sent(&limits, *place);
-        assert_eq!(sent(&places[0]), 5);
-        // What the first one was refused has not used up anything.
-        assert_eq!(places[1..].iter().map(sent).sum::<usize>(), 55);
-        // Also for the next day: only the places are forgotten.
-        let wait = limits.send(places[19], day(25)).unwrap_err();
+        let stored = |today| {
+            let stored = (0..100).filter(|_| limits.store(day(today)).is_ok());
+            stored.count()
+        };
+        assert_eq!(stored(24), 60);
+        let wait = limits.store(day(25)).unwrap_err();
         assert_eq!(wait, Duration::from_secs(30));
         advance(Duration::from_secs(30)).await;
-        assert!(limits.send(places[19], day(25)).is_ok());
+        assert_eq!(stored(25), 1);
+        // A place has its own allowance beside it.
+        assert_eq!(sent(&limits, place("192.0.2.1")), 5);
     }
 
     #[tokio::test(start_paused = true)]

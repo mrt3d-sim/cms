@@ -193,8 +193,10 @@ impl User {
     }
 
     pub fn reader(&self) -> Option<Reader> {
-        let may = self.can("content.update");
-        may.then(|| Reader(self.login.clone()))
+        self.can("content.update").then(|| Reader {
+            login: self.login.clone(),
+            sees_addresses: self.can("releases.publish"),
+        })
     }
 
     pub fn picture(&self) -> Option<&str> {
@@ -288,11 +290,19 @@ impl Restorer {
 }
 
 /// May read what visitors sent, and answer it with a state and a note.
-pub struct Reader(String);
+pub struct Reader {
+    login: String,
+    sees_addresses: bool,
+}
 
 impl Reader {
     pub fn login(&self) -> &str {
-        &self.0
+        &self.login
+    }
+
+    /// The e-mail address of a visitor is only for who may publish (decision 632).
+    pub fn sees_addresses(&self) -> bool {
+        self.sees_addresses
     }
 }
 
