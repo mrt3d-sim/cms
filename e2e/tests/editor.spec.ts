@@ -6,6 +6,9 @@ import { ABOUT, type Cms, expect, test } from '../cms.ts';
 // runs in two of them (playwright.config.ts).
 
 const EDIT = `${ABOUT}/edit`;
+// The browser runs on this machine, and a Mac has other keys for the ends of a line and for a word.
+const [HOME, END, DELETE_WORD] =
+  process.platform === 'darwin' ? ['Meta+ArrowLeft', 'Meta+ArrowRight', 'Alt+Backspace'] : ['Home', 'End', 'Control+Backspace'];
 
 /** The introduction of the about page in Indonesian, once its editor runs. */
 async function open(cms: Cms) {
@@ -78,7 +81,7 @@ test('typing makes paragraphs, headings, lists and quotes', async ({ cms }) => {
   await press('Enter');
   await type('delapan');
   // At the start of a row, this key first takes away what the row is.
-  await press('Home', 'Backspace', 'End', 'Enter');
+  await press(HOME, 'Backspace', END, 'Enter');
   await tool('Kutipan').click();
   await type('sembilan');
   await press('Enter', 'Enter');
@@ -110,7 +113,7 @@ test('bold and italic, for a selection and for what comes next', async ({ cms })
   await expect(markdown).toHaveValue('**satu dua *tiga***');
   await tool('Tebal').click();
   await expect(markdown).toHaveValue('satu dua *tiga*');
-  await press('End');
+  await press(END);
   for (let i = 0; i < 2; i++) await press('Shift+ArrowLeft');
   await tool('Miring').click();
   await expect(markdown).toHaveValue('satu dua *ti*ga');
@@ -201,19 +204,19 @@ test('deleting joins rows, and takes a whole character, word or selection', asyn
   await type('dua');
   await press('Enter');
   await type('tiga');
-  await press('Home', 'Backspace');
+  await press(HOME, 'Backspace');
   await type('-');
   await expect(markdown).toHaveValue(lines('satu', 'dua-tiga'));
   await text.locator('p').first().click();
-  await press('End', 'Delete');
+  await press(END, 'Delete');
   await type(' ');
   await expect(markdown).toHaveValue('satu dua-tiga');
-  await press('End');
+  await press(END);
   await type('😀');
   await press('Backspace');
   await expect(markdown).toHaveValue('satu dua-tiga');
   await type(' empat');
-  await press(process.platform === 'darwin' ? 'Alt+Backspace' : 'Control+Backspace');
+  await press(DELETE_WORD);
   await expect(markdown).toHaveValue('satu dua-tiga');
   await press('Enter');
   await type('lima');
@@ -249,7 +252,7 @@ test('a paste leaves words, headings, lists, bold, italic and links, and no HTML
   await clipboard(text, 'paste', { 'text/plain': '# satu\r\n\r\n<b>dua</b>\r\n' });
   await expect(markdown).toHaveValue(lines('\\# satu', '<b>dua</b>'));
   // Into the middle of a row; the caret is behind it.
-  await press('End', 'ArrowLeft');
+  await press(END, 'ArrowLeft');
   await clipboard(text, 'paste', { 'text/html': 'x <strong>y</strong>' });
   await type('z');
   await expect(markdown).toHaveValue(lines('\\# satu', '<b>dua</bx **yz**>'));
@@ -469,7 +472,7 @@ test('light, dark and on a phone: nothing serious for axe, nothing too wide, and
   // On a phone held sideways it scrolls with the text, and leaves room for the line that somebody types.
   await page.setViewportSize({ width: 844, height: 390 });
   await text.getByText('Baris 20').click();
-  await press('End');
+  await press(END);
   await type(' di sini');
   expect(await isSeen(text.getByText('Baris 20 di sini'))).toBe(true);
   await look('phone-wide');
