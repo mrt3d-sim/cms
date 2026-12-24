@@ -272,6 +272,7 @@ whether the sender is a robot, stores the entry and answers with a random code. 
 
 - **Inbox:** `/admin/feedback` needs `content.update` to read, to set a state and to write a note. Publishing, taking back and deleting
   need `releases.publish`, which this service asks `auth` at that moment. An entry can be published only when its sender agreed.
+  The field "Code" finds an entry by its whole code; small letters and missing hyphens are fine.
 - **Limits:** one place can try five times at once and then once every ten minutes. All places together can store 60 entries at once and
   then one every 30 seconds. The service handles 32 entries at the same moment, and each has 10 seconds to arrive.
 - **Privacy:** the address of a visitor stays in memory, only as a hash with a random salt that is new every day. It is in no table

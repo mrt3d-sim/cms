@@ -675,6 +675,7 @@
   "column.sent": "Dikirim",
   "feedback.intro": "Yang dikirim pengunjung dari halaman depan. Setiap masukan dihapus otomatis setelah dua belas bulan.",
   "feedback.none": "Belum ada masukan. Yang pertama muncul di sini setelah seseorang mengirimnya dari halaman depan.",
+  "feedback.whole_code": "Kode lengkap",
   "feedback.title": "Masukan {n}",
   "feedback.published": "Terbit",
   "feedback.not_published": "Tidak terbit",

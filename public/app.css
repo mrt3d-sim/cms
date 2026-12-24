@@ -2656,6 +2656,10 @@ html:not(.js) .copy > .btn {
   .filter {
     flex: 1 1 40%;
   }
+  /* Room for a whole code. */
+  .filter:has(input[type="search"]) {
+    min-width: 190px;
+  }
   .value,
   .note {
     min-width: 150px;

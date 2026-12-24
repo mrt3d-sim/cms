@@ -219,6 +219,20 @@ fn is_reference(text: &str) -> bool {
     text.split('-').count() == 3 && text.split('-').all(part)
 }
 
+/// The code as it is stored, from what somebody typed: small letters, spaces and missing hyphens are fine. It takes
+/// what `readReference` of `web` takes.
+pub fn read_reference(typed: &str) -> Option<String> {
+    let typed = typed.to_uppercase();
+    let mut code = String::new();
+    for letter in typed.chars().filter(char::is_ascii_alphanumeric) {
+        if matches!(code.len(), 4 | 9) {
+            code.push('-');
+        }
+        code.push(letter);
+    }
+    is_reference(&code).then_some(code)
+}
+
 /// Middleware for these routes. The landing page is the only other origin that may read an answer, also a refusal.
 pub async fn for_landing_page(State(app): State<App>, request: Request, next: Next) -> Response {
     let origin = landing_origin(&app, request.headers()).cloned();
@@ -470,11 +484,12 @@ pub struct Filter {
     pub app: String,
     pub status: String,
     pub published: Option<bool>,
+    pub reference: String,
 }
 
 const FILTERED: &str = " FROM cms.feedback
      WHERE $1 IN ('', kind) AND $2 IN ('', app) AND $3 IN ('', status)
-       AND ($4::boolean IS NULL OR (published_at IS NOT NULL) = $4)";
+       AND ($4::boolean IS NULL OR (published_at IS NOT NULL) = $4) AND $5 IN ('', reference)";
 
 pub async fn count(pool: &PgPool, filter: &Filter, _: &Reader) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar(AssertSqlSafe(format!("SELECT count(*){FILTERED}")))
@@ -482,6 +497,7 @@ pub async fn count(pool: &PgPool, filter: &Filter, _: &Reader) -> Result<i64, sq
         .bind(&filter.app)
         .bind(&filter.status)
         .bind(filter.published)
+        .bind(&filter.reference)
         .fetch_one(pool)
         .await
 }
@@ -495,12 +511,13 @@ pub async fn list<S>(
 ) -> Result<Vec<Entry>, sqlx::Error> {
     let direction = slice.direction();
     sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT {COLUMNS}{FILTERED} ORDER BY sent_at {direction}, id {direction} LIMIT $5 OFFSET $6"
+        "SELECT {COLUMNS}{FILTERED} ORDER BY sent_at {direction}, id {direction} LIMIT $6 OFFSET $7"
     )))
     .bind(&filter.kind)
     .bind(&filter.app)
     .bind(&filter.status)
     .bind(filter.published)
+    .bind(&filter.reference)
     .bind(slice.limit)
     .bind(slice.offset)
     .fetch_all(pool)

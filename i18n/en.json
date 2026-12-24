@@ -675,6 +675,7 @@
   "column.sent": "Sent",
   "feedback.intro": "What visitors sent from the landing page. Every entry is deleted after twelve months.",
   "feedback.none": "No feedback yet. The first entry appears here after somebody sends it from the landing page.",
+  "feedback.whole_code": "Whole code",
   "feedback.title": "Feedback {n}",
   "feedback.published": "Published",
   "feedback.not_published": "Not published",
