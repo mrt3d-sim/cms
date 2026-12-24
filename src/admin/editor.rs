@@ -23,12 +23,12 @@ use crate::{
     diff::Change,
     i18n::{author, moment, same, t, tr},
     icons::{Icon, icon},
-    islands::{Counter, Select, Unsaved, both},
-    rich::RichText,
+    islands::{Counter, RichField, Select, TOOLS, Unsaved, both},
+    rich::{self, RichText},
     store::Revision,
     validate::{
         CARD_DESCRIPTION, FACT_LABEL, FACT_NOTE, FACT_VALUE, FOOTER_LABEL, FOOTER_NOTE,
-        GROUP_TITLE, LINK_LABEL, Problem, SOURCE_LABEL, length, problems, today,
+        GROUP_TITLE, LINK_LABEL, Problem, RICH_TEXT, SOURCE_LABEL, length, problems, today,
     },
 };
 
@@ -346,13 +346,14 @@ impl FormView {
         .into_any()
     }
 
-    /// A formatted text as Markdown, with its two languages side by side.
+    /// A formatted text with its two languages side by side: as Markdown, until its editor runs.
     fn rich(&self, name: &str, label: AnyView, text: &RichText) -> AnyView {
-        let language = |language: &'static str, markdown: &str| {
+        let language = |language: &'static str, blocks: &[rich::Block], markdown: &str| {
             let errors = self.errors(name, Some(language));
             let name = format!("{name}.{language}");
             let lines: usize = markdown.lines().map(|line| length(line) / 60 + 1).sum();
-            let control = view! {
+            let described_by = described_by(&name, false, &errors);
+            let field = view! {
                 <textarea
                     class="input"
                     id=name.clone()
@@ -360,10 +361,31 @@ impl FormView {
                     rows=lines.clamp(3, 30)
                     lang=language
                     aria-invalid=(!errors.is_empty()).then_some("true")
-                    aria-describedby=join_ids(Some("rich-hint"), described_by(&name, false, &errors))
+                    aria-describedby=join_ids(Some("rich-hint"), described_by.clone())
                 >
                     {in_textarea(markdown)}
                 </textarea>
+            };
+            let names = TOOLS.map(|(_, key, ..)| t(&format!("rich.{key}")));
+            let control = view! {
+                <RichField
+                    id=name.clone()
+                    lang=language.to_owned()
+                    wrong=!errors.is_empty()
+                    described_by=described_by
+                    max=RICH_TEXT
+                    count=rich::length(&rich::rows(blocks))
+                    over=t("editor.over")
+                    toolbar=t("rich.toolbar")
+                    names=names.to_vec()
+                    address=t("rich.address")
+                    apply=t("rich.apply")
+                    remove=t("rich.remove")
+                    cancel=t("form.cancel")
+                    wrong_address=t("rich.wrong_address")
+                >
+                    {field}
+                </RichField>
             };
             let label = t(&format!("lang.{language}"));
             ui::field(name, label, None, &errors, control.into_any())
@@ -372,7 +394,9 @@ impl FormView {
         view! {
             <fieldset class="text">
                 <legend>{label}</legend>
-                <div class="pair">{language("id", &id)} {language("en", &en)}</div>
+                <div class="pair">
+                    {language("id", &text.id, &id)} {language("en", &text.en, &en)}
+                </div>
             </fieldset>
         }
         .into_any()

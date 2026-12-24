@@ -1097,6 +1097,12 @@ main > section > .section-head {
   color: var(--crit-text);
 }
 
+.icon-btn[aria-pressed='true'] {
+  border: var(--hairline) solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
 .icon-btn[aria-disabled='true'] {
   background: none;
   color: var(--border-control);
@@ -2046,15 +2052,14 @@ details.card > .problems {
   margin-top: var(--space-1);
 }
 
-.rich h6 {
-  font-size: var(--text-md);
-  line-height: 24px;
+.rich [data-level] {
+  font-size: 1.15em;
+  line-height: 1.5;
   font-weight: 600;
 }
 
-.rich h6[data-level='2'] {
-  font-size: var(--text-ui);
-  line-height: 20px;
+.rich [data-level='2'] {
+  font-size: 1em;
 }
 
 .rich :is(ul, ol) {
@@ -2089,6 +2094,94 @@ details.card > .problems {
 
 .rich li.changed::before {
   left: calc(-1 * var(--indent) - 9px);
+}
+
+/* ---------- the editor of a formatted text: its toolbar stays in sight over a long one ---------- */
+.rich-head {
+  position: sticky;
+  top: calc(52px + var(--bar));
+  z-index: 1;
+  border: var(--hairline) solid var(--border-control);
+  border-bottom-color: var(--grid);
+  border-radius: var(--radius-control) var(--radius-control) 0 0;
+  background: var(--surface);
+}
+
+/* Over the toolbar of the other language too. */
+.rich-head:has(.rich-link) {
+  z-index: 2;
+}
+
+.rich-tools {
+  display: flex;
+  padding: 2px;
+}
+
+.rich-tools > :is(:nth-child(4), :nth-child(6), :nth-child(9)) {
+  margin-left: var(--space-2);
+}
+
+.rich-tools .tip {
+  right: auto;
+  left: 0;
+}
+
+.rich-link {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  display: grid;
+  gap: var(--space-2);
+  width: min(100%, 420px);
+  padding: var(--space-3);
+  border: var(--hairline) solid var(--grid);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  overflow-wrap: anywhere;
+}
+
+.rich-edit {
+  max-width: none;
+  min-height: 96px;
+  border-top: 0;
+  border-radius: 0 0 var(--radius-control) var(--radius-control);
+  /* A space at the end of a line has its place, and a jump here stops below the toolbar. */
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+  scroll-margin-top: 72px;
+}
+
+.rich-edit :is(p, li) {
+  text-wrap: wrap;
+}
+
+.rich-edit a {
+  text-decoration-line: underline;
+}
+
+/* The ring is around the toolbar too, which would cover a part of it. */
+.rich-edit:focus-visible {
+  outline: none;
+}
+
+.counted:has(> .rich-edit:focus-visible) {
+  border-radius: var(--radius-control);
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (width < 960px) {
+  .rich-tools {
+    display: grid;
+    grid-template-columns: repeat(5, max-content);
+  }
+  .rich-tools > .icon-btn {
+    margin: 0;
+  }
+  .rich-edit {
+    scroll-margin-top: 124px;
+  }
 }
 
 .below {

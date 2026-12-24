@@ -218,6 +218,8 @@ pub fn RichField(
             "historyRedo" => press(Tool::Redo),
             "formatBold" => press(Tool::Format(Format::Bold)),
             "formatItalic" => press(Tool::Format(Format::Italic)),
+            // Half of moving a text with the mouse, which this has not: without the other half, the text would be gone.
+            "deleteByDrag" => {}
             _ if kind.starts_with("delete") => edit(true, &|sheet| {
                 if kind.ends_with("Backward") {
                     sheet.delete_before(target.map(|(from, _)| from));
@@ -379,6 +381,12 @@ pub fn RichField(
             }
         });
     };
+    // Pressing a button takes no focus from the text or the address. In Safari nothing would have it then.
+    let on_mouse = |ev: ev::MouseEvent| {
+        if super::target(&ev).is_some_and(|at| at.tag_name() != "INPUT") {
+            ev.prevent_default();
+        }
+    };
     let on_tool_key = move |ev: KeyboardEvent| {
         let (at, all) = (stop.get_untracked(), TOOLS.len());
         let to = match ev.key().as_str() {
@@ -513,7 +521,7 @@ pub fn RichField(
                     aria-describedby=wrong_id.clone()
                 />
                 <div class="advice" role="alert" id=wrong_id.clone()>{advice}</div>
-                <div class="rich-link-actions">
+                <div class="actions">
                     <button type="button" class="btn" on:click=move |_| set_link()>{both(apply.clone())}</button>
                     {remove}
                     <button type="button" class="btn" on:click=move |_| close()>{both(cancel.clone())}</button>
@@ -523,14 +531,12 @@ pub fn RichField(
     };
     view! {
         <div class="counted" node_ref=root>
-            <div class="rich-head" hidden=move || !ready.get() node_ref=head>
-                // Pressing a button must not take the focus from the text.
+            <div class="rich-head" hidden=move || !ready.get() node_ref=head on:mousedown=on_mouse>
                 <div
                     class="rich-tools"
                     role="toolbar"
                     aria-labelledby=tools_name
                     aria-controls=of_tools
-                    on:mousedown=|ev| ev.prevent_default()
                     on:keydown=on_tool_key
                 >
                     {move || ready.get().then(&buttons)}
