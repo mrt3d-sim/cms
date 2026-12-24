@@ -1,15 +1,13 @@
 //! How fields, problems and changes look and what they are called, on every page alike.
 
-use std::collections::HashSet;
-
-use leptos::prelude::*;
+use leptos::{html, prelude::*};
 
 use crate::{
     content::{Body, Localized, TEXTS, split_section},
-    diff::{Change, diff},
+    diff::{Change, changed_rows, diff},
     i18n::{join, t, tr},
     islands::both,
-    rich::{self, Block, Kind, Row},
+    rich::{self, Kind, Row},
     validate::{Problem, Rule},
 };
 
@@ -46,6 +44,14 @@ pub fn advice(rule: &Rule) -> Localized {
         Rule::UnknownApp => t("rule.app"),
         Rule::Address => t("rule.address"),
         Rule::LinkAddress(address) => t("rule.link").with("word", address.as_str()),
+        Rule::InLine(line, rule) => {
+            let advice = match rule.as_ref() {
+                // In a formatted text, line breaks make the paragraphs.
+                Rule::NotPlainText => t("rule.plain_line"),
+                rule => advice(rule),
+            };
+            join(&[t("rule.line").with("word", line.as_str()), advice], " ")
+        }
         Rule::NoneVisible => t("rule.visible"),
         Rule::Labels {
             language,
@@ -186,34 +192,38 @@ pub fn list(changes: Vec<Change>, old: &Localized, new: &Localized) -> AnyView {
             None => fields.push((change.field.clone(), vec![change])),
         }
     }
-    let side = |tone: &'static str,
-                name: &Localized,
-                language: Option<&'static str>,
-                (text, other): (Option<&str>, Option<&str>),
-                field: &str| {
-        let text = match text {
-            None => view! { <p class="muted">{tr("diff.none")}</p> }.into_any(),
-            Some("") => view! { <p class="muted">{tr("diff.empty")}</p> }.into_any(),
-            Some(text) if field.ends_with(".visible") => shown_chip(text == "yes"),
-            Some(text) if is_rich(field) => {
-                let other = rich::read(other.unwrap_or_default());
-                let text = formatted(&rich::read(text), Some(&other));
-                view! { <div lang=language>{text}</div> }.into_any()
-            }
-            Some(text) => view! { <p lang=language>{text.to_owned()}</p> }.into_any(),
-        };
-        let language = language.map(|l| view! { " · " {l.to_uppercase()} });
-        view! { <div class="side" data-tone=tone><h5>{both(name.clone())} {language}</h5> {text}</div> }
+    let value = |text: Option<&str>, field: &str, language: Option<&'static str>| match text {
+        None => view! { <p class="muted">{tr("diff.none")}</p> }.into_any(),
+        Some("") => view! { <p class="muted">{tr("diff.empty")}</p> }.into_any(),
+        Some(text) if field.ends_with(".visible") => shown_chip(text == "yes"),
+        Some(text) => view! { <p lang=language>{text.to_owned()}</p> }.into_any(),
     };
     let views = fields.into_iter().map(|(field, changes)| {
         let pairs = changes.iter().map(|change| {
-            let (before, after) = (change.old.as_deref(), change.new.as_deref());
-            view! {
-                <div class="pair">
-                    {side("old", old, change.language, (before, after), &field)}
-                    {side("new", new, change.language, (after, before), &field)}
-                </div>
-            }
+            let language = change.language;
+            let texts = [change.old.as_deref(), change.new.as_deref()];
+            let views = if is_rich(&field) {
+                let rows = texts.map(|text| rich::rows(&rich::read(text.unwrap_or_default())));
+                let changed = changed_rows(&rows[0], &rows[1]);
+                let side = |i: usize| match rows[i].is_empty() {
+                    true => value(texts[i], &field, language),
+                    false => {
+                        // Below the `h5` of the side.
+                        let text = formatted(&rows[i], &changed[i], 6);
+                        view! { <div lang=language>{text}</div> }.into_any()
+                    }
+                };
+                [side(0), side(1)]
+            } else {
+                texts.map(|text| value(text, &field, language))
+            };
+            let sides = views.into_iter().zip([("old", old), ("new", new)]);
+            let sides = sides.map(|(text, (tone, name))| {
+                let language = language.map(|l| view! { " · " {l.to_uppercase()} });
+                let name = both(name.clone());
+                view! { <div class="side" data-tone=tone><h5>{name} {language}</h5> {text}</div> }
+            });
+            view! { <div class="pair">{sides.collect_view()}</div> }
         });
         let pairs = pairs.collect_view();
         view! {
@@ -231,13 +241,12 @@ fn is_rich(field: &str) -> bool {
     field == "intro" || matches!(split_section(field), (Some(_), "body"))
 }
 
-/// A formatted text as the site shows it, with the address of every link in words. `other` is the same text on the other
-/// side of a comparison: a row that is not there is marked.
-pub fn formatted(text: &[Block], other: Option<&[Block]>) -> AnyView {
-    let other = other.map(|other| rich::rows(other).into_iter().collect::<HashSet<_>>());
-    let is_changed = |row: &Row| other.as_ref().is_some_and(|other| !other.contains(row));
-    let words = |row: &Row| {
-        let mark = is_changed(row).then(|| {
+/// A formatted text as the site shows it, with the address of every link in words. `changed`: which rows have a mark, or
+/// nothing. `level`: of its larger headings, below what stands above it.
+pub fn formatted(rows: &[Row], changed: &[bool], level: u8) -> AnyView {
+    let is_changed = |at: usize| changed.get(at).copied().unwrap_or_default();
+    let words = |(at, row): (usize, &Row)| {
+        let mark = is_changed(at).then(|| {
             view! { <span class="sr-only">{tr("diff.changed")} ": "</span> }
         });
         let links = rich::links(&row.text).map(|(href, spans)| {
@@ -263,25 +272,30 @@ pub fn formatted(text: &[Block], other: Option<&[Block]>) -> AnyView {
         });
         view! { {mark} {links.collect_view()} }.into_any()
     };
-    let class = |row: &Row| is_changed(row).then_some("changed");
-    let rows = rich::rows(text);
+    let class = |at: usize| is_changed(at).then_some("changed");
+    let mut next = 0;
     let blocks = rows.chunk_by(|a, b| a.kind == b.kind && a.kind.is_list());
     let blocks = blocks.map(|rows| {
-        let (row, class_of_row) = (&rows[0], class(&rows[0]));
+        let (at, row) = (next, &rows[0]);
+        next += rows.len();
         let items = || {
-            let item = |row: &Row| view! { <li class=class(row)>{words(row)}</li> };
-            rows.iter().map(item).collect_view()
+            let item = |(i, row)| view! { <li class=class(at + i)>{words((at + i, row))}</li> };
+            rows.iter().enumerate().map(item).collect_view()
         };
+        let (class, text) = (class(at), || words((at, row)));
         match row.kind {
             Kind::Bullet => view! { <ul>{items()}</ul> }.into_any(),
             Kind::Number => view! { <ol>{items()}</ol> }.into_any(),
-            Kind::Paragraph => view! { <p class=class_of_row>{words(row)}</p> }.into_any(),
-            Kind::Quote => {
-                view! { <blockquote class=class_of_row>{words(row)}</blockquote> }.into_any()
-            }
-            // Below every heading of the admin that can stand above it.
-            Kind::Heading(level) => {
-                view! { <h6 class=class_of_row data-level=level>{words(row)}</h6> }.into_any()
+            Kind::Paragraph => view! { <p class=class>{text()}</p> }.into_any(),
+            Kind::Quote => view! { <blockquote class=class>{text()}</blockquote> }.into_any(),
+            Kind::Heading(size) => {
+                // The macro does not know `aria-level`.
+                html::h6()
+                    .class(class)
+                    .attr("data-level", size)
+                    .attr("aria-level", level + size - 1)
+                    .child(text())
+                    .into_any()
             }
         }
     });
@@ -390,11 +404,12 @@ mod tests {
     fn a_formatted_text_shows_its_marks_and_addresses() {
         let old = "# A\n\n- one\n- two";
         let new = "# A\n\n- one\n- **two** [<b>](https://example.org/a \"b) [c](/d)";
-        let html = formatted(&rich::read(new), Some(&rich::read(old))).to_html();
+        let [old, new] = [old, new].map(|text| rich::rows(&rich::read(text)));
+        let html = formatted(&new, &changed_rows(&old, &new)[1], 4).to_html();
         // Only what is different has the mark of a change.
         assert_eq!(html.matches("changed").count(), 1, "{html}");
         for part in [
-            r#"data-level="1""#,
+            r#"data-level="1" aria-level="4""#,
             "<strong>two</strong>",
             r#"<a href="https://example.org/a &quot;b""#,
             "&lt;b&gt;",
@@ -405,7 +420,7 @@ mod tests {
         // A path would lead to a page of this service.
         assert_eq!(html.matches("<a ").count(), 1, "{html}");
         assert!(!html.contains("<b>"), "{html}");
-        let alone = formatted(&rich::read(new), None).to_html();
+        let alone = formatted(&new, &[], 4).to_html();
         assert!(!alone.contains("changed"), "{alone}");
     }
 }

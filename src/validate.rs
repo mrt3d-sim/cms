@@ -28,6 +28,9 @@ pub const META_TITLE: usize = 60;
 pub const META_DESCRIPTION: usize = 160;
 pub const RICH_TEXT: usize = 6000;
 
+/// About as many problems a formatted text shows at once, in each language. Who mends them sees the next.
+const MOST_IN_TEXT: usize = 8;
+
 /// Longest address and longest lists, as in the contract.
 const ADDRESS: usize = 300;
 const LINKS: usize = 8;
@@ -148,6 +151,8 @@ pub enum Rule {
     Address,
     /// The address of a link in a formatted text, or the start of a long one.
     LinkAddress(String),
+    /// A rule on the wording of one line or one link of a formatted text, which is named here.
+    InLine(String, Box<Rule>),
     NoneVisible,
     /// The labels that are shown are too long together.
     Labels {
@@ -172,7 +177,13 @@ impl fmt::Display for Problem {
         if let Some(language) = self.language {
             write!(f, "{language} ")?;
         }
-        match &self.rule {
+        let mut rule = &self.rule;
+        if let Rule::InLine(line, of_line) = rule {
+            write!(f, "the line {line:?} ")?;
+            rule = of_line;
+        }
+        match rule {
+            Rule::InLine(..) => Ok(()),
             Rule::Shape(message) => f.write_str(message),
             Rule::Empty => f.write_str("is empty"),
             Rule::TooLong { max } => write!(f, "is longer than {max} characters"),
@@ -379,18 +390,25 @@ impl Found<'_> {
             let links = || rows.iter().flat_map(|row| rich::links(&row.text));
             let addresses = links().filter_map(|(href, _)| href);
             let wrong = addresses.filter(|href| !is_address(href) || length(href) > ADDRESS);
-            // Who mends the first ones sees the next.
-            for href in wrong.take(5) {
-                let start = href.chars().take(40).collect();
-                found.add(key, language, Rule::LinkAddress(start));
+            for href in wrong.take(MOST_IN_TEXT) {
+                found.add(key, language, Rule::LinkAddress(start_of(href)));
             }
             let of_links = links().filter(|(href, _)| href.is_some());
             let of_links = of_links.map(|(_, spans)| rich::words(spans));
             let lines = rows.iter().map(|row| rich::words(&row.text));
             for words in lines.chain(of_links) {
-                match words.trim() {
-                    "" => found.add(key, language, Rule::Empty),
-                    _ => found.wording(key, language, &words),
+                if found.problems.len() >= MOST_IN_TEXT {
+                    break;
+                }
+                if words.trim().is_empty() {
+                    found.add(key, language, Rule::Empty);
+                    continue;
+                }
+                let before = found.problems.len();
+                found.wording(key, language, &words);
+                for problem in &mut found.problems[before..] {
+                    let rule = std::mem::replace(&mut problem.rule, Rule::Empty);
+                    problem.rule = Rule::InLine(start_of(words.trim()), Box::new(rule));
                 }
             }
             if differs {
@@ -581,6 +599,14 @@ impl Found<'_> {
                 }
             }
         }
+    }
+}
+
+/// Enough of a text to find it.
+fn start_of(text: &str) -> String {
+    match text.char_indices().nth(40) {
+        Some((end, _)) => format!("{}…", text[..end].trim_end()),
+        None => text.into(),
     }
 }
 
@@ -1020,6 +1046,7 @@ mod tests {
     /// The name of a rule on a text in the shared file.
     fn id_of(rule: &Rule) -> &'static str {
         match rule {
+            Rule::InLine(_, rule) => id_of(rule),
             Rule::Empty => "empty",
             Rule::NotPlainText => "not_plain",
             Rule::OfficialClaim(_) => "official_claim",
@@ -1104,10 +1131,15 @@ mod tests {
         let long = format!("- {}\n- {}", "é".repeat(5999), "é".repeat(2));
         assert_eq!(rules(&long[..long.len() - 2]), []);
         assert_eq!(rules(&long), [Rule::TooLong { max: 6000 }]);
+        let in_line = |line: &str, rule| Rule::InLine(line.into(), Box::new(rule));
+        let claim = || Rule::OfficialClaim("resmi");
         assert_eq!(
-            rules("Tidak **resmi**\n\nTidak [resmi](/a)"),
-            [Rule::OfficialClaim("resmi")]
+            rules("Tidak **resmi**\n\nTidak **resmi**\n\n[resmi](/a)"),
+            [in_line("Tidak resmi", claim()), in_line("resmi", claim())]
         );
+        let long = format!("{} resmi", "ab ".repeat(20));
+        let start = format!("{}…", "ab ".repeat(13) + "a");
+        assert_eq!(rules(&long), [in_line(&start, claim())]);
         assert_eq!(rules("[a](/#facts) [b](https://example.org/c)"), []);
         let wrong = |address: &str| Rule::LinkAddress(address.into());
         assert_eq!(
@@ -1115,10 +1147,13 @@ mod tests {
             [wrong("b"), wrong("javascript:e")]
         );
         let long = format!("/{}", "a".repeat(300));
-        assert_eq!(rules(&format!("[a]({long})")), [wrong(&long[..40])]);
+        let start = format!("{}…", &long[..40]);
+        assert_eq!(rules(&format!("[a]({long})")), [wrong(&start)]);
         // A hostile form does not get a page full of them.
-        let many: String = (0..9).map(|i| format!("[a]({i}) ")).collect();
-        assert_eq!(rules(&many).len(), 5);
+        let many: String = (0..99).map(|i| format!("[a]({i}) ")).collect();
+        assert_eq!(rules(&many).len(), MOST_IN_TEXT);
+        let many: String = (0..99).map(|i| format!("{i} resmi\n")).collect();
+        assert_eq!(rules(&many).len(), MOST_IN_TEXT);
     }
 
     #[test]

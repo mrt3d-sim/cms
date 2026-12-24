@@ -930,6 +930,14 @@ async fn a_page_is_written_as_markdown_and_shown_as_text() {
     let page = get(app, "/admin/revisions/page.about/2", &site.owner).await;
     assert!(page.has("Introduction") && page.has("Changed<"));
 
+    // The first change of a page is one of the texts of `web`.
+    let other = "/admin/content/page.accessibility/edit";
+    let form = page_form("page.accessibility", 0, &[("title.en", "Another title")]);
+    assert_eq!(post(app, other, editor, &form).await.status, 303);
+    let first = get(app, "/admin/revisions/page.accessibility/1", editor).await;
+    assert!(first.has("Texts of the site today") && first.has("Another title"));
+    assert!(!first.has("everything in it is new"), "{}", first.body);
+
     // A draft can have anything; it becomes neither HTML nor a link.
     let id = "<img src=x onerror=alert(1)> [a](javascript:alert(2)) Tidak **resmi**";
     let form = page_form("page.about", 2, &[("intro.id", id)]);
