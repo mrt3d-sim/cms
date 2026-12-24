@@ -44,34 +44,32 @@
         "title": {"id": "Beda dengan aslinya", "en": "How it differs from the real one"},
         "body": {
           "id": [
-            {"type": "paragraph", "text": [{"text": "Pada 24 Desember 2026 model ini dibandingkan dengan peta dan foto publik. Ini kesalahan terbesar yang masih ada."}]},
+            {"type": "paragraph", "text": [{"text": "Pada 24 Desember 2026 model ini dibandingkan dengan peta dan foto publik. Sejak itu banyak yang sudah diperbaiki. Ini kesalahan terbesar yang masih ada."}]},
             {"type": "list", "ordered": false, "items": [
-              [{"text": "Pintu masuk B, E, dan F berdiri 17 sampai 28 meter dari tempat aslinya. Bangunan Pintu masuk B lebih dari dua kali lebar aslinya. Di Pintu masuk A, eskalator dan tangganya tertukar."}],
-              [{"text": "Kedua lift dari jalan berdiri sekitar 20 meter dari tempat aslinya."}],
               [{"text": "Ruang di antara kedua deret gerbang tiket kira-kira satu setengah kali panjang aslinya, karena denah publiknya tidak punya skala."}],
-              [{"text": "Di dalam tidak ada kolom, dan tidak ada loket di antara gerbang tiket. Toko, musala, dan pos kesehatan tidak berada di tempat aslinya. Langit-langitnya terlalu tinggi, dan satu tangga dari peron naik ke arah yang salah."}]
+              [{"text": "Di dalam tidak ada pilar, dan tidak ada loket di tengah deretan gerbang tiket. Musala dan pos kesehatan juga tidak ada, hanya tandanya di dinding. Toko, lift ke peron, dan sebagian tangga ke peron tidak berada di tempat aslinya. Langit-langitnya terlalu tinggi."}],
+              [{"text": "Di Pintu masuk B, tangga dan eskalatornya lurus, padahal yang asli berbalik arah di tengah. Di pintu masuk lain, tangga ke jalan sedikit lebih panjang dari aslinya."}]
             ]},
             {"type": "paragraph", "text": [{"text": "Yang ini sengaja berbeda:"}]},
             {"type": "list", "ordered": false, "items": [
               [{"text": "Patung Selamat Datang tidak dibuat, karena itu karya seni yang dilindungi. Di tempatnya berdiri sebuah tiang polos."}],
               [{"text": "Nama gedung ditulis sebagai teks biasa. Tidak ada logo, warna merek, atau nama sponsor."}],
-              [{"text": "Orang di model berdiri diam, dan tidak ada mobil atau bus yang lewat di jalan."}],
+              [{"text": "Orang di model berdiri diam. Mobil dan bus yang lewat hanya hiasan, bukan lalu lintas yang sebenarnya."}],
               [{"text": "Kereta mengikuti jadwal publik. Jumlah penumpang, keterlambatan, dan gangguan dibuat oleh simulator."}]
             ]}
           ],
           "en": [
-            {"type": "paragraph", "text": [{"text": "On 24 December 2026 the model was compared with public maps and photos. These are the largest mistakes that remain."}]},
+            {"type": "paragraph", "text": [{"text": "On 24 December 2026 the model was compared with public maps and photos. Much has been fixed since then. These are the largest mistakes that remain."}]},
             {"type": "list", "ordered": false, "items": [
-              [{"text": "Entrances B, E and F stand 17 to 28 metres from their real places. The house of Entrance B is more than twice as wide as the real one. At Entrance A the escalator and the stair are swapped."}],
-              [{"text": "Both lifts from the street stand about 20 metres from their real places."}],
               [{"text": "The hall between the two rows of ticket gates is about one and a half times as long as the real one, because the public plan has no scale."}],
-              [{"text": "Inside there are no columns, and no ticket office between the ticket gates. The shops, the prayer room and the health post are not in their real places. The ceilings are too high, and one stair from the platform rises the wrong way."}]
+              [{"text": "Inside there are no columns, and no ticket office in the middle of the rows of ticket gates. The prayer room and the health post are missing too, only their signs are on the wall. The shops, the lift to the platform and some of the stairs to it are not in their real places. The ceilings are too high."}],
+              [{"text": "At Entrance B the stair and the escalator run in one straight line, but the real ones turn back half way. At the other entrances the stairs to the street are a little longer than the real ones."}]
             ]},
             {"type": "paragraph", "text": [{"text": "These differ on purpose:"}]},
             {"type": "list", "ordered": false, "items": [
               [{"text": "The Selamat Datang statue is left out, because it is a protected work of art. A plain column stands in its place."}],
               [{"text": "The buildings carry their names as plain text. There are no logos, brand colours or names of sponsors."}],
-              [{"text": "The people in the model stand still, and no cars or buses drive in the streets."}],
+              [{"text": "The people in the model stand still. The cars and buses that drive by are only decoration, not real traffic."}],
               [{"text": "The trains follow the public timetable. Passenger numbers, delays and faults are made up by the simulator."}]
             ]}
           ]
@@ -82,7 +80,7 @@
         "body": {
           "id": [
             {"type": "list", "ordered": false, "items": [
-              [{"text": "Jalan, gedung, dan pohon di sekitar stasiun dari OpenStreetMap, dengan lisensi ODbL: "}, {"text": "© OpenStreetMap contributors", "href": "https://www.openstreetmap.org/copyright"}, {"text": "."}],
+              [{"text": "Jalan, gedung, dan pohon di sekitar stasiun, serta letak pintu masuk dan lift dari jalan, berasal dari OpenStreetMap, dengan lisensi ODbL: "}, {"text": "© OpenStreetMap contributors", "href": "https://www.openstreetmap.org/copyright"}, {"text": "."}],
               [{"text": "Stasiunnya dibuat dengan skrip Blender, dan jalan di sekitarnya dengan kode tampilan 3D, dengan foto publik sebagai acuan. Beberapa benda, seperti bangku dan mesin tiket, dan figur orang dibuat dengan AI (Tripo3D) menurut ketentuan layanannya."}],
               [{"text": "Kode: MIT. Dokumen, gambar, dan model 3D buatan proyek ini: CC BY 4.0. "}, {"text": "Repositorinya di GitHub", "href": "https://github.com/mrt3d-sim"}, {"text": "."}],
               [{"text": "Huruf Archivo dan Sometype Mono: SIL Open Font License 1.1."}],
@@ -92,7 +90,7 @@
           ],
           "en": [
             {"type": "list", "ordered": false, "items": [
-              [{"text": "Streets, buildings and trees around the station from OpenStreetMap, under the ODbL: "}, {"text": "© OpenStreetMap contributors", "href": "https://www.openstreetmap.org/copyright"}, {"text": "."}],
+              [{"text": "The streets, buildings and trees around the station, and the places of the entrances and of the lifts from the street, are from OpenStreetMap, under the ODbL: "}, {"text": "© OpenStreetMap contributors", "href": "https://www.openstreetmap.org/copyright"}, {"text": "."}],
               [{"text": "The station is made by Blender scripts, and the streets by the code of the 3D view, with public photos as a guide. Some objects, such as the benches and the ticket machines, and the figures of people were made with AI (Tripo3D) under its terms of use."}],
               [{"text": "Code: MIT. Docs, pictures and the 3D models of this project: CC BY 4.0. "}, {"text": "The repositories on GitHub", "href": "https://github.com/mrt3d-sim"}, {"text": "."}],
               [{"text": "The fonts Archivo and Sometype Mono: SIL Open Font License 1.1."}],
@@ -107,7 +105,8 @@
         "body": {
           "id": [
             {"type": "list", "ordered": false, "items": [
-              [{"text": "24 Des 2026", "bold": true}, {"text": " Jalan di sekitar stasiun untuk semua pengunjung. Jalur bus, halte, gedung, dan atap pintu masuk kini mengikuti peta dan foto publik. Pintu masuk A, C, dan D dipindahkan mengikuti peta publik. Panel aksesibilitas, halaman masukan, dan halaman ini."}],
+              [{"text": "25 Des 2026", "bold": true}, {"text": " Pintu masuk B, E, dan F serta kedua lift dari jalan dipindahkan mengikuti peta publik, dan Pintu masuk B kini selebar aslinya. Di Pintu masuk A, eskalator dan tangganya tidak lagi tertukar. Satu tangga dari peron kini naik ke arah yang benar. Mobil dan bus lewat di jalan. Halaman utama kini menampilkan teknologi yang dipakai. Formulir masukan dan bagian bawah setiap halaman dibuat ulang."}],
+              [{"text": "24 Des 2026", "bold": true}, {"text": " Jalan di sekitar stasiun untuk semua pengunjung. Jalur bus, halte, gedung, dan atap pintu masuk kini mengikuti peta dan foto publik. Pintu masuk A, C, dan D dipindahkan mengikuti peta publik. Panel aksesibilitas, halaman masukan, sinematik bundaran, dan halaman ini."}],
               [{"text": "23 Des 2026", "bold": true}, {"text": " Pemilih lantai, dan alamat sendiri untuk halaman utama berbahasa Inggris. Timur dan barat stasiun, yang tertukar, diperbaiki."}],
               [{"text": "22 Des 2026", "bold": true}, {"text": " Tur singkat di tampilan 3D, dan pemuatan yang lebih cepat."}],
               [{"text": "21 Des 2026", "bold": true}, {"text": " Semua aplikasi bisa dibuka lewat internet."}],
@@ -115,13 +114,13 @@
               [{"text": "17 Des 2026", "bold": true}, {"text": " Desain baru, dan satu waktu acuan: simulasi mengikuti waktu Jakarta."}],
               [{"text": "8 Des 2026", "bold": true}, {"text": " Tata letak stasiun dibuat ulang dari data dan denah publik."}],
               [{"text": "23 Nov 2026", "bold": true}, {"text": " Versi pertama yang lengkap: tampilan 3D, dasbor, dokumentasi API, dan halaman utama."}],
-              [{"text": "20 Nov 2026", "bold": true}, {"text": " Simulator dan API."}],
-              [{"text": "19 Nov 2026", "bold": true}, {"text": " Riset tentang stasiun, dan rancangan sistemnya."}]
+              [{"text": "20 Nov 2026", "bold": true}, {"text": " Simulator dan API."}]
             ]}
           ],
           "en": [
             {"type": "list", "ordered": false, "items": [
-              [{"text": "24 Dec 2026", "bold": true}, {"text": " The streets around the station for everybody. The bus lanes, the bus station, the buildings and the roofs of the entrances now follow public maps and photos. Entrances A, C and D moved, following the public map. An accessibility panel, a feedback page and this page."}],
+              [{"text": "25 Dec 2026", "bold": true}, {"text": " Entrances B, E and F and both lifts from the street moved, following the public map, and Entrance B is now as wide as the real one. At Entrance A the escalator and the stair are no longer swapped. One of the stairs from the platform now goes up the right way. Cars and buses drive in the streets. The home page now shows what this is built with. The feedback form and the bottom of every page were redone."}],
+              [{"text": "24 Dec 2026", "bold": true}, {"text": " The streets around the station for everybody. The bus lanes, the bus station, the buildings and the roofs of the entrances now follow public maps and photos. Entrances A, C and D moved, following the public map. An accessibility panel, a feedback page, a cinematic shot of the roundabout and this page."}],
               [{"text": "23 Dec 2026", "bold": true}, {"text": " Floor switch, and an address of its own for the home page in English. East and west of the station, which were swapped, were put right."}],
               [{"text": "22 Dec 2026", "bold": true}, {"text": " A short tour of the 3D view, and faster loading."}],
               [{"text": "21 Dec 2026", "bold": true}, {"text": " All apps can be opened on the internet."}],
@@ -129,8 +128,7 @@
               [{"text": "17 Dec 2026", "bold": true}, {"text": " New design, and one clock: the simulation follows the time in Jakarta."}],
               [{"text": "8 Dec 2026", "bold": true}, {"text": " The layout of the station rebuilt from public data and maps."}],
               [{"text": "23 Nov 2026", "bold": true}, {"text": " The first complete version: 3D view, dashboard, API docs and home page."}],
-              [{"text": "20 Nov 2026", "bold": true}, {"text": " Simulator and API."}],
-              [{"text": "19 Nov 2026", "bold": true}, {"text": " Research on the station, and the design of the system."}]
+              [{"text": "20 Nov 2026", "bold": true}, {"text": " Simulator and API."}]
             ]}
           ]
         }
@@ -170,7 +168,7 @@
               [{"text": "Semua tombol, tautan, dan menu bisa dipakai dengan keyboard, dan selalu terlihat mana yang sedang dipilih. Di tampilan 3D, kereta dan fasilitas dibuka dari daftar di panel stasiun."}],
               [{"text": "Kontras teks minimal 4,5:1 di tema terang dan gelap, dan minimal 7:1 dengan kontras tinggi."}],
               [{"text": "Teks bisa dibesarkan di panel. Pada zoom browser 200%, isi situs ini tetap utuh."}],
-              [{"text": "Gerakan berkurang jika perangkat memintanya atau jika dipilih di panel. Kereta di tampilan 3D tetap bergerak. Untuk menghentikannya juga, pilih “Tampilan 3D sebagai teks”."}],
+              [{"text": "Gerakan berkurang jika perangkat memintanya atau jika dipilih di panel. Di tampilan 3D, mobil dan bus hilang, tetapi kereta tetap bergerak. Untuk menghentikannya juga, pilih “Tampilan 3D sebagai teks”."}],
               [{"text": "Semua teksnya ada dalam bahasa Indonesia dan bahasa Inggris."}],
               [{"text": "Tampilan 3D punya penjelasan dalam teks: lantai, kereta, kepadatan, fasilitas, dan gangguan. Bisa juga teks saja. Jika itu dipilih di sini sebelum tampilan 3D dibuka, model 3D-nya tidak diunduh."}],
               [{"text": "Di tampilan 3D, kereta yang tiba atau berangkat dan gangguan baru diumumkan ke pembaca layar, paling sering sekali tiap 10 detik. Ini bisa dimatikan di panel di sana."}]
@@ -182,7 +180,7 @@
               [{"text": "Every button, link and menu works with the keyboard, and you can always see where you are. In the 3D view, trains and facilities open from the lists in the station panel."}],
               [{"text": "Text has a contrast of at least 4.5:1 in the light and the dark theme, and at least 7:1 with high contrast."}],
               [{"text": "Text can be made larger in the panel. At a browser zoom of 200%, nothing on this site is cut off."}],
-              [{"text": "There is less motion when the device asks for it or when it is chosen in the panel. The trains in the 3D view still move. To stop that too, choose “3D view as text only”."}],
+              [{"text": "There is less motion when the device asks for it or when it is chosen in the panel. In the 3D view the cars and buses disappear, but the trains still move. To stop that too, choose “3D view as text only”."}],
               [{"text": "Every text is there in Indonesian and in English."}],
               [{"text": "The 3D view has a description in words: floors, trains, crowding, facilities and faults. It can also be words only. Choose that here before you open the 3D view, and the 3D model is not downloaded."}],
               [{"text": "In the 3D view, trains that arrive or leave and new faults are announced to screen readers, at most once every 10 seconds. The panel there can turn this off."}]
@@ -196,8 +194,8 @@
           "id": [
             {"type": "list", "ordered": false, "items": [
               [{"text": "Halaman masuk, admin, dan dokumentasi API belum punya panel ini dan belum mengikuti pilihannya."}],
-              [{"text": "Belum ada rute tanpa tangga di tampilan 3D. Letak lift dan sebagian pintu masuk di model belum tepat, jadi jangan memakai model ini untuk mencari jalan di stasiun aslinya."}],
-              [{"text": "Jam, kereta, dan angka terus berjalan sendiri, dan tampilan 3D belum punya tombol jeda. Di tampilan teks, kata dan angkanya juga terus berubah."}],
+              [{"text": "Belum ada rute tanpa tangga di tampilan 3D. Letak lift ke peron di model belum tepat, dan lantai tiketnya terlalu panjang, jadi jangan memakai model ini untuk mencari jalan di stasiun aslinya."}],
+              [{"text": "Jam, kereta, mobil, bus, dan angka terus berjalan sendiri, dan tampilan 3D belum punya tombol jeda. Di tampilan teks, kata dan angkanya juga terus berubah."}],
               [{"text": "Di ponsel, memperbesar dan menggeser tampilan 3D perlu dua jari, dan belum ada tombolnya. Dengan satu jari, menu “Tampilan” membawa ke tempat-tempat utama."}],
               [{"text": "Teks di dalam diagram arsitektur di halaman utama dan di dalam grafik okupansi jalur di tampilan 3D tidak ikut membesar. Daftar di bawah diagram ikut."}],
               [{"text": "Belum pernah diuji dengan pembaca layar sungguhan, dan belum pernah dicoba oleh orang yang memakainya setiap hari."}],
@@ -207,8 +205,8 @@
           "en": [
             {"type": "list", "ordered": false, "items": [
               [{"text": "The sign-in pages, the admin and the API docs do not have this panel yet and do not follow its choices."}],
-              [{"text": "There is no step-free route in the 3D view yet. The lifts and some of the entrances in the model are not in their real places, so do not use the model to find your way in the real station."}],
-              [{"text": "The clock, the trains and the figures keep running by themselves, and the 3D view has no pause button yet. In the text view the words and figures keep changing too."}],
+              [{"text": "There is no step-free route in the 3D view yet. The lift to the platform is not in its real place in the model, and the ticket hall is too long, so do not use the model to find your way in the real station."}],
+              [{"text": "The clock, the trains, the cars, the buses and the figures keep running by themselves, and the 3D view has no pause button yet. In the text view the words and figures keep changing too."}],
               [{"text": "On a phone, zooming and moving the 3D view takes two fingers, and there are no buttons for it yet. With one finger, the menu “Views” leads to the main places."}],
               [{"text": "The text inside the architecture diagram on the home page and inside the track occupancy graph in the 3D view does not grow with the rest. The list below the diagram does."}],
               [{"text": "It has not been tested with a real screen reader yet, and nobody who uses one every day has tried it."}],
@@ -222,11 +220,11 @@
         "body": {
           "id": [
             {"type": "paragraph", "text": [{"text": "Sasarannya WCAG 2.2 tingkat AA, pedoman internasional untuk situs yang bisa dipakai semua orang. Ini tujuan, bukan pernyataan bahwa semuanya sudah terpenuhi: belum ada orang di luar proyek ini yang memeriksanya."}]},
-            {"type": "paragraph", "text": [{"text": "Terakhir diperiksa pada 24 Desember 2026."}]}
+            {"type": "paragraph", "text": [{"text": "Terakhir diperiksa pada 25 Desember 2026."}]}
           ],
           "en": [
             {"type": "paragraph", "text": [{"text": "The aim is WCAG 2.2, level AA, the international guidelines for sites that everybody can use. That is a goal, not a claim that everything meets it: nobody outside this project has checked it."}]},
-            {"type": "paragraph", "text": [{"text": "Last checked on 24 December 2026."}]}
+            {"type": "paragraph", "text": [{"text": "Last checked on 25 December 2026."}]}
           ]
         }
       },
