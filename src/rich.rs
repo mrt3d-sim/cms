@@ -1,6 +1,8 @@
 //! The formatted text of a page: the blocks of the contract, the rows that an editor works on, and the small Markdown
 //! that a form carries, so that a page can be saved without scripts. The server and the browser use the same code.
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::content::Localized;
@@ -60,8 +62,9 @@ pub struct Span {
     pub bold: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub italic: bool,
+    /// Shared by the pieces of a link, which can be as many as its characters.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub href: Option<String>,
+    pub href: Option<Arc<str>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -160,7 +163,7 @@ pub fn links(line: &[Span]) -> impl Iterator<Item = (Option<&str>, &[Span])> {
 struct Mark<'a> {
     bold: bool,
     italic: bool,
-    href: Option<&'a str>,
+    href: Option<&'a Arc<str>>,
 }
 
 impl<'a> Mark<'a> {
@@ -168,7 +171,7 @@ impl<'a> Mark<'a> {
         Self {
             bold: span.bold,
             italic: span.italic,
-            href: span.href.as_deref().map(str::trim),
+            href: span.href.as_ref(),
         }
     }
 
@@ -209,7 +212,7 @@ fn tidy(line: &[Span]) -> Line {
                 text: piece.iter().map(|(c, _)| c).collect(),
                 bold: mark.bold,
                 italic: mark.italic,
-                href: mark.href.map(String::from),
+                href: mark.href.cloned(),
             }
         })
         .collect()
@@ -295,7 +298,8 @@ pub fn read(markdown: &str) -> Vec<Block> {
 fn marker(line: &str) -> Option<(Kind, &str)> {
     let (marker, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
     let number = marker.strip_suffix(['.', ')']).unwrap_or_default();
-    let is_number = (1..=9).contains(&number.len()) && number.bytes().all(|b| b.is_ascii_digit());
+    // Four digits are a year.
+    let is_number = (1..=3).contains(&number.len()) && number.bytes().all(|b| b.is_ascii_digit());
     let kind = match marker {
         "#" => Kind::Heading(1),
         "##" | "###" | "####" | "#####" | "######" => Kind::Heading(2),
@@ -335,7 +339,7 @@ struct Stars {
 fn read_line(markdown: &str) -> Line {
     let mut characters: Vec<Character> = Vec::new();
     let mut stars: Vec<Stars> = Vec::new();
-    let mut addresses: Vec<String> = Vec::new();
+    let mut addresses: Vec<Arc<str>> = Vec::new();
     // The last `[` without its `]`.
     let mut bracket = None;
     let mut before = ' ';
@@ -378,7 +382,7 @@ fn read_line(markdown: &str) -> Line {
                     for character in &mut characters[at + 1..] {
                         character.link = Some(addresses.len());
                     }
-                    addresses.push(address);
+                    addresses.push(address.into());
                     before = ')';
                     rest = &rest[2 + length..];
                     continue;
@@ -495,7 +499,8 @@ mod tests {
             ("1. a\n7) b\n- c", "ol 'a' / 'b' | ul 'c'"),
             ("> a\n> b", "q 'a' | q 'b'"),
             ("-\n#\n1.\n>", ""),
-            ("-a\n1.a\n2026. a", "p '-a' | p '1.a' | ol 'a'"),
+            ("-a\n1.a\n2026. a", "p '-a' | p '1.a' | p '2026. a'"),
+            ("12. a\n345. b", "ol 'a' / 'b'"),
             ("- - a", "ul '- a'"),
             ("a **b** *c* ***d***", "p 'a ' b'b' ' ' i'c' ' ' bi'd'"),
             ("**a *b* c**", "p b'a ' bi'b' b' c'"),
@@ -526,6 +531,13 @@ mod tests {
             panic!("a paragraph")
         };
         assert_eq!(text[0].href.as_ref().unwrap().len(), LONGEST_ADDRESS);
+        // A form that nobody has signed in for can have a link of very many pieces. The address is in memory once.
+        let Block::Paragraph { text } = &read("[a*b*a*b*](/c)")[0] else {
+            panic!("a paragraph")
+        };
+        let addresses: Vec<_> = text.iter().filter_map(|span| span.href.as_ref()).collect();
+        assert_eq!(addresses.len(), 4);
+        assert!(Arc::ptr_eq(addresses[0], addresses[3]));
     }
 
     fn span(text: &str, bold: bool, italic: bool, href: Option<&str>) -> Span {
@@ -544,7 +556,7 @@ mod tests {
         let marked = vec![
             span("\u{a0}a ", true, false, Some("/x")),
             span("", true, true, None),
-            span("b", true, false, Some(" /x ")),
+            span("b", true, false, Some("/x")),
             span("\tc\u{2028}", false, false, Some("/x")),
             span(" ", true, true, Some("/y")),
         ];
