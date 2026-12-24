@@ -297,6 +297,7 @@ test('the form around it works as before: label, counter, warning, problems and 
   await expect(text).toBeInViewport({ ratio: 1 });
   await press('ControlOrMeta+a');
   await type('Konsep');
+  await expect(markdown).toHaveValue('Konsep');
   await page.locator('h1').click();
   await expect(text).not.toBeFocused();
   await page.locator('label[for="intro.id"]').click();
@@ -369,7 +370,8 @@ test('light, dark and on a phone: nothing serious for axe, nothing too wide, and
       <h3>Yang dapat dicoba</h3><ul><li>Berkeliling dengan <em>kamera orbit</em></li><li>Melihat setiap lantai</li></ul><ol><li>Pilih lantai</li><li>Pilih kamera</li></ol><blockquote>Ini konsep buatan satu orang.</blockquote>`,
   });
   const look = async (name: string): Promise<void> => {
-    await page.evaluate(() => Promise.all(document.getAnimations().map((one) => one.finished)));
+    // One that is cancelled has ended too.
+    await page.evaluate(() => Promise.allSettled(document.getAnimations().map((one) => one.finished)));
     const { violations } = await new AxeBuilder({ page }).analyze();
     const serious = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
     expect(serious.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`), name).toEqual([]);
