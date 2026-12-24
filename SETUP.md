@@ -116,7 +116,7 @@ The end-to-end tests of the admin interface need Docker, Node 24 or newer and pn
 
 ```bash
 docker build -t cms . && docker build -t auth ../auth
-cd e2e && pnpm install && pnpm exec playwright install chromium
+cd e2e && pnpm install && pnpm exec playwright install chromium webkit
 pnpm typecheck && pnpm e2e
 pnpm sync:upstream --check     # tokens.css, the gRPC contract and the mark are those of platform and assets
 ```

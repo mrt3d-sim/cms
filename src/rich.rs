@@ -7,6 +7,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::content::Localized;
 
+pub mod editing;
+pub mod paste;
+
 /// `RichText` in the contract. What is read is brought into its one form at once.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]

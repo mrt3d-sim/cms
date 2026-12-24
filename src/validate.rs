@@ -32,7 +32,7 @@ pub const RICH_TEXT: usize = 6000;
 const MOST_IN_TEXT: usize = 8;
 
 /// Longest address and longest lists, as in the contract.
-const ADDRESS: usize = 300;
+pub(crate) const ADDRESS: usize = 300;
 const LINKS: usize = 8;
 const FOOTER_LINKS: usize = 10;
 const FOOTER_GROUPS: usize = 6;
@@ -603,7 +603,7 @@ impl Found<'_> {
 }
 
 /// Enough of a text to find it.
-fn start_of(text: &str) -> String {
+pub(crate) fn start_of(text: &str) -> String {
     match text.char_indices().nth(40) {
         Some((end, _)) => format!("{}…", text[..end].trim_end()),
         None => text.into(),
@@ -667,7 +667,7 @@ pub(crate) fn words(text: &str) -> String {
 }
 
 /// Nothing to see, or an empty place that is not white space. More than the shared rules name.
-fn is_hidden(c: char) -> bool {
+pub(crate) fn is_hidden(c: char) -> bool {
     c.is_control()
         || matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}'
             | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
@@ -693,7 +693,7 @@ pub(crate) fn is_key(key: &str) -> bool {
 
 /// An https address or a path on the site, as `LinkTarget` in the contract: a browser reads `//host` and `/\host` as
 /// another site. Stricter than the contract: the address has a host, and no name before an `@` that looks like one.
-fn is_address(text: &str) -> bool {
+pub(crate) fn is_address(text: &str) -> bool {
     let rest = match text.strip_prefix('/') {
         Some(path) => Some(path).filter(|path| !path.starts_with('/')),
         None => text.strip_prefix("https://").filter(|rest| {

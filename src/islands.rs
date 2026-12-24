@@ -3,6 +3,7 @@
 
 mod date;
 mod enhance;
+mod rich;
 mod rows;
 mod select;
 
@@ -27,7 +28,12 @@ use crate::{
 };
 
 #[cfg(feature = "ssr")]
-pub use {date::DateField, enhance::Enhance, select::Select};
+pub use {
+    date::DateField,
+    enhance::Enhance,
+    rich::{RichField, TOOLS},
+    select::Select,
+};
 
 #[wasm_bindgen::prelude::wasm_bindgen]
 extern "C" {
@@ -57,20 +63,28 @@ pub fn Counter(max: usize, count: usize, over: Localized, children: Children) ->
             count.set(length(&text_of(&field)));
         }
     });
+    view! {
+        <div class="counted" node_ref=root on:input=move |ev| count.set(length(&event_target_value(&ev)))>
+            {children()}
+            {length_of(count, max, over)}
+        </div>
+    }
+}
+
+/// At the end of the row with the label.
+fn length_of(count: RwSignal<usize>, max: usize, over: Localized) -> AnyView {
     let level = move || match count.get() {
         n if n > max => "over",
         n if n * 10 >= max * 9 => "near",
         _ => "",
     };
     view! {
-        <div class="counted" node_ref=root on:input=move |ev| count.set(length(&event_target_value(&ev)))>
-            {children()}
-            <span class="count num" data-level=level>
-                {move || count.get()} " / " {max}
-                <span class="count-over">" · " {both(over)}</span>
-            </span>
-        </div>
+        <span class="count num" data-level=level>
+            {move || count.get()} " / " {max}
+            <span class="count-over">" · " {both(over)}</span>
+        </span>
     }
+    .into_any()
 }
 
 /// A button that copies the field inside. Without it, or when the browser does not allow it, the text can still be

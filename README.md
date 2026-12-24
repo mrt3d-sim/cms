@@ -139,7 +139,8 @@ The content types are defined in code (`src/content.rs`); there is no schema bui
   not shown and not written to the bundle. A filled one is an https page on its own site (`github.com`, `linkedin.com`,
   `threads.net` or `threads.com`, `instagram.com`, with or without `www.`).
 - **Formatted text** (`src/rich.rs`) is only on the two pages: paragraphs, headings of two levels, lists and quotes, with bold, italic and
-  links. It is stored as a small tree, never as HTML. The form carries it as Markdown, so saving needs no JavaScript.
+  links. It is stored as a small tree, never as HTML. The form carries it as Markdown, so saving needs no JavaScript; with it, an editor
+  with a toolbar stands in the place of the Markdown.
 - **A page that nobody has changed** shows the texts of `web` (`seed/pages.json` is a copy of them). It is not in the bundle, so `web` goes
   on showing its own.
 - **Versions:** version 2 of the bundle added the navbar, the footer, the cards and the order of the story; inside version 2, the
@@ -221,11 +222,15 @@ rights allow.
 - **One set of controls** (`src/admin/ui.rs`, `public/app.css`): page head with breadcrumbs, buttons, fields, switches, cards, menus,
   chips and toasts. No page builds its own.
 - **It works without JavaScript.** Every action is a form or a link. Without WASM, a page is in Indonesian and follows the system
-  theme. The WASM (about 340 kB, 145 kB compressed) only adds comfort:
+  theme. The WASM (about 500 kB, 220 kB compressed) only adds comfort:
   - live counters and a warning about unsaved text
   - language and theme menus, and keyboard control of all menus
   - a listbox instead of each native select, and a calendar beside each date
   - moving rows without a page load, by dragging or with the arrows
+  - an editor for formatted text (`src/islands/rich.rs`): what is typed looks like the page, with the usual shortcuts, steps back and
+    forward, and what is pasted or dropped from Word, Google Docs or a web page keeps only the formats of the tree. It stops every input
+    of the browser and changes the rows itself (`src/rich/editing.rs`, `src/rich/paste.rs`), so it needs no library and can be tested
+    without a browser
   - questions in a dialog instead of on a separate page, and toasts that go away
 - **Language and theme** are one choice for every app of the site. They stand in the cookie `mrt3d_prefs`, for example
   `theme=dark&lang=en`, which the scripts of all apps read and write; nothing else depends on it. An address can name them:
@@ -329,7 +334,8 @@ missing. [SETUP.md](SETUP.md) has the commands, also without a Rust installation
 - Pushing against a small fake GitHub: no commit without a change, the exact bytes, conflicts, faults, refusals, two quick
   publishes, no key in any log line, and `cms push`.
 - `e2e/` runs the real images of cms and `auth` in Chromium at three sizes: signing in and out, a refreshed session, a removed
-  right, and every operation, also without JavaScript and by keyboard. axe checks every page in both themes.
+  right, and every operation, also without JavaScript and by keyboard. axe checks every page in both themes. The editor for formatted
+  text runs in WebKit too, and CI keeps pictures of it.
 - With a mail server and RabbitMQ, `e2e/` also follows an invitation from the message to the first sign-in. A change of the matrix
   and a disabled account take effect at once.
 - With `web` next to this repo, `e2e/` also publishes its content file: no commit without an edit, one commit after an edit.

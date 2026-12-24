@@ -35,7 +35,8 @@ Full stack: `make up` from `../platform`.
 - `tests/service.rs` validates real responses against it and fails when an endpoint or status code of the contract is not covered.
 - `TEXTS` in `src/content.rs` lists every text key with its document and length; a test compares it with `SiteTexts`. A removed or renamed key also needs a migration of the stored drafts.
 - Content of version 1 (old releases and revisions) is read only through `src/upgrade.rs`; `seed/bundle.json` is compiled in for what it lacks. `tests/fixtures/bundle-v1.json` never changes.
-- `page.about` and `page.accessibility` have formatted text (CMS-17): a tree of blocks that `src/rich.rs` keeps in the one form of the contract. A form carries it as a small Markdown, so saving works without scripts. HTML is never stored, sent or read.
+- `page.about` and `page.accessibility` have formatted text (CMS-17): a tree of blocks that `src/rich.rs` keeps in the one form of the contract. A form carries it as a small Markdown, so saving works without scripts. HTML is never stored or sent; a paste is read by `src/rich/paste.rs`, which keeps only what the tree has.
+- The editor for it is the island `src/islands/rich.rs`: it stops every input and draws the rows of `src/rich/editing.rs`, which has all keys and buttons as plain functions. Test a change there first; `e2e/tests/editor.spec.ts` runs in Chromium and WebKit.
 - `seed/pages.json` is a copy of `src/content/pages.json` in `web` (`pnpm sync:upstream`): the texts of a page that nobody has changed. Such a page has no draft and is in no bundle, so `web` shows its own texts.
 - `proto/` is a copy of `../platform/contracts/auth/proto`; take a new one with `pnpm sync:upstream`.
 
@@ -74,7 +75,7 @@ Platform docs (same private repo): `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/
 
 ## Requirements
 
-Owned (PRD `CMS-*`); all are done but the editor of CMS-17:
+Owned (PRD `CMS-*`), all done:
 
 - CMS-01 service on port 8082 with `/healthz` and `/readyz`; migrations at start in schema `cms` (M1)
 - CMS-02 delivery API and bundle follow the contract (M2)
@@ -92,6 +93,6 @@ Owned (PRD `CMS-*`); all are done but the editor of CMS-17:
 - CMS-14 `cms seed` fills an empty service once and never touches what is there; `make up` calls it
 - CMS-15 the admin refuses everything that the tests of `web` refuse, by the shared content rules; pinned facts say so in the editor
 - CMS-16 feedback of visitors: API, inbox, privacy
-- CMS-17 formatted text for `/tentang/` and `/aksesibilitas/`; the form carries Markdown. The editor for it is still to come
+- CMS-17 formatted text for `/tentang/` and `/aksesibilitas/`; the form carries Markdown, and an editor with a toolbar stands in its place
 
 Applicable NFRs: NFR-09 (Indonesian and English), NFR-10 (disclaimer), NFR-12 (data provenance), NFR-13 (no credentials), NFR-14 (public, hosted), NFR-15 (contract-first), NFR-16 (Rust in cms and auth), NFR-17 (runs standalone), NFR-18 (CI: lint, tests, check-secrets).
