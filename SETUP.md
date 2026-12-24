@@ -148,7 +148,7 @@ Cloudflare, which let everybody pass: `CMS_TURNSTILE_SITE_KEY=1x0000000000000000
 `CMS_TURNSTILE_KEY=1x0000000000000000000000000000000AA`. Never set these on a server.
 
 For the hosted stack (owner only): in the Cloudflare dashboard, add a Turnstile widget with the domain of the landing page as its only
-hostname, and put both keys in the untracked `.env` of the server.
+hostname, and put both keys in the untracked `deploy/.env.prod` of `platform`.
 
 ## 6. Before each commit (members)
 
