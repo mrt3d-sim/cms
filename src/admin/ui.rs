@@ -247,7 +247,7 @@ pub fn field(
     let advice = advice(&id, errors);
     view! {
         <div class="field">
-            <label for=id>{both(label)}</label>
+            <label id=format!("{id}-label") for=id>{both(label)}</label>
             {control}
             {help}
             {advice}

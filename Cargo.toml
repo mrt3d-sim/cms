@@ -67,7 +67,7 @@ tracing-subscriber = { version = "=0.3.24", default-features = false, features =
 ureq = { version = "=3.6.0", default-features = false, features = ["rustls"], optional = true }
 # The version of the wasm-bindgen program in Dockerfile and SETUP.md; change them together.
 wasm-bindgen = "=0.2.130"
-web-sys = { version = "=0.3.107", features = ["BeforeUnloadEvent", "Clipboard", "CssStyleDeclaration", "DomParser", "DomRect", "DomStringMap", "EventInit", "HtmlDialogElement", "HtmlFormElement", "HtmlInputElement", "HtmlSelectElement", "MediaQueryList", "MouseEvent", "Navigator", "NodeList", "PointerEvent", "RequestCredentials", "RequestInit", "Response", "Storage", "SubmitEvent", "SupportedType"] }
+web-sys = { version = "=0.3.107", features = ["AbstractRange", "BeforeUnloadEvent", "CharacterData", "Clipboard", "ClipboardEvent", "CompositionEvent", "CssStyleDeclaration", "DataTransfer", "DomParser", "DomRect", "DomStringMap", "EventInit", "FocusOptions", "HtmlDialogElement", "HtmlFormElement", "HtmlInputElement", "HtmlSelectElement", "HtmlTextAreaElement", "InputEvent", "MediaQueryList", "MouseEvent", "Navigator", "NodeList", "PointerEvent", "Range", "RequestCredentials", "RequestInit", "Response", "Selection", "Storage", "SubmitEvent", "SupportedType", "Text"] }
 
 [build-dependencies]
 protox = { version = "=0.10.0", optional = true }
