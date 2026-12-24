@@ -222,7 +222,7 @@ rights allow.
 - **One set of controls** (`src/admin/ui.rs`, `public/app.css`): page head with breadcrumbs, buttons, fields, switches, cards, menus,
   chips and toasts. No page builds its own.
 - **It works without JavaScript.** Every action is a form or a link. Without WASM, a page is in Indonesian and follows the system
-  theme. The WASM (about 340 kB, 145 kB compressed) only adds comfort:
+  theme. The WASM (about 500 kB, 220 kB compressed) only adds comfort:
   - live counters and a warning about unsaved text
   - language and theme menus, and keyboard control of all menus
   - a listbox instead of each native select, and a calendar beside each date
