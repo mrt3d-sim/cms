@@ -94,13 +94,19 @@ pub async fn index(
     let Some(reader) = user.reader() else {
         return no_access(&user, PERMISSION).await;
     };
-    let filters = ["kind", "app", "status", "published", "code"];
-    let mut state = ListState::<By>::read(PATH, &query, &filters);
+    let code = query
+        .get("code")
+        .and_then(|typed| feedback::read_reference(typed));
+    // A whole code names one entry, so the other filters could only hide it.
+    let filters: &[_] = match code {
+        Some(_) => &["code"],
+        None => &["kind", "app", "status", "published", "code"],
+    };
+    let mut state = ListState::<By>::read(PATH, &query, filters);
     let known = |name, all: &[&str]| match state.filter(name) {
         chosen if all.contains(&chosen) => chosen.to_owned(),
         _ => String::new(),
     };
-    let typed = state.filter("code");
     let filter = Filter {
         kind: known("kind", &KINDS),
         app: known("app", &APPS),
@@ -111,7 +117,7 @@ pub async fn index(
             _ => None,
         },
         // What cannot be a code stays as it was typed: no entry has that.
-        reference: feedback::read_reference(typed).unwrap_or_else(|| typed.into()),
+        reference: code.unwrap_or_else(|| state.filter("code").into()),
     };
     let load = async {
         let total = feedback::count(&app.pool, &filter, &reader).await?;
@@ -142,7 +148,7 @@ fn index_view(state: &ListState<By>, rows: Vec<Entry>, total: i32, deleted: bool
         {state.select("app", t("column.app"), apps)}
         {state.select("status", t("column.status"), states)}
         {state.select("published", t("column.published"), published)}
-        {state.input("code", t("column.code"))}
+        {state.input("code", t("feedback.whole_code"))}
     };
     let all = List {
         caption: t("title.feedback"),

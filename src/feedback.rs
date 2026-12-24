@@ -487,23 +487,12 @@ pub struct Filter {
     pub reference: String,
 }
 
-/// The code has a condition of its own: with `$5 IN ('', reference)`, PostgreSQL would read the whole table as soon as it
-/// keeps one plan for all values of the statement.
-fn filtered(filter: &Filter) -> String {
-    let code = match filter.reference.is_empty() {
-        true => "$5 = ''",
-        false => "reference = $5",
-    };
-    format!(
-        " FROM cms.feedback
-         WHERE $1 IN ('', kind) AND $2 IN ('', app) AND $3 IN ('', status)
-           AND ($4::boolean IS NULL OR (published_at IS NOT NULL) = $4) AND {code}"
-    )
-}
+const FILTERED: &str = " FROM cms.feedback
+     WHERE $1 IN ('', kind) AND $2 IN ('', app) AND $3 IN ('', status)
+       AND ($4::boolean IS NULL OR (published_at IS NOT NULL) = $4) AND $5 IN ('', reference)";
 
 pub async fn count(pool: &PgPool, filter: &Filter, _: &Reader) -> Result<i64, sqlx::Error> {
-    let filtered = filtered(filter);
-    sqlx::query_scalar(AssertSqlSafe(format!("SELECT count(*){filtered}")))
+    sqlx::query_scalar(AssertSqlSafe(format!("SELECT count(*){FILTERED}")))
         .bind(&filter.kind)
         .bind(&filter.app)
         .bind(&filter.status)
@@ -520,9 +509,9 @@ pub async fn list<S>(
     slice: Slice<S>,
     _: &Reader,
 ) -> Result<Vec<Entry>, sqlx::Error> {
-    let (filtered, direction) = (filtered(filter), slice.direction());
+    let direction = slice.direction();
     sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT {COLUMNS}{filtered} ORDER BY sent_at {direction}, id {direction} LIMIT $6 OFFSET $7"
+        "SELECT {COLUMNS}{FILTERED} ORDER BY sent_at {direction}, id {direction} LIMIT $6 OFFSET $7"
     )))
     .bind(&filter.kind)
     .bind(&filter.app)

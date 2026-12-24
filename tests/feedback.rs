@@ -1472,7 +1472,7 @@ async fn an_entry_is_found_by_its_code_and_no_log_line_has_it() {
         ("?code=+K7QM+3XWD+9FHT+", &[1]),
         ("?code=k7qm%E2%80%933xwd%E2%80%939fht", &[1]),
         ("?code=K7QM-3XWD-9FHT&kind=idea&page=2&sort=sent", &[1]),
-        ("?code=K7QM-3XWD-9FHT&kind=bug", &[]),
+        ("?code=K7QM-3XWD-9FHT&kind=bug", &[1]),
         ("?code=2222-2222-2222", &[]),
         // No codes: a part of one, one letter more, a letter that no code has, and nothing that a code can have.
         ("?code=K7QM-3XWD-9FH", &[]),
