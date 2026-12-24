@@ -9,7 +9,7 @@ use axum::{
     Json, Router,
     http::{StatusCode, header::LOCATION},
     response::{IntoResponse, Response},
-    routing::post,
+    routing::{any, post},
 };
 use serde_json::{Value, json};
 use tokio::{net::TcpListener, time::sleep};
@@ -38,7 +38,7 @@ impl FakeTurnstile {
         let elsewhere = async || Json(json!({ "success": true }));
         let app = Router::new()
             .route("/turnstile/v0/siteverify", post(verify))
-            .route("/elsewhere", post(elsewhere));
+            .route("/elsewhere", any(elsewhere));
         tokio::spawn(async move { axum::serve(listener, app).await });
         Self { url, asked }
     }
@@ -69,7 +69,7 @@ async fn answer(token: &str) -> Response {
         "page" => "<html>hunter2</html>".into_response(),
         "other JSON" => Json(json!({ "success": "hunter2" })).into_response(),
         "fault" => StatusCode::BAD_GATEWAY.into_response(),
-        "moved" => (StatusCode::TEMPORARY_REDIRECT, [(LOCATION, "/elsewhere")]).into_response(),
+        "moved" => (StatusCode::SEE_OTHER, [(LOCATION, "/elsewhere")]).into_response(),
         "silent" => {
             sleep(Duration::from_secs(20)).await;
             refused("internal-error")

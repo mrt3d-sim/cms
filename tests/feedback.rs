@@ -847,6 +847,34 @@ async fn a_sender_who_falls_silent_is_given_up() {
     assert_eq!(send(&app, "198.51.100.1", &json!({})).await.status, 400);
 }
 
+/// The question to Turnstile goes on without its sender, so it keeps its turn.
+#[tokio::test]
+async fn hanging_up_makes_no_room_for_more_questions() {
+    let turnstile = FakeTurnstile::start().await;
+    let app = cms::router(no_database().await, config(&turnstile.variables()));
+    let sender = |i: usize| {
+        let app = app.clone();
+        let body = with("/turnstile", Some(json!("silent")));
+        async move { send(&app, &format!("192.0.2.{i}"), &body).await }
+    };
+    let senders: Vec<_> = (0..32).map(|i| tokio::spawn(sender(i))).collect();
+    let mut asked = 0;
+    for _ in 0..300 {
+        asked += turnstile.asked().len();
+        if asked == 32 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(asked, 32);
+    for sender in senders {
+        sender.abort();
+        assert!(sender.await.is_err());
+    }
+    let next = send(&app, "198.51.100.1", &json!({})).await;
+    assert_eq!(reason(&next), (429, "too_many".into()));
+}
+
 /// The key of the check against robots has the text that no log line may have, and here everything else has it too.
 #[tokio::test]
 async fn no_log_line_says_who_sent_what() {

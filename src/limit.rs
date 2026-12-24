@@ -8,7 +8,7 @@
 use std::{
     convert::Infallible,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
-    sync::{Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::Duration,
 };
 
@@ -19,7 +19,7 @@ use axum::{
 use sha2::{Digest, Sha256};
 use time::Date;
 use tokio::{
-    sync::{Semaphore, SemaphorePermit},
+    sync::{OwnedSemaphorePermit, Semaphore},
     time::Instant,
 };
 
@@ -79,7 +79,7 @@ const RUNNING: usize = 32;
 
 pub struct Limits {
     used: Mutex<Used>,
-    running: Semaphore,
+    running: Arc<Semaphore>,
 }
 
 /// Each value is the time at which the full burst is there again.
@@ -116,7 +116,7 @@ impl Limits {
     pub fn new(today: Date) -> Self {
         Self {
             used: Mutex::new(Used::new(today)),
-            running: Semaphore::new(RUNNING),
+            running: Arc::new(Semaphore::new(RUNNING)),
         }
     }
 
@@ -133,8 +133,8 @@ impl Limits {
     }
 
     /// Until it is dropped, one of the requests that are being handled. `None`: there are too many.
-    pub fn start(&self) -> Option<SemaphorePermit<'_>> {
-        self.running.try_acquire().ok()
+    pub fn start(&self) -> Option<OwnedSemaphorePermit> {
+        self.running.clone().try_acquire_owned().ok()
     }
 
     /// One question about the state of an entry, as `send`.

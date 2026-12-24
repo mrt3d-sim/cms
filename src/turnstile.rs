@@ -3,7 +3,7 @@
 use std::{sync::Arc, time::Duration};
 
 use serde_json::{Value, json};
-use tokio::task::spawn_blocking;
+use tokio::{sync::OwnedSemaphorePermit, task::spawn_blocking};
 use ureq::Agent;
 
 use crate::config::Config;
@@ -39,8 +39,13 @@ impl Turnstile {
     }
 
     /// Whether the token is good; `None` (the cause is logged) when nobody can say so now.
-    pub async fn check(self: Arc<Self>, token: String) -> Option<bool> {
-        let answer = match spawn_blocking(move || self.ask(&token)).await {
+    pub async fn check(self: Arc<Self>, token: String, turn: OwnedSemaphorePermit) -> Option<bool> {
+        let ask = move || {
+            // The question goes on when its sender hangs up, so the turn belongs to it and not to the request.
+            let _turn = turn;
+            self.ask(&token)
+        };
+        let answer = match spawn_blocking(ask).await {
             Ok(Ok(answer)) => answer,
             Ok(Err(error)) => {
                 tracing::error!(error, "Turnstile does not answer");
