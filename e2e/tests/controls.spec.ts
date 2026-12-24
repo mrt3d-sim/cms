@@ -245,7 +245,7 @@ test('every page is as wide as the window, with the way back above its title', a
   test.skip(info.project.name !== 'desktop', 'sets its own widths');
   test.slow();
   const page = await cms.signIn('owner');
-  const indexes = ['content', 'station-facts', 'releases', 'revisions', 'access', 'users', 'roles', 'invitations', 'audit'];
+  const indexes = 'content station-facts releases revisions feedback access users roles invitations audit'.split(' ');
   for (const path of PAGES.filter((path) => path !== '/admin/nope')) {
     await page.goto(path);
     const name = path.split('?')[0]?.replace('/admin/', '') ?? '';
