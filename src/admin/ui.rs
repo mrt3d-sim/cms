@@ -289,6 +289,13 @@ pub fn described_by(id: &str, help: bool, errors: &[Localized]) -> Option<String
     (!ids.is_empty()).then(|| ids.join(" "))
 }
 
+/// The text of a `<textarea>`, which Leptos does not escape, unlike every other text. The parser drops one line break after
+/// the tag; the one here is for it.
+pub fn in_textarea(text: &str) -> String {
+    let text = text.replace('&', "&amp;").replace('<', "&lt;");
+    format!("\n{text}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

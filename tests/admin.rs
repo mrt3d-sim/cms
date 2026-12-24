@@ -191,6 +191,13 @@ async fn a_text_is_saved_or_comes_back() {
     assert!(over.has(r#"value="Typed""#) && over.has("Your session ended"));
     assert!(!over.has("by tester-b") && !over.has("alert("));
     assert!(over.has(&resume("/admin")) && over.has(r#"target="_blank""#));
+    // A text of more than one line cannot leave its field either.
+    let mut form = hero(2, "Typed");
+    let lede = form.iter_mut().find(|(name, _)| name == "hero.lede.id");
+    lede.unwrap().1 = "</textarea><b>&amp;".into();
+    let over = post(app, HERO, &HeaderMap::new(), &form).await;
+    let shown = ">\n&lt;/textarea>&lt;b>&amp;amp;</textarea>";
+    assert!(over.has(shown), "{}", over.body);
     // But a large form of nobody is not even read.
     let long = hero(2, &"x".repeat(50_000));
     let over = post(app, HERO, &HeaderMap::new(), &long).await;

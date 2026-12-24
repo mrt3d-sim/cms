@@ -20,8 +20,8 @@ use super::{
     releases::refused,
     table::{List, ListState, Sort, column, list, when},
     ui::{
-        self, Header, Kind, asking_link, button, chip, described_by, header, notice, section_head,
-        toast,
+        self, Header, Kind, asking_link, button, chip, described_by, header, in_textarea, notice,
+        section_head, toast,
     },
 };
 use crate::{
@@ -386,8 +386,6 @@ fn answer_form(entry: &Entry) -> AnyView {
     let too_long = length(&entry.note) > TEXT_LIMIT;
     let errors = too_long.then(|| t("rule.too_long").with("max", TEXT_LIMIT));
     let errors: Vec<_> = errors.into_iter().collect();
-    // The parser drops one line break after the tag; this one is for it.
-    let text = format!("\n{}", entry.note);
     let note = view! {
         <textarea
             class="input"
@@ -397,7 +395,7 @@ fn answer_form(entry: &Entry) -> AnyView {
             aria-invalid=too_long.then_some("true")
             aria-describedby=described_by("note", true, &errors)
         >
-            {text}
+            {in_textarea(&entry.note)}
         </textarea>
     };
     let status_hint = Some(t("feedback.status_hint"));

@@ -1310,18 +1310,19 @@ async fn a_state_and_a_note_are_saved_and_no_typed_text_is_lost() {
         let sent = [("status", status), ("note", note)];
         inbox.post(&path, &inbox.editor, &sent).await
     };
-    let answer = save("planned", " satu\r\n\tdua\0 <b>\r\n").await;
+    let answer = save("planned", " satu\r\n\tdua\0 </textarea><b>\r\n").await;
     let back = format!("{path}?done=saved");
     assert_eq!(
         (answer.status, answer.header(header::LOCATION)),
         (303, &*back)
     );
-    let planned = Some(("planned".to_owned(), "satu\n dua  <b>".to_owned(), false));
+    let note = "satu\n dua  </textarea><b>".to_owned();
+    let planned = Some(("planned".to_owned(), note, false));
     assert_eq!(inbox.stored(id).await, planned);
     let page = inbox.get(&back, &inbox.editor).await;
-    assert!(
-        page.has("Status dan catatan disimpan.") && page.has("satu\n dua  &lt;b&gt;</textarea>")
-    );
+    assert!(page.has("Status dan catatan disimpan."));
+    let shown = ">\nsatu\n dua  &lt;/textarea>&lt;b></textarea>";
+    assert!(page.has(shown), "{}", page.body);
 
     // As long as it may be, and one more: then the page comes back with it.
     let longest = "😀".repeat(2000);
