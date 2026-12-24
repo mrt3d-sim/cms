@@ -431,6 +431,10 @@ impl Body {
             page if page.starts_with("page.") => {
                 let page: SitePage =
                     serde_json::from_str(json).map_err(|e| shape(e.to_string()))?;
+                // So `store` writes one that says the same as `web`. A form always has the sections.
+                if page == SitePage::default() {
+                    return Ok(Self::empty(document));
+                }
                 let page = page.whole(document);
                 return page
                     .map(Self::Page)

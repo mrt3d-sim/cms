@@ -2080,8 +2080,7 @@ details.card > .problems {
   content: '';
   position: absolute;
   inset: 0 auto 0 -9px;
-  width: 3px;
-  background: var(--accent);
+  border-left: 3px solid var(--accent);
 }
 
 .rich blockquote.changed::before {

@@ -1,6 +1,8 @@
 //! What a paste from Word, Google Docs or a web page leaves: rows, and the formats that the contract has. Nothing else of
 //! its HTML gets in.
 
+use std::sync::Arc;
+
 use super::{
     Kind, Row, Span,
     editing::{clean, join},
@@ -80,7 +82,7 @@ struct Around {
     is_cell: bool,
     bold: bool,
     italic: bool,
-    href: Option<String>,
+    href: Option<Arc<str>>,
 }
 
 impl Default for Around {
@@ -234,7 +236,7 @@ impl Reader {
                 let href = href.or_else(|| element.href.as_ref().filter(https));
                 let is_right =
                     |href: &&String| self.is_exact || is_address(href) && length(href) <= ADDRESS;
-                around.href = href.filter(is_right).cloned();
+                around.href = href.filter(is_right).map(|href| href.as_str().into());
             }
             "ul" | "menu" | "dir" => (around.list, around.kind) = (Kind::Bullet, Kind::Bullet),
             "ol" => (around.list, around.kind) = (Kind::Number, Kind::Number),

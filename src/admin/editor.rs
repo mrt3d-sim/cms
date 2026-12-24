@@ -281,14 +281,14 @@ impl FormView {
         value: &Localized,
         max: usize,
     ) -> AnyView {
-        self.text_about(name, label, key, value, max, None)
+        self.text_about(name, both(label), key, value, max, None)
     }
 
     /// `about`: the id of a help text that is not under the field.
     fn text_about(
         &self,
         name: &str,
-        label: Localized,
+        label: AnyView,
         key: Option<&str>,
         value: &Localized,
         max: usize,
@@ -339,7 +339,7 @@ impl FormView {
         };
         view! {
             <fieldset class="text">
-                <legend>{both(label)} {key}</legend>
+                <legend>{label} {key}</legend>
                 <div class="pair">{language("id", &value.id)} {language("en", &value.en)}</div>
             </fieldset>
         }
@@ -347,7 +347,7 @@ impl FormView {
     }
 
     /// A formatted text as Markdown, with its two languages side by side.
-    fn rich(&self, name: &str, label: Localized, text: &RichText) -> AnyView {
+    fn rich(&self, name: &str, label: AnyView, text: &RichText) -> AnyView {
         let language = |language: &'static str, markdown: &str| {
             let errors = self.errors(name, Some(language));
             let name = format!("{name}.{language}");
@@ -371,7 +371,7 @@ impl FormView {
         let Localized { id, en } = text.markdown();
         view! {
             <fieldset class="text">
-                <legend>{both(label)}</legend>
+                <legend>{label}</legend>
                 <div class="pair">{language("id", &id)} {language("en", &en)}</div>
             </fieldset>
         }
@@ -381,10 +381,14 @@ impl FormView {
     /// The texts of the whole page, and one card for each section.
     fn page(&self, document: &str, page: &SitePage) -> AnyView {
         let field = |(path, text): &(String, PageText)| {
-            let (_, part) = split_section(path);
-            let label = t(&format!("part.{part}"));
+            let (section, part) = split_section(path);
+            // Who goes from field to field does not hear the title of the section above it.
+            let section = section.map(|name| {
+                view! { <span class="sr-only">{tr(&format!("section.{name}"))} " — "</span> }
+            });
+            let label = view! { {section} {tr(&format!("part.{part}"))} }.into_any();
             match text {
-                PageText::Plain(text, max) => self.text(path, label, None, text, *max),
+                PageText::Plain(text, max) => self.text_about(path, label, None, text, *max, None),
                 PageText::Rich(text) => self.rich(path, label, text),
             }
         };
@@ -830,8 +834,8 @@ impl FormView {
                 view! { <p class="hint" id=pin_id.clone()>{both(t("station.pinned").with("n", decision))}</p> }
             })}
             {self.text(&format!("{at}.label"), t("part.label"), None, &fact.label, FACT_LABEL)}
-            {self.text_about(&format!("{at}.value"), t("part.value"), None, &fact.value, FACT_VALUE, about)}
-            {self.text_about(&format!("{at}.note"), t("part.note"), None, &note, FACT_NOTE, about)}
+            {self.text_about(&format!("{at}.value"), tr("part.value"), None, &fact.value, FACT_VALUE, about)}
+            {self.text_about(&format!("{at}.note"), tr("part.note"), None, &note, FACT_NOTE, about)}
             <div class="plains">
                 {self.source_choice(format!("{at}.source"), &fact.source, &station.sources, about)}
                 {self.plain(format!("{at}.key"), "key", &fact.key, self.pressed("add", &at))}

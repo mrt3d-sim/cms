@@ -159,7 +159,8 @@ pub fn RichField(
         if tool == Tool::Link && panel.with_untracked(Option::is_none) {
             let sheet = sheet();
             is_wrong.set(false);
-            panel.set(Some((sheet.link_words(), sheet.look().href)));
+            let href = sheet.look().href.map(|href| href.to_string());
+            panel.set(Some((sheet.link_words(), href)));
             // It is on the page after the next update.
             request_animation_frame(move || {
                 if let Some(input) = input.get_untracked() {

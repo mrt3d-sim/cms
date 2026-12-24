@@ -23,6 +23,7 @@ use crate::{
     i18n::{day, t, tr},
     icons::Icon,
     islands::both,
+    rich,
     store::{self, Revision, RevisionFilter, RevisionSort, Slice},
     validate::date,
 };
@@ -213,7 +214,8 @@ fn page_view(document: &str, page: &SitePage) -> AnyView {
             PageText::Plain(text, _) => plain_sides(text),
             PageText::Rich(text) => [&text.id, &text.en].map(|text| match text.is_empty() {
                 true => nothing(),
-                false => formatted(text, None),
+                // Below the `h3` of the row.
+                false => formatted(&rich::rows(text), &[], 4),
             }),
         };
         let (_, part) = split_section(path);

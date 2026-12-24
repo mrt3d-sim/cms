@@ -528,7 +528,11 @@ async fn write_draft(
     body: &Body,
     author: &str,
 ) -> Result<i32, sqlx::Error> {
-    let body = serde_json::to_string(body).map_err(|e| sqlx::Error::Encode(e.into()))?;
+    let body = match body {
+        // Without its texts, it keeps following those of `web`, whoever saved it.
+        Body::Page(_) if *body == Body::empty(document) => "{}".into(),
+        body => serde_json::to_string(body).map_err(|e| sqlx::Error::Encode(e.into()))?,
+    };
     sqlx::query_scalar(
         "WITH saved AS (
              INSERT INTO cms.drafts AS d (document, rev, body, schema_version) VALUES ($1, 1, $2::json, $4)

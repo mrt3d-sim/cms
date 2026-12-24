@@ -1,6 +1,8 @@
 //! What an editor does to a formatted text: rows, a selection, and the steps to go back. There is no browser in here, so
 //! that every key and every button can be tested like a function.
 
+use std::sync::Arc;
+
 use super::{Block, Kind, Line, Row, Span, links, rows, words};
 use crate::validate::is_hidden;
 
@@ -38,7 +40,7 @@ impl Format {
 pub struct Look {
     pub bold: bool,
     pub italic: bool,
-    pub href: Option<String>,
+    pub href: Option<Arc<str>>,
     pub kind: Option<Kind>,
 }
 
@@ -320,7 +322,7 @@ impl Sheet {
             let mut start = 0;
             for (href, spans) in links(text) {
                 let end = start + count(spans);
-                if href == Some(address.as_str()) && start <= from.at && to.at <= end {
+                if href == Some(&*address) && start <= from.at && to.at <= end {
                     return (Place { row, at: start }, Place { row, at: end });
                 }
                 start = end;
@@ -353,14 +355,15 @@ impl Sheet {
         match href {
             Some(href) if from == to => {
                 let span = Span {
-                    text: href.to_owned(),
-                    href: Some(href.to_owned()),
+                    text: href.into(),
+                    href: Some(href.into()),
                     ..Default::default()
                 };
                 self.paste(vec![row(Kind::Paragraph, vec![span])]);
             }
             _ => {
-                self.each(from, to, |span| span.href = href.map(String::from));
+                let href: Option<Arc<str>> = href.map(Arc::from);
+                self.each(from, to, |span| span.href = href.clone());
                 self.caret(to);
             }
         }
