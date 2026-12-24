@@ -1,6 +1,6 @@
 # cms
 
-Content service of MRT3D Sim, in Rust. It stores the landing page's texts and station facts.
+Content service of MRT3D Sim, in Rust. It stores the texts of the landing page and of the pages about the project and accessibility, and the station facts.
 
 > **Concept/demo — not an official MRT Jakarta product. All operational data is simulated.**
 
@@ -125,6 +125,7 @@ The content types are defined in code (`src/content.rs`); there is no schema bui
 | `app_links` | the cards of the apps, each with a description |
 | `page` | `meta.*`, `jump.*`, `notFound.*` |
 | `footer` | one line on what the project is, the columns of links, and the optional profile addresses (icons) |
+| `page.about`, `page.accessibility` | the page about the project and the page on accessibility: title, texts for search engines, an introduction and five sections each |
 | `station.BHI` | the facts of Bundaran HI with their sources |
 
 - **Save:** needs the current revision number, so two editors cannot overwrite each other. A draft may have missing or wrong
@@ -137,6 +138,10 @@ The content types are defined in code (`src/content.rs`); there is no schema bui
 - **Profiles** of the footer (GitHub of the project and of the author, LinkedIn, Threads, Instagram) are optional: an empty one is
   not shown and not written to the bundle. A filled one is an https page on its own site (`github.com`, `linkedin.com`,
   `threads.net` or `threads.com`, `instagram.com`, with or without `www.`).
+- **Formatted text** (`src/rich.rs`) is only on the two pages: paragraphs, headings of two levels, lists and quotes, with bold, italic and
+  links. It is stored as a small tree, never as HTML. The form carries it as Markdown, so saving needs no JavaScript.
+- **A page that nobody has changed** shows the texts of `web` (`seed/pages.json` is a copy of them). It is not in the bundle, so `web` goes
+  on showing its own.
 - **Versions:** version 2 of the bundle added the navbar, the footer, the cards and the order of the story; inside version 2, the
   footer profiles came later as optional fields, so a bundle with or without them is read by every `web` of version 2. At the first start, the
   service saves drafts of version 1 as a new revision in version 2. Old releases and revisions keep their bytes. `src/upgrade.rs`
@@ -194,7 +199,7 @@ rights allow.
 | Page | What it does |
 |---|---|
 | `/admin` | Goes to the first list that the person may see |
-| `/admin/content` | The ten documents of the landing page: complete or how many problems, changed since the latest release, last save and author |
+| `/admin/content` | The twelve documents of the site: complete or how many problems, changed since the latest release, last save and author |
 | `/admin/station-facts` | The same list for the stations, with the number of facts and sources |
 | `/admin/content/{document}`, `/admin/station-facts/{station}` | What the draft says, its state and its last five revisions |
 | the same with `/edit` | Both languages of every text side by side. Links, cards, groups and facts can be shown, hidden, added, removed and moved |

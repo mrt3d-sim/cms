@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Content service for the landing page texts and station facts (ADR 0011). Publishing stores a release and commits that content bundle to the `web` repo; the hosted `web` container also fetches the latest release and builds again, and the admin reads `/bundle.sha256` of `web` (`CMS_WEB_URL`) to show which release is live (ADR 0016). It also takes feedback of visitors from the landing page and has the inbox for it (CMS-16). It takes no part in the live simulation. A portfolio service: a git-based CMS would be the pragmatic choice for one page.
+Content service for the texts of the landing page and of the two pages beside it, and for the station facts (ADR 0011). Publishing stores a release and commits that content bundle to the `web` repo; the hosted `web` container also fetches the latest release and builds again, and the admin reads `/bundle.sha256` of `web` (`CMS_WEB_URL`) to show which release is live (ADR 0016). It also takes feedback of visitors from the landing page and has the inbox for it (CMS-16). It takes no part in the live simulation. A portfolio service: a git-based CMS would be the pragmatic choice for one page.
 
 ## Stack
 
@@ -24,7 +24,7 @@ Status: M6: content (bundle version 2), validation, drafts, releases, delivery A
 - `cargo test --locked` — tests; `CMS_TEST_POSTGRES_DSN`, `CMS_TEST_AMQP_URL`, `CMS_REQUIRE_INFRA`, `CMS_REQUIRE_PLATFORM` are in SETUP.md, with a way to run all of this in a container when Rust is not installed
 - `cargo deny check` — advisories and licences
 - `docker build -t cms .` — image, with the WASM; without Docker, SETUP.md has the steps
-- `cd e2e && pnpm e2e` — the images `cms` and `auth` in a browser; `CMS_IMAGE`, `AUTH_IMAGE` and `CMS_E2E_NAME` choose the images and container names; `pnpm typecheck`; `pnpm sync:upstream [--check]` — tokens, gRPC contract and mark from the siblings
+- `cd e2e && pnpm e2e` — the images `cms` and `auth` in a browser; `CMS_IMAGE`, `AUTH_IMAGE` and `CMS_E2E_NAME` choose the images and container names; `pnpm typecheck`; `pnpm sync:upstream [--check]` — tokens, gRPC contract, mark and page texts from the siblings
 - `bash ../platform/scripts/check-secrets.sh .` — run before every commit
 
 Full stack: `make up` from `../platform`.
@@ -35,6 +35,8 @@ Full stack: `make up` from `../platform`.
 - `tests/service.rs` validates real responses against it and fails when an endpoint or status code of the contract is not covered.
 - `TEXTS` in `src/content.rs` lists every text key with its document and length; a test compares it with `SiteTexts`. A removed or renamed key also needs a migration of the stored drafts.
 - Content of version 1 (old releases and revisions) is read only through `src/upgrade.rs`; `seed/bundle.json` is compiled in for what it lacks. `tests/fixtures/bundle-v1.json` never changes.
+- `page.about` and `page.accessibility` have formatted text (CMS-17): a tree of blocks that `src/rich.rs` keeps in the one form of the contract. A form carries it as a small Markdown, so saving works without scripts. HTML is never stored, sent or read.
+- `seed/pages.json` is a copy of `src/content/pages.json` in `web` (`pnpm sync:upstream`): the texts of a page that nobody has changed. Such a page has no draft and is in no bundle, so `web` shows its own texts.
 - `proto/` is a copy of `../platform/contracts/auth/proto`; take a new one with `pnpm sync:upstream`.
 
 Platform docs (same private repo): `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/decisions/0011-rust-cms.md`.
@@ -56,7 +58,7 @@ Platform docs (same private repo): `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/
 - A set-up or invitation link appears only in the answer to the form that made it: never in a redirect, an address, a log or a second page.
 - CORS is per route: only the routes in `public` of `src/server.rs` (health, releases) may be read by the configured origins, and the feedback routes only by the landing page. Never the preview, sign-in or admin.
 - Every action of the admin is a form or a link that works without WASM; an island only adds comfort. A save that is refused answers with the form and the typed text. No Leptos server functions (see `src/admin/mod.rs`).
-- The library compiles twice: `ssr` (server) and `hydrate` (browser). Only `content`, `validate`, `icons` and `islands` (with `src/islands/`) reach the browser; nothing of the server may.
+- The library compiles twice: `ssr` (server) and `hydrate` (browser). Only `content`, `rich`, `validate`, `icons` and `islands` (with `src/islands/`) reach the browser; nothing of the server may.
 - UI texts are in `i18n/id.json` and `en.json`, both in every page; the few with sign-in wording are in `src/auth/i18n/`; the tests find a missing or unused key. Every page goes through `admin::page`, which has the disclaimer and the security headers.
 - Language and theme are shared with the other apps in the cookie `mrt3d_prefs` (ADR 0009, decision 580). Only `sharePref` in `src/admin/head.js` writes it. A link or a form to another app has `data-app`, which adds both to its address; `check_page` in the tests refuses a page with one that has not.
 - `public/tokens.css` is a copy of `platform/design/tokens.css`; never edit it here.
@@ -72,7 +74,7 @@ Platform docs (same private repo): `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/
 
 ## Requirements
 
-Owned (PRD `CMS-*`); all are done:
+Owned (PRD `CMS-*`); all are done but the editor of CMS-17:
 
 - CMS-01 service on port 8082 with `/healthz` and `/readyz`; migrations at start in schema `cms` (M1)
 - CMS-02 delivery API and bundle follow the contract (M2)
@@ -90,5 +92,6 @@ Owned (PRD `CMS-*`); all are done:
 - CMS-14 `cms seed` fills an empty service once and never touches what is there; `make up` calls it
 - CMS-15 the admin refuses everything that the tests of `web` refuse, by the shared content rules; pinned facts say so in the editor
 - CMS-16 feedback of visitors: API, inbox, privacy
+- CMS-17 formatted text for `/tentang/` and `/aksesibilitas/`; the form carries Markdown. The editor for it is still to come
 
 Applicable NFRs: NFR-09 (Indonesian and English), NFR-10 (disclaimer), NFR-12 (data provenance), NFR-13 (no credentials), NFR-14 (public, hosted), NFR-15 (contract-first), NFR-16 (Rust in cms and auth), NFR-17 (runs standalone), NFR-18 (CI: lint, tests, check-secrets).
