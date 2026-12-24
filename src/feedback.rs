@@ -173,7 +173,7 @@ fn text(field: &str, sent: &str, max: usize) -> Result<String, String> {
     Ok(text.into())
 }
 
-/// Printable ASCII around one "@": enough to answer, and nothing that could be a second header of a mail.
+/// Printable ASCII around one "@": enough to answer. In a `mailto:` link it could still bring a subject and a text.
 fn is_email(text: &str) -> bool {
     let part = |part| is_made_of(part, 254, |b| b.is_ascii_graphic());
     text.len() <= 254 && text.split('@').count() == 2 && text.split('@').all(part)
