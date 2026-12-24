@@ -1,12 +1,12 @@
 use std::net::SocketAddr;
 
-use axum::http::Uri;
+use axum::http::{HeaderName, Uri};
 use form_urlencoded::byte_serialize;
 use lapin::uri::{AMQPScheme, AMQPUri};
 use sqlx::postgres::PgConnectOptions;
 
 /// Not `Debug` on purpose: the connection options hold the DSN, which must never reach a log.
-/// The same is true of the preview key, the GitHub key and the address of RabbitMQ.
+/// The same is true of the preview key, the GitHub key, the key of Turnstile and the address of RabbitMQ.
 pub struct Config {
     pub postgres: PgConnectOptions,
     pub addr: SocketAddr,
@@ -17,6 +17,8 @@ pub struct Config {
     pub public_origin: String,
     /// The landing page, where the mark in the header leads.
     pub landing_url: String,
+    /// Of `landing_url`, as a browser writes it: the only origin that may send feedback.
+    pub landing_origin: String,
     /// The landing page as this service reaches it, to see which release it shows (ADR 0016).
     pub web_url: Option<String>,
     /// The origin of `auth` as a browser sees it; also the issuer in its tokens.
@@ -33,6 +35,12 @@ pub struct Config {
     pub github_api_url: String,
     /// The author of the commits of the owner whose account names no GitHub address of its own.
     pub owner_github_email: Option<String>,
+    /// The public and the private key of Cloudflare Turnstile. Without them the feedback form is closed.
+    pub turnstile_keys: Option<(String, String)>,
+    /// Another one than Cloudflare's only in tests.
+    pub turnstile_url: String,
+    /// Written by the proxy, as in `auth`; without it the address of the connection counts.
+    pub client_address_header: Option<HeaderName>,
 }
 
 impl Config {
@@ -61,9 +69,8 @@ impl Config {
         }
         let is_http = |uri: Uri| matches!(uri.scheme_str(), Some("http" | "https"));
         let landing_url = or("CMS_LANDING_URL", "http://localhost:4321/");
-        if !landing_url.parse().is_ok_and(is_http) {
-            return Err("CMS_LANDING_URL must be an address like http://localhost:4321/");
-        }
+        let landing_origin = origin_of(&landing_url)
+            .ok_or("CMS_LANDING_URL must be an address like http://localhost:4321/")?;
         let web_url = value("CMS_WEB_URL");
         if !web_url.iter().all(|url| is_origin(url)) {
             return Err("CMS_WEB_URL must be an origin like http://web:4321");
@@ -116,6 +123,34 @@ impl Config {
                 "CMS_OWNER_GITHUB_EMAIL must be a GitHub noreply address like 12345+name@users.noreply.github.com",
             );
         }
+        let turnstile_keys = match (value("CMS_TURNSTILE_SITE_KEY"), value("CMS_TURNSTILE_KEY")) {
+            (None, None) => None,
+            (Some(_), None) => {
+                return Err("CMS_TURNSTILE_SITE_KEY needs CMS_TURNSTILE_KEY; set both or none");
+            }
+            (None, Some(_)) => {
+                return Err("CMS_TURNSTILE_KEY needs CMS_TURNSTILE_SITE_KEY; set both or none");
+            }
+            (Some(site_key), Some(key)) => {
+                let is_plain = |key: &str| key.bytes().all(|b| b.is_ascii_graphic());
+                if !is_plain(&site_key) || !is_plain(&key) {
+                    return Err(
+                        "CMS_TURNSTILE_SITE_KEY and CMS_TURNSTILE_KEY must be ASCII text without spaces",
+                    );
+                }
+                Some((site_key, key))
+            }
+        };
+        let turnstile_url = or("CMS_TURNSTILE_URL", "https://challenges.cloudflare.com");
+        if !is_origin(&turnstile_url) {
+            return Err(
+                "CMS_TURNSTILE_URL must be an origin like https://challenges.cloudflare.com",
+            );
+        }
+        let client_address_header = value("CMS_CLIENT_ADDRESS_HEADER")
+            .map(|name| name.parse())
+            .transpose()
+            .map_err(|_| "CMS_CLIENT_ADDRESS_HEADER must be the name of a header like X-Real-IP")?;
         Ok(Self {
             postgres: dsn
                 .parse()
@@ -127,6 +162,7 @@ impl Config {
             cors_origins,
             public_origin,
             landing_url,
+            landing_origin,
             web_url,
             auth_url,
             auth_jwks_url,
@@ -136,6 +172,9 @@ impl Config {
             github_key,
             github_api_url,
             owner_github_email,
+            turnstile_keys,
+            turnstile_url,
+            client_address_header,
         })
     }
 }
@@ -172,24 +211,23 @@ pub fn is_noreply(email: &str) -> bool {
         && !login.contains("--")
 }
 
-/// Exactly as a browser writes it in `Origin`, because it is compared as text.
-fn is_origin(text: &str) -> bool {
-    let Ok(uri) = text.parse::<Uri>() else {
-        return false;
-    };
-    let (Some(scheme), Some(host)) = (uri.scheme_str(), uri.host()) else {
-        return false;
-    };
+/// The origin of an address exactly as a browser writes it in `Origin`, because it is compared as text.
+fn origin_of(address: &str) -> Option<String> {
+    let uri = address.parse::<Uri>().ok()?;
+    let (scheme, host) = (uri.scheme_str()?, uri.host()?.to_ascii_lowercase());
     let port = match (scheme, uri.port_u16()) {
-        ("http", Some(80)) | ("https", Some(443)) => return false,
+        ("http", Some(80)) | ("https", Some(443)) | ("http" | "https", None) => String::new(),
         ("http" | "https", Some(port)) => format!(":{port}"),
-        ("http" | "https", None) => String::new(),
-        _ => return false,
+        _ => return None,
     };
     let host_is_plain = host
         .bytes()
         .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-.:[]".contains(&b));
-    host_is_plain && text == format!("{scheme}://{host}{port}")
+    host_is_plain.then(|| format!("{scheme}://{host}{port}"))
+}
+
+fn is_origin(text: &str) -> bool {
+    origin_of(text).as_deref() == Some(text)
 }
 
 #[cfg(test)]
@@ -254,6 +292,10 @@ mod tests {
             ("CMS_GITHUB_KEY", ""),
             ("CMS_GITHUB_API_URL", ""),
             ("CMS_OWNER_GITHUB_EMAIL", ""),
+            ("CMS_TURNSTILE_SITE_KEY", ""),
+            ("CMS_TURNSTILE_KEY", ""),
+            ("CMS_TURNSTILE_URL", ""),
+            ("CMS_CLIENT_ADDRESS_HEADER", ""),
         ];
         for variables in [&[][..], &empty] {
             let config = config(variables).ok().unwrap();
@@ -262,6 +304,7 @@ mod tests {
             assert_eq!(config.cors_origins, ["http://localhost:4322"]);
             assert_eq!(config.public_origin, "http://localhost:8082");
             assert_eq!(config.landing_url, "http://localhost:4321/");
+            assert_eq!(config.landing_origin, "http://localhost:4321");
             assert_eq!(config.web_url, None);
             assert_eq!(config.auth_url, "http://localhost:8083");
             assert_eq!(
@@ -274,6 +317,9 @@ mod tests {
             assert_eq!(config.github_key, None);
             assert_eq!(config.github_api_url, "https://api.github.com");
             assert_eq!(config.owner_github_email, None);
+            assert_eq!(config.turnstile_keys, None);
+            assert_eq!(config.turnstile_url, "https://challenges.cloudflare.com");
+            assert!(config.client_address_header.is_none());
         }
         assert_eq!(
             Config::new(|_| None).err(),
@@ -319,6 +365,37 @@ mod tests {
         const { assert!(!Is::<Config>::DEBUG) };
         const { assert!(!Is::<crate::push::Pusher>::DEBUG) };
         const { assert!(!Is::<crate::auth::User>::DEBUG) };
+        const { assert!(!Is::<crate::turnstile::Turnstile>::DEBUG) };
+        const { assert!(!Is::<crate::limit::Place>::DEBUG) };
+    }
+
+    #[test]
+    fn feedback_needs_both_keys_and_the_origin_of_the_landing_page() {
+        let (site_key, key) = ("CMS_TURNSTILE_SITE_KEY", "CMS_TURNSTILE_KEY");
+        let both = config(&[(site_key, "0x4A"), (key, "0x4B")]).ok().unwrap();
+        assert_eq!(both.turnstile_keys, Some(("0x4A".into(), "0x4B".into())));
+        for (alone, missing) in [(site_key, key), (key, site_key)] {
+            let error = config(&[(alone, "0x4A")]).err().unwrap();
+            assert!(
+                error.starts_with(alone) && error.contains(missing),
+                "{error}"
+            );
+        }
+        for wrong in ["a b", "a\n", "é"] {
+            assert!(config(&[(site_key, wrong), (key, "0x4B")]).is_err());
+            assert!(config(&[(site_key, "0x4A"), (key, wrong)]).is_err());
+        }
+        for (address, origin) in [
+            (
+                "https://Sim.Example.org:443/id/?a#b",
+                "https://sim.example.org",
+            ),
+            ("http://localhost:4321", "http://localhost:4321"),
+            ("http://[::1]:80/", "http://[::1]"),
+        ] {
+            let config = config(&[("CMS_LANDING_URL", address)]).ok().unwrap();
+            assert_eq!(config.landing_origin, origin, "{address}");
+        }
     }
 
     #[test]
@@ -391,6 +468,14 @@ mod tests {
                 "CMS_GITHUB_API_URL",
                 &["api.github.com", "https://api.github.com/"],
             ),
+            (
+                "CMS_TURNSTILE_URL",
+                &[
+                    "challenges.cloudflare.com",
+                    "https://challenges.cloudflare.com/",
+                ],
+            ),
+            ("CMS_CLIENT_ADDRESS_HEADER", &["X Real IP", "X-Real-IP:"]),
             (
                 "CMS_CORS_ALLOWED_ORIGINS",
                 &[

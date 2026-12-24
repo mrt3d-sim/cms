@@ -6,6 +6,7 @@ use axum::{
     http::{HeaderMap, Request, header},
 };
 use form_urlencoded::byte_serialize;
+use serde_json::Value;
 use tower::ServiceExt;
 
 use super::auth::ISSUER;
@@ -19,8 +20,12 @@ pub struct Answer {
 }
 
 impl Answer {
-    pub fn header(&self, name: header::HeaderName) -> &str {
+    pub fn header(&self, name: impl header::AsHeaderName) -> &str {
         self.headers.get(name).map_or("", |v| v.to_str().unwrap())
+    }
+
+    pub fn json(&self) -> Value {
+        serde_json::from_str(&self.body).unwrap()
     }
 
     pub fn has(&self, text: &str) -> bool {
@@ -90,11 +95,12 @@ pub fn resume(back: &str) -> String {
 }
 
 /// The pages that the rail opens. Every other page has the way back to one of them.
-const INDEXES: [&str; 9] = [
+const INDEXES: [&str; 10] = [
     "content",
     "station-facts",
     "releases",
     "revisions",
+    "feedback",
     "access",
     "users",
     "roles",

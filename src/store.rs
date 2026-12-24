@@ -52,7 +52,7 @@ pub struct Slice<S> {
 }
 
 impl<S> Slice<S> {
-    fn direction(&self) -> &'static str {
+    pub(crate) fn direction(&self) -> &'static str {
         if self.descending { "DESC" } else { "ASC" }
     }
 }

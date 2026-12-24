@@ -141,7 +141,16 @@ repo is missing. To let the cms make it:
 3. `cargo run -- push` (image: `/cms push`) sends the latest release at once. Use it also after a push that failed. A release from
    before version 2 of the bundle is refused, because `web` cannot read it: publish once in the admin first.
 
-## 5. Before each commit (members)
+## 5. Open the feedback form
+
+Without keys the form of the landing page is closed, and everything else works. To try it on this Mac, use the public test keys of
+Cloudflare, which let everybody pass: `CMS_TURNSTILE_SITE_KEY=1x00000000000000000000AA` and
+`CMS_TURNSTILE_KEY=1x0000000000000000000000000000000AA`. Never set these on a server.
+
+For the hosted stack (owner only): in the Cloudflare dashboard, add a Turnstile widget with the domain of the landing page as its only
+hostname, and put both keys in the untracked `deploy/.env.prod` of `platform`.
+
+## 6. Before each commit (members)
 
 ```bash
 bash ../platform/scripts/check-secrets.sh .

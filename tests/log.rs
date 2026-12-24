@@ -42,7 +42,7 @@ async fn lines_have_the_shared_fields_and_the_request_id() {
     let pool = PgPool::connect_lazy("postgres://cms:hunter2@127.0.0.1:1/cms").unwrap();
     for sent in ["web-42", "two words"] {
         let request = Request::get("/readyz").header("X-Request-ID", sent);
-        let response = cms::router(pool.clone(), common::config(None))
+        let response = cms::router(pool.clone(), common::config(&[]))
             .oneshot(request.body(Body::empty()).unwrap())
             .await
             .unwrap();

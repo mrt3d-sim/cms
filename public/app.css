@@ -2344,6 +2344,12 @@ details:not([open]) > .row-head > .menu-chevron {
   color: var(--text);
 }
 
+/* ---------- feedback ---------- */
+.as-typed {
+  max-width: 80ch;
+  white-space: pre-wrap;
+}
+
 /* ---------- accounts, roles and rights ---------- */
 .facts {
   padding-block: 0;

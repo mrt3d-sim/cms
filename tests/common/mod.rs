@@ -2,13 +2,16 @@
 
 pub mod accounts;
 pub mod auth;
+pub mod contract;
 pub mod http;
+pub mod turnstile;
 
 use std::{
     env,
     io::Write,
+    net::TcpListener,
     process::{Command, Stdio},
-    sync::{Arc, Mutex},
+    sync::{Arc, LazyLock, Mutex},
 };
 
 use cms::{
@@ -17,6 +20,7 @@ use cms::{
 };
 use serde_json::Value;
 use sqlx::{AssertSqlSafe, PgPool, postgres::PgConnectOptions};
+use tracing::Dispatch;
 
 /// Today's landing page as a bundle.
 pub const SEED: &[u8] = include_bytes!("../../seed/bundle.json");
@@ -27,16 +31,28 @@ pub const PREVIEW_KEY: &str = "0123456789-preview-key-of-a-test";
 /// Port 1 refuses every connection. The defaults for `auth` are the ports of a stack that may run on this machine.
 pub const NOWHERE: &str = "http://127.0.0.1:1";
 
-/// The defaults without an `auth`, with or without a preview key. The DSN in it is not used.
-pub fn config(preview_key: Option<&str>) -> Config {
+/// The defaults without an `auth`, and `variables`. The DSN in it is not used.
+pub fn config(variables: &[(&str, &str)]) -> Config {
     Config::new(|name| match name {
         "CMS_POSTGRES_DSN" => Some("postgres://cms@unused/cms".into()),
         "CMS_AUTH_JWKS_URL" | "CMS_AUTH_GRPC_URL" => Some(NOWHERE.into()),
-        "CMS_PREVIEW_KEY" => preview_key.map(Into::into),
-        _ => None,
+        _ => {
+            let mut all = variables.iter();
+            let (_, value) = all.find(|(key, _)| *key == name)?;
+            Some((*value).to_owned())
+        }
     })
     .ok()
     .unwrap()
+}
+
+/// A pool whose server refuses every connection.
+pub fn unreachable_pool() -> PgPool {
+    let closed = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    PgPool::connect_lazy(&format!("postgres://cms@{closed}/cms")).unwrap()
 }
 
 /// A fresh database on the server of `CMS_TEST_POSTGRES_DSN`, so a test never touches existing data.
@@ -163,6 +179,16 @@ pub fn required(variable: &str) -> bool {
     env::var(variable).is_ok_and(|v| v == "1")
 }
 
+/// While there is only one subscriber, `tracing` asks just the thread that reaches a log line first, and keeps its "no"
+/// for all threads. A second one makes it ask every subscriber, so that tests may run side by side.
+static SECOND: LazyLock<Dispatch> = LazyLock::new(|| {
+    Dispatch::new(
+        tracing_subscriber::fmt()
+            .with_writer(std::io::sink)
+            .finish(),
+    )
+});
+
 /// What was logged. No line may have the text "hunter2".
 #[derive(Clone, Default)]
 pub struct Log(Arc<Mutex<Vec<u8>>>);
@@ -179,6 +205,7 @@ impl Write for Log {
 impl Log {
     /// Receives the log of this thread until the guard is dropped.
     pub fn start() -> (Self, tracing::subscriber::DefaultGuard) {
+        LazyLock::force(&SECOND);
         let log = Self::default();
         let writer = log.clone();
         let guard = tracing::subscriber::set_default(

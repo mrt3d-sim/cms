@@ -10,8 +10,8 @@ use super::{
     page,
     page::session_link,
     ui::{
-        self, Header, Kind, button, chip, described_by, header, link_button, notice, section_head,
-        toast,
+        self, Header, Kind, button, chip, described_by, header, in_textarea, link_button, notice,
+        section_head, toast,
     },
 };
 use crate::{
@@ -315,8 +315,6 @@ impl FormView {
                 }
                 .into_any()
             } else {
-                // The parser drops one line break after the tag; this one is for it.
-                let text = format!("\n{value}");
                 view! {
                     <textarea
                         class="input"
@@ -327,7 +325,7 @@ impl FormView {
                         aria-invalid=invalid
                         aria-describedby=described_by
                     >
-                        {text}
+                        {in_textarea(&value)}
                     </textarea>
                 }
                 .into_any()

@@ -66,7 +66,7 @@ fn name(id: i32) -> Localized {
 }
 
 /// `auth` did not say yes.
-async fn refused(
+pub async fn refused(
     reason: Reason,
     user: &User,
     action: &str,

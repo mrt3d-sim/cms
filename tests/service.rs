@@ -6,13 +6,12 @@ use std::{
     collections::BTreeSet,
     io::{BufRead, BufReader, Read, Write},
     net::{TcpListener, TcpStream},
-    path::Path,
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
 
 use axum::{
-    body::{Body, to_bytes},
+    body::Body,
     http::{HeaderMap, Request, header::AUTHORIZATION},
 };
 use cms::{
@@ -20,54 +19,27 @@ use cms::{
     content::{DOCUMENTS, TEXTS},
     store,
 };
-use common::{OLD_SEED, PREVIEW_KEY, SEED, TestDb, cms, config, fill_as_version_1, required};
+use common::{
+    OLD_SEED, PREVIEW_KEY, SEED, TestDb, cms, config,
+    contract::{check, contract, declared},
+    fill_as_version_1,
+    http::{self, Answer},
+    unreachable_pool,
+};
 use serde_json::{Value, json};
 use sqlx::{ConnectOptions, PgPool};
 use tower::ServiceExt;
 
-struct Response {
-    status: u16,
-    headers: HeaderMap,
-    bytes: Vec<u8>,
-}
+const PREVIEW: [(&str, &str); 1] = [("CMS_PREVIEW_KEY", PREVIEW_KEY)];
 
-impl Response {
-    fn header(&self, name: &str) -> &str {
-        self.headers[name].to_str().unwrap()
-    }
-    fn json(&self) -> Value {
-        serde_json::from_slice(&self.bytes).unwrap()
-    }
-}
-
-async fn get(pool: &PgPool, path: &str) -> Response {
+async fn get(pool: &PgPool, path: &str) -> Answer {
     get_as(pool, path, "").await
 }
 
-async fn get_as(pool: &PgPool, path: &str, authorization: &str) -> Response {
-    let request = Request::get(path)
-        .header(AUTHORIZATION, authorization)
-        .body(Body::empty())
-        .unwrap();
-    let app = cms::router(pool.clone(), config(Some(PREVIEW_KEY)));
-    let response = app.oneshot(request).await.unwrap();
-    Response {
-        status: response.status().as_u16(),
-        headers: response.headers().clone(),
-        bytes: to_bytes(response.into_body(), 1 << 20)
-            .await
-            .unwrap()
-            .to_vec(),
-    }
-}
-
-/// A pool whose server refuses every connection.
-fn unreachable_pool() -> PgPool {
-    let closed = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap();
-    PgPool::connect_lazy(&format!("postgres://cms@{closed}/cms")).unwrap()
+async fn get_as(pool: &PgPool, path: &str, authorization: &str) -> Answer {
+    let app = cms::router(pool.clone(), config(&PREVIEW));
+    let who = HeaderMap::from_iter([(AUTHORIZATION, authorization.parse().unwrap())]);
+    http::get(&app, path, &who).await
 }
 
 #[tokio::test]
@@ -108,16 +80,6 @@ async fn readyz_does_not_hang_with_the_database() {
     assert!(start.elapsed() < Duration::from_secs(3));
 }
 
-/// The contract of `platform`; `None` (skip) without it, unless `CMS_REQUIRE_PLATFORM=1`.
-fn contract() -> Option<Value> {
-    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../platform/contracts/cms/openapi.yaml");
-    if !file.exists() && !required("CMS_REQUIRE_PLATFORM") {
-        eprintln!("skipped: {} not found", file.display());
-        return None;
-    }
-    Some(serde_saphyr::from_str(&std::fs::read_to_string(file).unwrap()).unwrap())
-}
-
 #[test]
 fn texts_are_the_site_texts_of_the_contract() {
     let Some(contract) = contract() else { return };
@@ -128,42 +90,6 @@ fn texts_are_the_site_texts_of_the_contract() {
     let properties: BTreeSet<_> = schema["properties"].as_object().unwrap().keys().collect();
     assert_eq!(properties.len(), keys.len());
     assert!(keys.iter().all(|key| properties.contains(&key.to_string())));
-}
-
-/// Validates status, media type, body and required headers; returns the key of what it checked.
-fn check(contract: &Value, path: &str, response: &Response) -> (String, String) {
-    let status = response.status.to_string();
-    let mut declared = &contract["paths"][path]["get"]["responses"][&status];
-    if let Some(reference) = declared["$ref"].as_str() {
-        declared = contract.pointer(&reference[1..]).unwrap();
-    }
-    let validator = |schema: &Value| {
-        let mut schema = schema
-            .as_object()
-            .unwrap_or_else(|| panic!("{path} {status} is not in the contract"))
-            .clone();
-        schema.insert("components".into(), contract["components"].clone());
-        jsonschema::draft202012::new(&schema.into()).unwrap()
-    };
-
-    let body = validator(&declared["content"][response.header("content-type")]["schema"]);
-    assert!(!body.is_valid(&json!({ "status": "unknown" })), "{path}");
-    body.validate(&response.json())
-        .unwrap_or_else(|e| panic!("{path} {status}: {e}"));
-    for (name, header) in declared["headers"].as_object().into_iter().flatten() {
-        assert_eq!(header["required"], true, "{name}");
-        let text = response.header(name);
-        let value = match header["schema"]["type"].as_str() {
-            Some("string") => json!(text),
-            _ => serde_json::from_str(text).unwrap(),
-        };
-        validator(&header["schema"])
-            .validate(&value)
-            .unwrap_or_else(|e| panic!("{path} {name}: {e}"));
-    }
-    assert!((1..=64).contains(&response.header("x-request-id").len()));
-    assert_eq!(response.header("x-content-type-options"), "nosniff");
-    (path.into(), status)
 }
 
 #[tokio::test]
@@ -177,7 +103,7 @@ async fn responses_match_the_contract() {
 
     const LATEST: &str = "/api/v1/releases/latest";
     const BY_ID: &str = "/api/v1/releases/{release_id}";
-    const PREVIEW: &str = "/api/v1/preview";
+    const DRAFTS: &str = "/api/v1/preview";
     let key = format!("Bearer {PREVIEW_KEY}");
     let mut checked = BTreeSet::new();
 
@@ -188,12 +114,12 @@ async fn responses_match_the_contract() {
         (&down, "/readyz", 503),
         (&up, LATEST, 404),
         (&down, LATEST, 503),
-        (&down, PREVIEW, 503),
-        (&up, PREVIEW, 409),
+        (&down, DRAFTS, 503),
+        (&up, DRAFTS, 409),
     ] {
         let response = get_as(pool, path, &key).await;
         assert_eq!(response.status, status, "{path}");
-        checked.insert(check(&contract, path, &response));
+        checked.insert(check(&contract, "get", path, &response));
     }
     assert_eq!(get(&up, LATEST).await.json()["reason"], "no_release");
 
@@ -211,15 +137,15 @@ async fn responses_match_the_contract() {
     ] {
         let response = get(pool, &format!("/api/v1/releases/{id}")).await;
         assert_eq!(response.status, status, "{id}");
-        checked.insert(check(&contract, BY_ID, &response));
+        checked.insert(check(&contract, "get", BY_ID, &response));
     }
 
     let latest = get(&up, LATEST).await;
-    checked.insert(check(&contract, LATEST, &latest));
-    assert_eq!(latest.bytes, SEED);
+    checked.insert(check(&contract, "get", LATEST, &latest));
+    assert_eq!(latest.body.as_bytes(), SEED);
     assert_eq!(latest.header("release-id"), "1");
     let sha256: String = sqlx::query_scalar("SELECT encode(sha256($1), 'hex')")
-        .bind(&latest.bytes)
+        .bind(latest.body.as_bytes())
         .fetch_one(&up)
         .await
         .unwrap();
@@ -236,25 +162,16 @@ async fn responses_match_the_contract() {
         (&key.replace("Bearer", "Basic"), 401),
         (PREVIEW_KEY, 401),
     ] {
-        let response = get_as(&up, PREVIEW, authorization).await;
+        let response = get_as(&up, DRAFTS, authorization).await;
         assert_eq!(response.status, status, "{authorization:?}");
-        checked.insert(check(&contract, PREVIEW, &response));
-        assert_eq!(response.bytes == SEED, status == 200);
+        checked.insert(check(&contract, "get", DRAFTS, &response));
+        assert_eq!(response.body.as_bytes() == SEED, status == 200);
     }
     // The key is checked before the database is asked.
-    assert_eq!(get(&down, PREVIEW).await.status, 401);
+    assert_eq!(get(&down, DRAFTS).await.status, 401);
 
-    let declared: BTreeSet<_> = contract["paths"]
-        .as_object()
-        .unwrap()
-        .iter()
-        .flat_map(|(path, item)| {
-            let responses = item["get"]["responses"].as_object().unwrap();
-            responses
-                .keys()
-                .map(|status| (path.clone(), status.clone()))
-        })
-        .collect();
+    // The others are in the tests for feedback.
+    let declared = declared(&contract, |path| !path.starts_with("/api/v1/feedback"));
     assert_eq!(checked, declared);
     db.drop().await;
 }
@@ -273,8 +190,8 @@ async fn a_release_of_version_1_keeps_its_bytes() {
         ("/api/v1/releases/1", "/api/v1/releases/{release_id}"),
     ] {
         let response = get(&pool, path).await;
-        check(&contract, of, &response);
-        assert!(response.bytes == OLD_SEED, "{path}");
+        check(&contract, "get", of, &response);
+        assert!(response.body.as_bytes() == OLD_SEED, "{path}");
     }
     let key = format!("Bearer {PREVIEW_KEY}");
     let preview = get_as(&pool, "/api/v1/preview", &key).await;
@@ -294,7 +211,7 @@ async fn other_origins_may_only_read_health_and_releases() {
             .header("Origin", origin)
             .body(Body::empty())
             .unwrap();
-        let app = cms::router(pool.clone(), config(Some(PREVIEW_KEY)));
+        let app = cms::router(pool.clone(), config(&PREVIEW));
         let response = app.oneshot(request).await.unwrap();
         let header = |name| {
             let value = response.headers().get(name)?;
@@ -343,7 +260,7 @@ async fn unknown_paths_and_a_missing_preview_key() {
             .header(AUTHORIZATION, authorization)
             .body(Body::empty())
             .unwrap();
-        let response = cms::router(down.clone(), config(None))
+        let response = cms::router(down.clone(), config(&[]))
             .oneshot(request)
             .await
             .unwrap();
@@ -405,7 +322,7 @@ async fn process_migrates_serves_and_stops_on_sigterm() {
         .fetch_one(&db.pool().await)
         .await
         .unwrap();
-    assert_eq!(tables, 8);
+    assert_eq!(tables, 9);
 
     let kill = format!("kill -TERM {}", process.id());
     assert!(
