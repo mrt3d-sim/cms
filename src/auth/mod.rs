@@ -319,9 +319,10 @@ fn cookies<'a>(headers: &'a HeaderMap, name: &str) -> impl Iterator<Item = &'a s
     headers
         .get_all(COOKIE)
         .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(';'))
-        .filter_map(|pair| pair.trim().split_once('='))
+        // Each on its own: another site can set one with any byte in it, and that must not hide the rest.
+        .flat_map(|value| value.as_bytes().split(|byte| *byte == b';'))
+        // ASCII blanks only: a browser lets any site set a name with `__Host-` behind another kind of blank.
+        .filter_map(|pair| str::from_utf8(pair.trim_ascii()).ok()?.split_once('='))
         .filter(move |(key, value)| *key == name && !value.is_empty())
         .map(|(_, value)| value)
 }
@@ -334,6 +335,8 @@ pub(crate) fn same(a: &str, b: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use axum::http::HeaderValue;
+
     use super::*;
 
     #[test]
@@ -353,6 +356,21 @@ mod tests {
         let two = "a=b; mrt3d_access=2;c; mrt3d_access=3";
         headers.append(COOKIE, two.parse().unwrap());
         assert!(cookies(&headers, ACCESS).eq(["2", "3"]));
+    }
+
+    #[test]
+    fn a_cookie_with_other_letters_hides_only_itself() {
+        // "café" in UTF-8 and in Latin-1, and a name that begins with a blank from Unicode.
+        for other in [
+            &b"other=caf\xc3\xa9"[..],
+            b"other=caf\xe9",
+            b"\xe2\x80\x80mrt3d_access=1",
+        ] {
+            let sent = [other, b"; mrt3d_access=2"].concat();
+            let mut headers = HeaderMap::new();
+            headers.append(COOKIE, HeaderValue::from_bytes(&sent).unwrap());
+            assert!(cookies(&headers, ACCESS).eq(["2"]));
+        }
     }
 
     #[test]
