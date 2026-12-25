@@ -46,8 +46,7 @@
           "id": [
             {"type": "paragraph", "text": [{"text": "Pada 24 Desember 2026 model ini dibandingkan dengan peta dan foto publik. Sejak itu banyak yang sudah diperbaiki. Ini kesalahan terbesar yang masih ada."}]},
             {"type": "list", "ordered": false, "items": [
-              [{"text": "Ruang di antara kedua deret gerbang tiket kira-kira satu setengah kali panjang aslinya, karena denah publiknya tidak punya skala."}],
-              [{"text": "Di dalam tidak ada pilar, dan tidak ada loket di tengah deretan gerbang tiket. Musala dan pos kesehatan juga tidak ada, hanya tandanya di dinding. Toko, lift ke peron, dan sebagian tangga ke peron tidak berada di tempat aslinya. Langit-langitnya terlalu tinggi."}],
+              [{"text": "Musala dan pos kesehatan hanya berupa pintu dengan tanda, tanpa ruangan di baliknya. Jumlah gerbang tiket, jarak antarpilar, dan letak toko serta lift ke peron adalah perkiraan dari foto dan denah publik. Tangga dari peron kira-kira 4 sampai 5 meter lebih panjang dari aslinya, karena jarak antarlantai di model 8 meter."}],
               [{"text": "Di Pintu masuk B, tangga dan eskalatornya lurus, padahal yang asli berbalik arah di tengah. Di pintu masuk lain, tangga ke jalan sedikit lebih panjang dari aslinya."}]
             ]},
             {"type": "paragraph", "text": [{"text": "Yang ini sengaja berbeda:"}]},
@@ -61,8 +60,7 @@
           "en": [
             {"type": "paragraph", "text": [{"text": "On 24 December 2026 the model was compared with public maps and photos. Much has been fixed since then. These are the largest mistakes that remain."}]},
             {"type": "list", "ordered": false, "items": [
-              [{"text": "The hall between the two rows of ticket gates is about one and a half times as long as the real one, because the public plan has no scale."}],
-              [{"text": "Inside there are no columns, and no ticket office in the middle of the rows of ticket gates. The prayer room and the health post are missing too, only their signs are on the wall. The shops, the lift to the platform and some of the stairs to it are not in their real places. The ceilings are too high."}],
+              [{"text": "The prayer room and the health post are only doors with a sign, without rooms behind them. The number of ticket gates, the distance between the columns and the places of the shops and of the lift to the platform are estimates from public photos and plans. The stairs from the platform are about 4 to 5 metres longer than the real ones, because the floors of the model are 8 metres apart."}],
               [{"text": "At Entrance B the stair and the escalator run in one straight line, but the real ones turn back half way. At the other entrances the stairs to the street are a little longer than the real ones."}]
             ]},
             {"type": "paragraph", "text": [{"text": "These differ on purpose:"}]},
@@ -105,6 +103,7 @@
         "body": {
           "id": [
             {"type": "list", "ordered": false, "items": [
+              [{"text": "26 Des 2026", "bold": true}, {"text": " Bagian dalam stasiun dibuat ulang mengikuti foto dan denah publik: lantai tiket dan peron kini kira-kira sepanjang aslinya, dengan pilar, langit-langit lengkung, dan loket di tengah deretan gerbang tiket. Tangga utara dan lift ke peron dipindahkan. Rambu kini menunjukkan arah ke kedua lift menuju jalan. Kamera berhenti sebelum menembus dinding, menu tampilan muat di jendela kecil, dan garis putih di sudut ruangan hilang."}],
               [{"text": "25 Des 2026", "bold": true}, {"text": " Pintu masuk B, E, dan F serta kedua lift dari jalan dipindahkan mengikuti peta publik, dan Pintu masuk B kini selebar aslinya. Di Pintu masuk A, eskalator dan tangganya tidak lagi tertukar. Satu tangga dari peron kini naik ke arah yang benar. Mobil dan bus lewat di jalan. Halaman utama kini menampilkan teknologi yang dipakai. Formulir masukan dan bagian bawah setiap halaman dibuat ulang."}],
               [{"text": "24 Des 2026", "bold": true}, {"text": " Jalan di sekitar stasiun untuk semua pengunjung. Jalur bus, halte, gedung, dan atap pintu masuk kini mengikuti peta dan foto publik. Pintu masuk A, C, dan D dipindahkan mengikuti peta publik. Panel aksesibilitas, halaman masukan, sinematik bundaran, dan halaman ini."}],
               [{"text": "23 Des 2026", "bold": true}, {"text": " Pemilih lantai, dan alamat sendiri untuk halaman utama berbahasa Inggris. Timur dan barat stasiun, yang tertukar, diperbaiki."}],
@@ -113,12 +112,12 @@
               [{"text": "20 Des 2026", "bold": true}, {"text": " Akun untuk operator, dan admin untuk mengubah isi situs."}],
               [{"text": "17 Des 2026", "bold": true}, {"text": " Desain baru, dan satu waktu acuan: simulasi mengikuti waktu Jakarta."}],
               [{"text": "8 Des 2026", "bold": true}, {"text": " Tata letak stasiun dibuat ulang dari data dan denah publik."}],
-              [{"text": "23 Nov 2026", "bold": true}, {"text": " Versi pertama yang lengkap: tampilan 3D, dasbor, dokumentasi API, dan halaman utama."}],
-              [{"text": "20 Nov 2026", "bold": true}, {"text": " Simulator dan API."}]
+              [{"text": "23 Nov 2026", "bold": true}, {"text": " Versi pertama yang lengkap: tampilan 3D, dasbor, dokumentasi API, dan halaman utama."}]
             ]}
           ],
           "en": [
             {"type": "list", "ordered": false, "items": [
+              [{"text": "26 Dec 2026", "bold": true}, {"text": " The inside of the station was rebuilt after public photos and plans: the hall and the platform are now about as long as the real ones, with columns, vaulted ceilings and a ticket office in the middle of each row of ticket gates. The north stair and the lift to the platform moved. Signs now lead to both lifts to the street. The camera stops before it goes through a wall, the views menu fits into small windows, and the white lines in the corners of rooms are gone."}],
               [{"text": "25 Dec 2026", "bold": true}, {"text": " Entrances B, E and F and both lifts from the street moved, following the public map, and Entrance B is now as wide as the real one. At Entrance A the escalator and the stair are no longer swapped. One of the stairs from the platform now goes up the right way. Cars and buses drive in the streets. The home page now shows what this is built with. The feedback form and the bottom of every page were redone."}],
               [{"text": "24 Dec 2026", "bold": true}, {"text": " The streets around the station for everybody. The bus lanes, the bus station, the buildings and the roofs of the entrances now follow public maps and photos. Entrances A, C and D moved, following the public map. An accessibility panel, a feedback page, a cinematic shot of the roundabout and this page."}],
               [{"text": "23 Dec 2026", "bold": true}, {"text": " Floor switch, and an address of its own for the home page in English. East and west of the station, which were swapped, were put right."}],
@@ -127,8 +126,7 @@
               [{"text": "20 Dec 2026", "bold": true}, {"text": " Accounts for operators, and an admin for the content of the site."}],
               [{"text": "17 Dec 2026", "bold": true}, {"text": " New design, and one clock: the simulation follows the time in Jakarta."}],
               [{"text": "8 Dec 2026", "bold": true}, {"text": " The layout of the station rebuilt from public data and maps."}],
-              [{"text": "23 Nov 2026", "bold": true}, {"text": " The first complete version: 3D view, dashboard, API docs and home page."}],
-              [{"text": "20 Nov 2026", "bold": true}, {"text": " Simulator and API."}]
+              [{"text": "23 Nov 2026", "bold": true}, {"text": " The first complete version: 3D view, dashboard, API docs and home page."}]
             ]}
           ]
         }
@@ -194,7 +192,7 @@
           "id": [
             {"type": "list", "ordered": false, "items": [
               [{"text": "Halaman masuk, admin, dan dokumentasi API belum punya panel ini dan belum mengikuti pilihannya."}],
-              [{"text": "Belum ada rute tanpa tangga di tampilan 3D. Letak lift ke peron di model belum tepat, dan lantai tiketnya terlalu panjang, jadi jangan memakai model ini untuk mencari jalan di stasiun aslinya."}],
+              [{"text": "Belum ada rute tanpa tangga di tampilan 3D. Letak lift ke peron di model hanya perkiraan, jadi jangan memakai model ini untuk mencari jalan di stasiun aslinya."}],
               [{"text": "Jam, kereta, mobil, bus, dan angka terus berjalan sendiri, dan tampilan 3D belum punya tombol jeda. Di tampilan teks, kata dan angkanya juga terus berubah."}],
               [{"text": "Di ponsel, memperbesar dan menggeser tampilan 3D perlu dua jari, dan belum ada tombolnya. Dengan satu jari, menu “Tampilan” membawa ke tempat-tempat utama."}],
               [{"text": "Teks di dalam diagram arsitektur di halaman utama dan di dalam grafik okupansi jalur di tampilan 3D tidak ikut membesar. Daftar di bawah diagram ikut."}],
@@ -205,7 +203,7 @@
           "en": [
             {"type": "list", "ordered": false, "items": [
               [{"text": "The sign-in pages, the admin and the API docs do not have this panel yet and do not follow its choices."}],
-              [{"text": "There is no step-free route in the 3D view yet. The lift to the platform is not in its real place in the model, and the ticket hall is too long, so do not use the model to find your way in the real station."}],
+              [{"text": "There is no step-free route in the 3D view yet. The place of the lift to the platform in the model is an estimate, so do not use the model to find your way in the real station."}],
               [{"text": "The clock, the trains, the cars, the buses and the figures keep running by themselves, and the 3D view has no pause button yet. In the text view the words and figures keep changing too."}],
               [{"text": "On a phone, zooming and moving the 3D view takes two fingers, and there are no buttons for it yet. With one finger, the menu “Views” leads to the main places."}],
               [{"text": "The text inside the architecture diagram on the home page and inside the track occupancy graph in the 3D view does not grow with the rest. The list below the diagram does."}],
