@@ -300,6 +300,7 @@ mod tests {
             [
                 "hero.lede",
                 "hero.title",
+                "hero.caption",
                 "hero.still.alt",
                 "hero.runGuide",
                 "story.clock.body",
