@@ -313,7 +313,7 @@ fn shell(
                 <link rel="stylesheet" href="/pkg/tokens.css" />
                 <link rel="stylesheet" href="/pkg/a11y.css" />
                 <link rel="stylesheet" href="/pkg/app.css" />
-                <script type="module" src="/pkg/panel.js"></script>
+                <script nonce=use_nonce() type="module" src="/pkg/panel.js"></script>
                 <HydrationScripts options=OPTIONS.clone() islands=true />
             </head>
             <body>
