@@ -1246,6 +1246,8 @@ label {
 
 .counted {
   position: relative;
+  /* Or a plain field is as wide as the longest address in its text. */
+  min-width: 0;
 }
 
 /* At the end of the row with the label. */
