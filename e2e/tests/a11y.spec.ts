@@ -142,6 +142,26 @@ test('the panel with the keyboard alone; Esc stops the voice first, then closes'
   }
 });
 
+test('keyboard only on a phone: the popover with language and theme goes when the focus goes on', async ({ cms }) => {
+  const page = await open(cms, '/admin/content');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const tools = page.locator('.header-tools');
+  for (const [keys, control, opened] of [
+    [['Shift+Tab'], button(page), panel(page)],
+    [['Tab', 'Tab', 'Tab'], page.locator('.account-button'), page.locator('.account-menu')],
+  ] as const) {
+    await page.locator('.header-toggle').press('Enter');
+    await expect(tools).toBeVisible();
+    for (const key of keys) await page.keyboard.press(key);
+    await expect(control).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(opened).toBeVisible();
+    await expect(tools).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(control).toBeFocused();
+  }
+});
+
 test('"Bacakan" reads titles, labels and what is published, never a field or the menu of a row', async ({ cms }) => {
   const page = await cms.signIn('owner');
   await page.addInitScript(voice, { ms: 1 });

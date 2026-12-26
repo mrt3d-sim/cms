@@ -22,6 +22,10 @@ for (const type of ['pointerdown', 'focusin']) {
     if (!panel.hidden && !root.contains(event.target)) setOpen(false);
   });
 }
+// On a phone language and theme stand in a popover, and it would cover this panel and the account menu.
+addEventListener('focusin', ({ target }) => {
+  if (!target.closest('#header-tools, .header-toggle')) document.querySelector('#header-tools').hidePopover?.();
+});
 root.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || panel.hidden) return;
   event.preventDefault();
