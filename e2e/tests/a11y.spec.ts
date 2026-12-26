@@ -205,13 +205,14 @@ for (const [width, height] of [[320, 640], [390, 844], [640, 400], [1280, 800]] 
       const hidden = await page.evaluate(() => {
         const edge = (selector: string): DOMRect => document.querySelector(selector)!.getBoundingClientRect();
         const found: string[] = [];
-        for (const control of document.querySelectorAll<HTMLElement>('main :is(a, button, summary, input:not([type=hidden]), [contenteditable=true])')) {
-          if (!control.checkVisibility()) continue;
+        for (const control of document.querySelectorAll<HTMLElement>('main :is(a, summary, button:enabled, input:enabled:not([type=hidden]), [contenteditable=true])')) {
+          // A link in a text that is being edited takes no focus.
+          if (!control.checkVisibility() || control.parentElement!.closest('[contenteditable=true]')) continue;
           control.focus();
           const ring = control.matches('.rich-edit') ? control.parentElement! : control;
           const { left, right, top, bottom } = control.getBoundingClientRect();
           const [above, below] = [edge('.header').bottom, Math.min(edge('.disclaimer').top, innerWidth < 600 ? edge('.rail').top : innerHeight)];
-          // A long text does not fit as a whole, and a browser scrolls a table sideways for what shows less than 32 px.
+          // A long text does not fit as a whole, and a browser moves a table sideways only for what hardly shows.
           const seen = Math.min(bottom, below) - Math.max(top, above) >= Math.min(bottom - top, 40) - 1 && right > 16 && left < innerWidth - 16;
           if (!seen || getComputedStyle(ring).outlineWidth !== '4px') found.push(`${control.className} ${control.id} ${control.textContent!.trim()}`);
         }
