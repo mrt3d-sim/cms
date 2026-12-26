@@ -122,7 +122,8 @@ pub struct Item {
     pub danger: bool,
 }
 
-/// The other actions of a row or a page, behind `⋯`. It opens without scripts too; those add the keys of a menu.
+/// The other actions of a row or a page, behind `⋯`. It opens without scripts too; those add the keys of a menu. "Bacakan" leaves it
+/// out, or it would say its name in every row.
 pub fn more_menu(name: Localized, items: Vec<Item>) -> Option<AnyView> {
     if items.is_empty() {
         return None;
@@ -142,7 +143,7 @@ pub fn more_menu(name: Localized, items: Vec<Item>) -> Option<AnyView> {
     };
     Some(
         view! {
-            <details class="more-menu" data-menu="more">
+            <details class="more-menu" data-menu="more" data-silent="">
                 <summary class="icon-btn">
                     {icon(Icon::More, 18, "")}
                     <span class="tip">{both(name)}</span>

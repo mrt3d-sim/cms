@@ -311,7 +311,9 @@ fn shell(
                 <script nonce=use_nonce()>{include_str!("head.js")}</script>
                 <link rel="icon" href="/pkg/favicon.svg" type="image/svg+xml" />
                 <link rel="stylesheet" href="/pkg/tokens.css" />
+                <link rel="stylesheet" href="/pkg/a11y.css" />
                 <link rel="stylesheet" href="/pkg/app.css" />
+                <script type="module" src="/pkg/panel.js"></script>
                 <HydrationScripts options=OPTIONS.clone() islands=true />
             </head>
             <body>
@@ -327,15 +329,23 @@ fn shell(
                             </a>
                             <a class="brand-name" href="/admin">{tr("brand.name")}</a>
                         </div>
+                        <div class="header-tools" id="header-tools" popover="auto">
+                            {menus()}
+                        </div>
+                        // Not in the popover: on a phone it must be found without another menu. a11y.js fills the panel.
+                        <div class="a11y-root">
+                            <button type="button" class="header-control a11y-button" aria-expanded="false" aria-controls="menu-a11y">
+                                {icon(Icon::Person, 18, "")}
+                                <span class="tip">{tr("a11y.menu")}</span>
+                            </button>
+                            <div class="a11y-menu a11y-panel" id="menu-a11y" role="dialog" tabindex="-1" hidden=true></div>
+                        </div>
                         // The popover opens and closes without any script; on a wide screen it is part of the header.
                         <button type="button" class="header-control header-toggle" popovertarget="header-tools">
                             <span class="sr-only">{tr("header.menu")}</span>
                             {icon(Icon::Menu, 20, "icon-open")}
                             {icon(Icon::Close, 20, "icon-close")}
                         </button>
-                        <div class="header-tools" id="header-tools" popover="auto">
-                            {menus()}
-                        </div>
                         {account}
                     </div>
                 </header>
@@ -444,5 +454,20 @@ mod tests {
         ] {
             assert_eq!(initials(name), letters, "{name}");
         }
+    }
+
+    #[test]
+    fn the_head_script_knows_every_choice_of_the_panel() {
+        let table = |script: &'static str, start: &str| -> Vec<&str> {
+            let lines = script.lines().map(str::trim);
+            let lines = lines.skip_while(|line| !line.starts_with(start)).skip(1);
+            lines.take_while(|line| !line.starts_with('}')).collect()
+        };
+        let panel = table(
+            include_str!("../../public/a11y.js"),
+            "export const CHOICES = {",
+        );
+        assert!(panel.len() > 5, "{panel:?}");
+        assert_eq!(table(include_str!("head.js"), "const choices = {"), panel);
     }
 }

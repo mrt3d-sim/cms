@@ -32,12 +32,15 @@ html {
   --bar: 0px;
   /* The bar at the bottom of a phone. */
   --rail: 0px;
+  /* The disclaimer. */
+  --foot: 32px;
+  --a11y-room: calc(78px + var(--foot));
   /* Focus and jumps stop below the header and the bar of the editor, and above the navigation and the disclaimer. */
-  scroll-padding: calc(52px + var(--bar) + var(--space-4)) 0 calc(32px + var(--rail) + var(--space-5));
+  scroll-padding: calc(52px + var(--bar) + var(--space-4)) 0 calc(var(--foot) + var(--rail) + var(--space-5));
 }
 
 html:has(.bar) {
-  --bar: 56px;
+  --bar: 3.5rem;
 }
 
 body {
@@ -83,20 +86,19 @@ fieldset {
 
 h1 {
   font-size: var(--text-lg);
-  line-height: 26px;
+  line-height: 1.625rem;
   font-weight: 650;
 }
 
-h2,
-h3 {
+:is(h2, h3):where(:not(.a11y-panel *)) {
   font-size: var(--text-md);
-  line-height: 24px;
+  line-height: 1.5rem;
   font-weight: 600;
 }
 
 h4 {
   font-size: var(--text-ui);
-  line-height: 20px;
+  line-height: 1.25rem;
   font-weight: 600;
 }
 
@@ -126,7 +128,7 @@ textarea {
 code {
   font-family: var(--font-ui);
   font-size: var(--text-xs);
-  line-height: 16px;
+  line-height: 1rem;
   font-weight: 500;
   font-stretch: 82%;
   font-variation-settings: 'wdth' var(--wdth-condensed);
@@ -202,7 +204,7 @@ main:focus {
   padding: 0 var(--space-3) 0 var(--space-4);
   background: var(--page);
   border-bottom: var(--hairline) solid var(--grid);
-  line-height: 20px;
+  line-height: 1.25rem;
 }
 
 .brand {
@@ -210,10 +212,14 @@ main:focus {
   flex: none;
   align-items: center;
   gap: var(--space-2);
+  min-height: 36px;
   font-weight: 600;
 }
 
 .brand a {
+  display: flex;
+  align-items: center;
+  min-height: inherit;
   color: var(--text);
   text-decoration: none;
 }
@@ -238,6 +244,31 @@ main:focus {
   }
   :root:not([data-theme]) .logo-dark {
     display: block;
+  }
+}
+
+/* Where the row gets full, the words beside the mark give way, never a control. The mark alone still is a target of 44 px. */
+@media (width < 375px) {
+  .brand a:first-child {
+    margin-left: -11px;
+    padding: 0 11px;
+  }
+  .brand img {
+    width: 22px;
+    object-fit: cover;
+    object-position: left;
+  }
+}
+
+@media (width < 480px) {
+  :root:is([data-text], [data-read]) .brand a:first-child {
+    margin-left: -11px;
+    padding: 0 11px;
+  }
+  :root:is([data-text], [data-read]) .brand img {
+    width: 22px;
+    object-fit: cover;
+    object-position: left;
   }
 }
 
@@ -301,8 +332,8 @@ details[data-menu] > summary::-webkit-details-marker {
 }
 
 .header-control.account-button {
-  min-width: 32px;
-  height: 32px;
+  min-width: 2rem;
+  height: 2rem;
   padding: 0;
   border-radius: 50%;
 }
@@ -314,8 +345,8 @@ details[data-menu] > summary::-webkit-details-marker {
 .avatar {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 2rem;
+  height: 2rem;
   border-radius: 50%;
   background: var(--accent-soft);
   color: var(--accent);
@@ -363,12 +394,11 @@ details[data-menu] > summary::-webkit-details-marker {
 .account-who > span {
   color: var(--text-muted);
   font-size: var(--text-sm);
-  line-height: 18px;
+  line-height: 1.125rem;
 }
 
 .header-control.header-toggle {
   display: none;
-  margin-left: auto;
 }
 
 .icon-close,
@@ -380,13 +410,34 @@ details[data-menu] > summary::-webkit-details-marker {
   display: block;
 }
 
-/* Language and theme are kept in the browser by scripts, so there is no choice without them. */
-html:not(.js) :is(.menu-root, .header-toggle) {
+/* Language, theme and the accessibility choices are kept in the browser by scripts, so there is no choice without them. */
+html:not(.js) :is(.menu-root, .a11y-root, .header-toggle) {
   display: none;
 }
 
 .menu-root {
   position: relative;
+}
+
+/* As near to the theme as that is to the language, and its panel as far below as the other menus. */
+.a11y-root {
+  --a11y-gap: 14px;
+  margin-left: calc(-1 * var(--space-2));
+}
+
+/* Where there is no room around a control for the strong ring of the accessibility panel. */
+.brand a,
+.header-control {
+  --focus-offset: -1px;
+}
+
+.data-table .icon-btn {
+  --focus-offset: -2px;
+}
+
+.rail-item,
+.table-scroll:focus-visible {
+  --focus-offset: -4px;
 }
 
 .lang-button {
@@ -438,7 +489,7 @@ html[lang='en'] .lang-button [data-for='id'],
   background: var(--text);
   color: var(--page);
   font-size: var(--text-xs);
-  line-height: 16px;
+  line-height: 1rem;
   font-weight: 500;
   white-space: nowrap;
   pointer-events: none;
@@ -544,7 +595,7 @@ html[lang='en'] .lang-button [data-for='id'],
   border-top: var(--hairline) solid var(--grid);
   color: var(--text-muted);
   font-size: var(--text-xs);
-  line-height: 16px;
+  line-height: 1rem;
 }
 
 @media (width >= 600px) {
@@ -565,6 +616,10 @@ html[lang='en'] .lang-button [data-for='id'],
   .header {
     padding-right: var(--space-1);
   }
+  .a11y-root {
+    --a11y-gap: 6px;
+    margin-left: auto;
+  }
   .header-control.header-toggle {
     display: inline-flex;
     width: var(--target-min);
@@ -575,7 +630,7 @@ html[lang='en'] .lang-button [data-for='id'],
     inset: 58px var(--space-2) auto auto;
     width: calc(100vw - 2 * var(--space-2));
     /* Clear of the disclaimer, which stays in sight. */
-    max-height: calc(100dvh - 58px - 32px - var(--space-2));
+    max-height: calc(100dvh - 58px - var(--foot) - var(--space-2));
     overflow: auto;
     flex-direction: column;
     align-items: stretch;
@@ -594,6 +649,8 @@ html[lang='en'] .lang-button [data-for='id'],
     height: auto;
     min-height: var(--target-min);
     justify-content: flex-start;
+    text-align: start;
+    white-space: normal;
   }
   .control-label {
     color: var(--text-muted);
@@ -626,8 +683,8 @@ html[lang='en'] .lang-button [data-for='id'],
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  width: 64px;
-  height: calc(100dvh - 52px - 32px);
+  width: 4rem;
+  height: calc(100dvh - 52px - var(--foot));
   padding: var(--space-3) 0;
   overflow-y: auto;
   background: var(--page);
@@ -645,7 +702,7 @@ html[lang='en'] .lang-button [data-for='id'],
   gap: 2px;
   color: var(--text-muted);
   font-size: var(--text-xs);
-  line-height: 16px;
+  line-height: 1rem;
   font-weight: 500;
   font-stretch: 82%;
   font-variation-settings: 'wdth' var(--wdth-condensed);
@@ -697,7 +754,7 @@ html[lang='en'] .lang-button [data-for='id'],
 
 @media (width >= 1200px) {
   .rail {
-    width: 184px;
+    width: 11.5rem;
     padding: var(--space-4) var(--space-3);
   }
   .rail-item {
@@ -708,7 +765,7 @@ html[lang='en'] .lang-button [data-for='id'],
     padding: 0 var(--space-3);
     border-radius: var(--radius-control);
     font-size: var(--text-ui);
-    line-height: 20px;
+    line-height: 1.25rem;
     font-stretch: 100%;
     font-variation-settings: normal;
   }
@@ -727,7 +784,7 @@ html[lang='en'] .lang-button [data-for='id'],
   }
   .rail {
     position: fixed;
-    inset: auto 0 calc(32px + env(safe-area-inset-bottom));
+    inset: auto 0 calc(var(--foot) + env(safe-area-inset-bottom));
     z-index: var(--z-panel);
     flex-direction: row;
     gap: 0;
@@ -752,9 +809,32 @@ html[lang='en'] .lang-button [data-for='id'],
   .rail-rule {
     display: none;
   }
+  /* Larger or wider words take the room that shorter ones leave. */
+  :root:is([data-text], [data-read]) .rail-item {
+    flex-basis: auto;
+  }
 }
 
-/* ---------- disclaimer (NFR-10, decisions 131 and 142): one line, 32 px, at the bottom of every view ---------- */
+/* And where that is not enough, their letters are narrower. */
+@media (width < 480px) {
+  :root[data-text][data-read] .rail-item {
+    font-stretch: 62%;
+    font-variation-settings: 'wdth' 62;
+  }
+}
+
+@media (width < 360px) {
+  :root[data-text] .rail-item {
+    font-stretch: 62%;
+    font-variation-settings: 'wdth' 62;
+  }
+  :root[data-text][data-read] .rail .rail-label * {
+    letter-spacing: 0.05em !important;
+  }
+}
+
+/* ---------- disclaimer (NFR-10, decisions 131 and 142): one line, 32 px, at the bottom of every view. Below 360 px (decision 151)
+   and with larger or wider text it takes more lines, and everything above it moves up. ---------- */
 .disclaimer {
   position: fixed;
   inset: auto 0 0;
@@ -762,14 +842,18 @@ html[lang='en'] .lang-button [data-for='id'],
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  height: calc(32px + env(safe-area-inset-bottom));
+  height: calc(var(--foot) + env(safe-area-inset-bottom));
   padding: 0 var(--space-4) env(safe-area-inset-bottom);
   background: var(--disclaimer-bg);
   color: var(--disclaimer-text);
   font-size: var(--text-xs);
-  line-height: 16px;
+  line-height: 1rem;
   font-weight: 500;
-  white-space: nowrap;
+}
+
+/* Its 67 characters stay one line where there is room, also with the narrower paragraphs of "Mudah dibaca". */
+:root[data-read] .disclaimer p {
+  max-width: none;
 }
 
 .disclaimer svg {
@@ -785,13 +869,24 @@ html[lang='en'] .lang-button [data-for='id'],
   }
 }
 
-/* Decision 151 */
+@media (width < 760px) {
+  html[data-text][data-read] {
+    --foot: calc(2.4rem + 8px);
+  }
+}
+
+@media (width < 480px) {
+  html:is([data-text], [data-read]) {
+    --foot: calc(2.4rem + 8px);
+  }
+}
+
 @media (width < 360px) {
-  .disclaimer {
-    height: auto;
-    min-height: 32px;
-    padding-block: var(--space-1);
-    white-space: normal;
+  html {
+    --foot: 40px;
+  }
+  html[data-text][data-read] {
+    --foot: calc(3.6rem + 8px);
   }
 }
 
@@ -799,7 +894,7 @@ html[lang='en'] .lang-button [data-for='id'],
 main {
   flex: 1;
   min-width: 0;
-  padding: var(--space-4) var(--space-5) calc(32px + var(--rail) + var(--space-6));
+  padding: var(--space-4) var(--space-5) calc(var(--foot) + var(--rail) + var(--space-6));
 }
 
 /* The parts of a page stand below each other with one distance. */
@@ -840,7 +935,7 @@ main > section > .section-head {
   list-style: none;
   color: var(--text-muted);
   font-size: var(--text-sm);
-  line-height: 18px;
+  line-height: 1.125rem;
   overflow-wrap: anywhere;
 }
 
@@ -904,7 +999,7 @@ main > section > .section-head {
   position: sticky;
   top: 52px;
   z-index: var(--z-panel);
-  min-height: 56px;
+  min-height: 3.5rem;
   margin-inline: calc(-1 * var(--space-5));
   padding: var(--space-2) var(--space-5);
   border-bottom: var(--hairline) solid var(--grid);
@@ -913,6 +1008,25 @@ main > section > .section-head {
 
 .bar + .lead {
   margin-top: var(--space-3);
+}
+
+/* With larger or wider text it takes too much of a small window to stay. */
+@media (width < 1200px) {
+  html[data-text][data-read]:has(.bar) {
+    --bar: 0px;
+  }
+  :root[data-text][data-read] .bar {
+    position: static;
+  }
+}
+
+@media (width < 900px) {
+  html:is([data-text], [data-read]):has(.bar) {
+    --bar: 0px;
+  }
+  :root:is([data-text], [data-read]) .bar {
+    position: static;
+  }
 }
 
 /* ---------- card and section header ---------- */
@@ -1155,7 +1269,7 @@ main > section > .section-head {
   .more-menu > .menu {
     position: fixed;
     inset: auto;
-    margin: 4px 0 36px;
+    margin: 4px 0 calc(var(--foot) + 4px);
     overflow-y: auto;
     position-anchor: --more;
     position-area: bottom span-left;
@@ -1166,10 +1280,10 @@ main > section > .section-head {
     position-area: top span-left;
   }
   @position-try --more-short {
-    inset-block: 56px 36px;
+    inset-block: 56px calc(var(--foot) + 4px);
     margin: 0;
     height: fit-content;
-    max-height: calc(100% - 92px);
+    max-height: calc(100% - 60px - var(--foot));
     position-area: none;
     position-anchor: --more;
     right: anchor(left);
@@ -1185,7 +1299,7 @@ main > section > .section-head {
   border: var(--hairline) solid var(--border-control);
   border-radius: var(--radius-control);
   background: var(--surface);
-  line-height: 20px;
+  line-height: 1.25rem;
 }
 
 .input:hover {
@@ -1203,10 +1317,10 @@ textarea.input {
   box-shadow: inset 0 0 0 1px var(--crit-signal);
 }
 
-label {
+label:where(:not(.a11y-panel *)) {
   display: inline-block;
   font-size: var(--text-sm);
-  line-height: 18px;
+  line-height: 1.125rem;
   font-weight: 500;
 }
 
@@ -1220,7 +1334,7 @@ label {
 .hint {
   color: var(--text-muted);
   font-size: var(--text-sm);
-  line-height: 18px;
+  line-height: 1.125rem;
 }
 
 .hint > svg {
@@ -1230,7 +1344,7 @@ label {
 .advice {
   color: var(--crit-text);
   font-size: var(--text-sm);
-  line-height: 18px;
+  line-height: 1.125rem;
   font-weight: 500;
 }
 
@@ -1257,7 +1371,7 @@ label {
   right: 0;
   color: var(--text-muted);
   font-size: var(--text-xs);
-  line-height: 16px;
+  line-height: 1rem;
   font-weight: 500;
 }
 
@@ -1330,7 +1444,7 @@ select.input {
   background: var(--surface);
   box-shadow: var(--shadow-pop);
   font-size: var(--text-sm);
-  line-height: 18px;
+  line-height: 1.125rem;
 }
 
 @supports (position-area: bottom) {
@@ -1339,7 +1453,7 @@ select.input {
     inset: auto;
     width: anchor-size(width);
     /* Clear of the disclaimer. */
-    margin: 4px 0 36px;
+    margin: 4px 0 calc(var(--foot) + 4px);
     position-anchor: --select;
     position-area: bottom;
     position-try-fallbacks: --above, --below-short, --above-short;
@@ -1351,7 +1465,7 @@ select.input {
   /* A low window, or a page at 200 %: the list scrolls. */
   @position-try --below-short {
     min-height: 120px;
-    max-height: calc(100% - 40px);
+    max-height: calc(100% - var(--foot) - 8px);
   }
   @position-try --above-short {
     margin: 56px 0 4px;
@@ -1403,7 +1517,7 @@ select.input {
 }
 
 .date-dialog {
-  --day: 36px;
+  --day: 2.25rem;
   position: absolute;
   top: calc(100% + 4px);
   left: 0;
@@ -1422,14 +1536,24 @@ select.input {
     position: fixed;
     inset: auto;
     /* Clear of the disclaimer. */
-    margin: 4px 0 36px;
+    margin: 4px 0 calc(var(--foot) + 4px);
     position-anchor: --date;
     position-area: bottom span-right;
-    position-try-fallbacks: flip-inline, --date-above, --date-above flip-inline;
+    position-try-fallbacks: flip-inline, --date-above, --date-above flip-inline, --date-short, --date-short flip-inline;
+    overflow-y: auto;
   }
   @position-try --date-above {
     margin: 56px 0 4px;
     position-area: top span-right;
+  }
+  /* Larger text in a low window, or a page at 200 %: over the field, and it scrolls. */
+  @position-try --date-short {
+    inset-block: 56px calc(var(--foot) + 4px);
+    left: anchor(left);
+    margin: 0;
+    height: fit-content;
+    max-height: calc(100% - 60px - var(--foot));
+    position-area: none;
   }
 }
 
@@ -1441,7 +1565,7 @@ select.input {
 
 .date-head h3 {
   font-size: var(--text-ui);
-  line-height: 20px;
+  line-height: 1.25rem;
 }
 
 .date-dialog table {
@@ -1452,7 +1576,7 @@ select.input {
 }
 
 .date-dialog th {
-  height: 28px;
+  height: 1.75rem;
   padding: 0;
   color: var(--text-muted);
   font-size: var(--text-xs);
@@ -1499,7 +1623,7 @@ select.input {
   width: fit-content;
   min-height: 36px;
   font-size: var(--text-ui);
-  line-height: 20px;
+  line-height: 1.25rem;
   font-weight: 400;
   cursor: pointer;
 }
@@ -1532,7 +1656,7 @@ input[type='checkbox'] {
   cursor: pointer;
 }
 
-input[role='switch'] {
+.switch > input {
   appearance: none;
   position: relative;
   width: 36px;
@@ -1542,7 +1666,7 @@ input[role='switch'] {
   transition: background var(--dur-fast) var(--ease-standard);
 }
 
-input[role='switch']::before {
+.switch > input::before {
   content: '';
   position: absolute;
   inset: 2px auto 2px 2px;
@@ -1552,11 +1676,11 @@ input[role='switch']::before {
   transition: translate var(--dur-fast) var(--ease-standard);
 }
 
-input[role='switch']:checked {
+.switch > input:checked {
   background: var(--accent);
 }
 
-input[role='switch']:checked::before {
+.switch > input:checked::before {
   translate: 16px;
 }
 
@@ -1570,13 +1694,13 @@ input[role='switch']:checked::before {
   grid-area: 1 / 1;
 }
 
-input[role='switch']:checked ~ .switch-state > [data-for='no'],
-input[role='switch']:not(:checked) ~ .switch-state > [data-for='yes'] {
+.switch > input:checked ~ .switch-state > [data-for='no'],
+.switch > input:not(:checked) ~ .switch-state > [data-for='yes'] {
   visibility: hidden;
 }
 
 @media (forced-colors: active) {
-  input[role='switch'] {
+  .switch > input {
     appearance: auto;
     width: 18px;
   }
@@ -1594,13 +1718,13 @@ input[role='switch']:not(:checked) ~ .switch-state > [data-for='yes'] {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  height: 22px;
+  min-height: 1.375rem;
   padding: 0 6px;
   border-radius: var(--radius-info);
   background: var(--neutral-tint);
   color: var(--neutral-text);
   font-size: var(--text-sm);
-  line-height: 18px;
+  line-height: 1.125rem;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -1656,7 +1780,7 @@ input[role='switch']:not(:checked) ~ .switch-state > [data-for='yes'] {
 
 .notice-title {
   font-size: var(--text-ui);
-  line-height: 20px;
+  line-height: 1.25rem;
   font-weight: 600;
 }
 
@@ -1689,7 +1813,7 @@ html:not(.js) .toast > .icon-btn {
 html.js .toast {
   position: fixed;
   right: var(--space-4);
-  bottom: calc(32px + var(--rail) + var(--space-4) + env(safe-area-inset-bottom));
+  bottom: calc(var(--foot) + var(--rail) + var(--space-4) + env(safe-area-inset-bottom));
   z-index: var(--z-toast);
   align-items: center;
   max-width: min(440px, calc(100vw - 2 * var(--space-4)));
@@ -1789,7 +1913,7 @@ html.live .not-live {
   border-collapse: separate;
   border-spacing: 0;
   font-size: var(--text-sm);
-  line-height: 18px;
+  line-height: 1.125rem;
 }
 
 .data-table th,
@@ -1808,17 +1932,18 @@ html.live .not-live {
 .data-table thead th {
   color: var(--text-muted);
   font-size: var(--text-xs);
-  line-height: 16px;
+  line-height: 1rem;
   font-weight: 500;
   white-space: nowrap;
 }
 
-/* Where every column fits, the page scrolls the rows below the head; a narrower table scrolls in its own frame. */
+/* Where every column fits, the page scrolls the rows below the head; a narrower table, or one with larger or wider text, scrolls in its
+   own frame. */
 @media (width >= 1200px) {
-  .table-scroll:not(.matrix-scroll) {
+  :root:not([data-text], [data-read]) .table-scroll:not(.matrix-scroll) {
     overflow: visible;
   }
-  .table-scroll:not(.matrix-scroll) thead th {
+  :root:not([data-text], [data-read]) .table-scroll:not(.matrix-scroll) thead th {
     position: sticky;
     top: 52px;
     z-index: 1;
@@ -1887,7 +2012,7 @@ html.live .not-live {
 
 .who {
   display: inline-block;
-  min-width: 92px;
+  min-width: 5.75rem;
   max-width: 20em;
   overflow-wrap: anywhere;
 }
@@ -1946,7 +2071,7 @@ html.live .not-live {
 
 /* A date field is 2px taller than its neighbours without a fixed height. */
 .filter .input {
-  height: 36px;
+  height: calc(1.25rem + 16px);
 }
 
 .filter option,
@@ -2025,7 +2150,7 @@ details.card > .problems {
 
 .text-row h3 {
   font-size: var(--text-sm);
-  line-height: 18px;
+  line-height: 1.125rem;
 }
 
 .text-side {
@@ -2172,6 +2297,15 @@ details.card > .problems {
   border-radius: var(--radius-control);
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+
+/* The strong ring too, and in a list, where no option has the focus itself. */
+:root[data-focus='strong'] .rich-edit:focus-visible {
+  outline: none !important;
+}
+
+:root[data-focus='strong'] :is(.counted:has(> .rich-edit:focus-visible), .select-option[data-active]) {
+  outline-width: 4px;
 }
 
 @media (width < 960px) {
@@ -2477,7 +2611,7 @@ details:not([open]) > .row-head > .menu-chevron {
 .side h5 {
   color: var(--text-muted);
   font-size: var(--text-xs);
-  line-height: 16px;
+  line-height: 1rem;
   font-weight: 600;
 }
 
@@ -2538,7 +2672,7 @@ details:not([open]) > .row-head > .menu-chevron {
 .facts dt {
   color: var(--text-muted);
   font-size: var(--text-sm);
-  line-height: 20px;
+  line-height: 1.25rem;
 }
 
 .facts dd {
@@ -2574,14 +2708,14 @@ main > .form:not(.wide) {
 .boxes legend {
   padding: 0;
   font-size: var(--text-ui);
-  line-height: 20px;
+  line-height: 1.25rem;
   font-weight: 600;
 }
 
 /* Alone in its card it is the heading of it. */
 .form > .boxes:first-child legend {
   font-size: var(--text-md);
-  line-height: 24px;
+  line-height: 1.5rem;
 }
 
 .modules {
@@ -2636,8 +2770,10 @@ html:not(.js) .copy > .btn {
 
 /* It scrolls by itself, so the roles stay above their boxes and the permissions beside them. */
 .matrix-scroll {
-  max-height: max(360px, calc(100dvh - 168px - var(--rail)));
+  max-height: max(360px, calc(100dvh - 136px - var(--foot) - var(--rail)));
   overflow: auto;
+  /* Focus stops below the roles. */
+  scroll-padding-block: 3.5rem var(--space-2);
 }
 
 .data-table.matrix thead th {
@@ -2737,6 +2873,7 @@ html:not(.js) .copy > .btn {
     height: var(--target-min);
   }
   .sizes a,
+  .header-control,
   .header-control.account-button {
     min-width: var(--target-min);
   }
@@ -2747,6 +2884,11 @@ html:not(.js) .copy > .btn {
   }
   .account-button .avatar {
     margin: auto;
+  }
+  .sort {
+    --focus-offset: -2px;
+    margin-inline: -4px;
+    padding-inline: 4px;
   }
   .select-list {
     --row: var(--target-min);
@@ -2839,7 +2981,10 @@ html:not(.js) .copy > .btn {
   .sizes {
     margin-left: 0;
   }
-  /* The first column names the row, so it stays while the others scroll. */
+  /* The first column names the row, so it stays while the others scroll, and focus stops beside it. */
+  .table-scroll {
+    scroll-padding-inline: 9rem var(--space-2);
+  }
   .data-table tr > :first-child {
     position: sticky;
     left: 0;
@@ -2859,6 +3004,10 @@ html:not(.js) .copy > .btn {
   .data-table .chips {
     flex-wrap: wrap;
   }
+  /* A long date in that column would leave no room for the others. */
+  :root:is([data-text], [data-read]) .data-table :is(.when, a) {
+    white-space: normal;
+  }
   .bar {
     margin-inline: calc(-1 * var(--space-4));
     padding-inline: var(--space-4);
@@ -2874,6 +3023,7 @@ html:not(.js) .copy > .btn {
   }
   .row:is(:has(> .row-tools > .switch), .row .row) > .row-tools {
     position: static;
+    flex-wrap: wrap;
     justify-content: flex-end;
     padding-bottom: var(--space-1);
   }
@@ -2906,6 +3056,16 @@ html:not(.js) .copy > .btn {
   }
   .toast > .icon-btn {
     margin-left: auto;
+  }
+}
+
+/* On the narrowest phones the head of the editor breaks into two or three lines, so no height fits, and it does not stay. */
+@media (width < 360px) {
+  html:has(.bar) {
+    --bar: 0px;
+  }
+  .bar {
+    position: static;
   }
 }
 
