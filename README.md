@@ -192,7 +192,7 @@ The commit to the repo is separate. It is the public record and the content of t
 
 ## Admin interface
 
-Server-rendered with Leptos, in Indonesian and English, light and dark, down to 390 px wide.
+Server-rendered with Leptos, in Indonesian and English, light and dark, down to 320 px wide.
 
 The navigation is a rail at the left, or a bar at the bottom on a phone. People see only the items, buttons and pages that their
 rights allow.
@@ -236,6 +236,11 @@ rights allow.
   `theme=dark&lang=en`, which the scripts of all apps read and write; nothing else depends on it. An address can name them:
   `?theme=light|dark|system` and `?lang=id|en`. They count once, go into the cookie and leave the address bar. Every link and form
   to another app takes both along, and so does the way to `auth`. A page that is only shown writes nothing.
+- **Accessibility:** the button with the person opens the panel that every app of the site has: text size, wider spacing, high
+  contrast, less motion, underlined links and a strong focus ring. The choices stand in the same cookie and count before the first
+  paint. "Bacakan" (read aloud) says titles, labels and what is published, never the content of a field. It uses a voice on the
+  device and never an online one, because pages here show names and addresses of visitors; without such a voice a note says so.
+  The panel and its styles are copies of `platform/design/a11y.js` and `a11y.css`; `public/panel.js` opens it, without WASM.
 - **No text gets lost.** A save that fails answers with the same form and the typed text. This covers a save by somebody else in the
   meantime (with a comparison), an ended session, a missing right, and a database or `auth` that does not answer.
 - **Only what was reviewed is published.** The form carries the hash of the bundle on the page; if a draft changed in the
@@ -334,8 +339,9 @@ missing. [SETUP.md](SETUP.md) has the commands, also without a Rust installation
 - Pushing against a small fake GitHub: no commit without a change, the exact bytes, conflicts, faults, refusals, two quick
   publishes, no key in any log line, and `cms push`.
 - `e2e/` runs the real images of cms and `auth` in Chromium at three sizes: signing in and out, a refreshed session, a removed
-  right, and every operation, also without JavaScript and by keyboard. axe checks every page in both themes. The editor for formatted
-  text runs in WebKit too, and CI keeps pictures of it.
+  right, and every operation, also without JavaScript and by keyboard. axe checks every page in both themes, with high contrast too,
+  and every page is measured with the largest text at 320 px. The editor for formatted text runs in WebKit too, and CI keeps pictures
+  of it.
 - With a mail server and RabbitMQ, `e2e/` also follows an invitation from the message to the first sign-in. A change of the matrix
   and a disabled account take effect at once.
 - With `web` next to this repo, `e2e/` also publishes its content file: no commit without an edit, one commit after an edit.
