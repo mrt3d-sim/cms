@@ -16,8 +16,7 @@ use tokio::{
     time::sleep,
 };
 
-const USAGE: &str =
-    "usage: cms | cms seed | cms import | cms push; seed and import read the bundle from stdin";
+const USAGE: &str = "usage: cms | cms seed | cms import | cms push | cms fresh; seed and import read the bundle from stdin";
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[tokio::main]
@@ -42,6 +41,7 @@ async fn main() -> ExitCode {
         },
         ["import"] => import(config).await,
         ["push"] => push(config).await,
+        ["fresh"] => fresh(config).await,
         _ => Err(USAGE.into()),
     };
     match result {
@@ -110,6 +110,42 @@ async fn push(config: Result<Config, &'static str>) -> Result<(), Box<dyn Error>
     let config = config?;
     let pusher = Pusher::new(&config).ok_or("CMS_GITHUB_KEY is not set, so nothing was pushed")?;
     pusher.push(&open_database(&config).await?).await?;
+    Ok(())
+}
+
+/// Lets the history start again with the latest release, after a yes on stdin. It makes no backup.
+#[allow(clippy::disallowed_methods)]
+async fn fresh(config: Result<Config, &'static str>) -> Result<(), Box<dyn Error>> {
+    let pool = open_database(&config?).await?;
+    let seen = store::history(&pool).await?;
+    if seen.is_new {
+        tracing::info!("release 1 and revision 1 are all there is, nothing to empty");
+        return Ok(());
+    }
+    let latest = &seen.latest;
+    println!(
+        "This will be emptied: {} releases, {} revisions, {} drafts; records of a push to web: {}.",
+        seen.releases, seen.revisions, seen.drafts, seen.pushes
+    );
+    println!(
+        "Release {} stays, {} bytes with sha256 {}, as release 1 and revision 1 of every document.",
+        latest.id,
+        latest.bundle.len(),
+        latest.sha256
+    );
+    println!("Feedback, accounts, roles and the audit log stay too.");
+    println!("Only a backup brings the old history back. Type yes to go on:");
+    let mut answer = String::new();
+    io::stdin().read_line(&mut answer)?;
+    if answer.trim() != "yes" {
+        return Err("the answer was not yes, nothing was changed".into());
+    }
+    store::start_again(&pool, &seen, &Publisher::of_the_command_line()).await?;
+    tracing::info!(
+        release = 1,
+        sha256 = latest.sha256,
+        "the history starts again"
+    );
     Ok(())
 }
 

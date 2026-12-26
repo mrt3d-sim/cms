@@ -468,3 +468,40 @@ async fn process_imports_stdin_into_an_empty_cms_only() {
     assert!(!output.status.success());
     assert!(String::from_utf8(output.stdout).unwrap().contains("usage"));
 }
+
+#[tokio::test]
+async fn process_starts_the_history_again_only_after_a_yes() {
+    let Some(db) = TestDb::create("fresh").await else {
+        return;
+    };
+    let dsn = db.options.to_url_lossy().to_string();
+    let fresh = |answer: &str| run(&dsn, "fresh", answer.as_bytes());
+    let (ok, log) = fresh("yes\n");
+    assert!(!ok && log.contains("release 1 does not exist"), "{log}");
+
+    let (ok, log) = run(&dsn, "import", SEED);
+    assert!(ok, "{log}");
+    let (ok, log) = fresh("");
+    assert!(ok && log.contains("nothing to empty"), "{log}");
+    let pool = db.pool().await;
+    let publisher = Publisher::of_the_command_line();
+    store::publish(&pool, None, &publisher).await.unwrap();
+    let old = store::latest_release(&pool).await.unwrap().unwrap();
+
+    // The end of the input is also what a lost connection leaves.
+    for answer in ["", "\n", "no\n", "y\n", "YES\n", "yes, do it\n"] {
+        let (ok, log) = fresh(answer);
+        assert!(!ok && log.contains("nothing was changed"), "{log}");
+        assert!(log.contains("2 releases, 11 revisions, 11 drafts"), "{log}");
+        assert!(log.contains(&old.sha256), "{log}");
+        assert_eq!(store::latest_id(&pool).await.unwrap(), 2);
+    }
+    let (ok, log) = fresh("yes\n");
+    assert!(ok, "{log}");
+    let first = store::latest_release(&pool).await.unwrap().unwrap();
+    assert_eq!((first.id, first.sha256), (1, old.sha256));
+    assert!(first.bundle == SEED);
+    let (ok, log) = fresh("yes\n");
+    assert!(ok && log.contains("nothing to empty"), "{log}");
+    db.drop().await;
+}

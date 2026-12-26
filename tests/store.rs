@@ -4,7 +4,7 @@
 
 mod common;
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use cms::{
     auth::Publisher,
@@ -17,6 +17,7 @@ use common::{
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+use tokio::time::{Instant, sleep, timeout};
 
 /// Everything outside schema `cms`.
 async fn foreign_objects(pool: &PgPool) -> Vec<String> {
@@ -64,6 +65,15 @@ async fn migrations_run_as_a_role_that_may_not_create_a_schema() {
     let sum = "SELECT checksum FROM cms._sqlx_migrations WHERE version = 1";
     let sum: Vec<u8> = sqlx::query_scalar(sum).fetch_one(&pool).await.unwrap();
     assert_eq!(sum, *sqlx::migrate!().iter().next().unwrap().checksum);
+
+    // Such a role may also set the trigger of the releases aside.
+    let command_line = Publisher::of_the_command_line();
+    store::import(&pool, SEED, &command_line).await.unwrap();
+    store::publish(&pool, None, &command_line).await.unwrap();
+    let seen = store::history(&pool).await.unwrap();
+    let again = store::start_again(&pool, &seen, &command_line);
+    again.await.unwrap();
+    assert_eq!(store::latest_id(&pool).await.unwrap(), 1);
 
     pool.close().await;
     sqlx::raw_sql("DROP OWNED BY cms_test_migrate; DROP ROLE cms_test_migrate")
@@ -351,6 +361,265 @@ async fn a_release_cannot_be_changed_in_the_database() {
     let release = store::release(&pool, 1).await.unwrap().unwrap();
     assert_eq!(release.bundle, SEED);
     db.drop().await;
+}
+
+/// Every row of every table, and whether the trigger of the releases stands.
+async fn everything(pool: &PgPool) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT 'draft ' || d::text FROM cms.drafts d
+         UNION ALL SELECT 'revision ' || r::text FROM cms.revisions r
+         UNION ALL SELECT 'release ' || r::text FROM cms.releases r
+         UNION ALL SELECT 'push ' || p::text FROM cms.pushes p
+         UNION ALL SELECT 'feedback ' || f::text FROM cms.feedback f
+         UNION ALL SELECT 'trigger ' || tgname || ' ' || tgenabled::text FROM pg_trigger
+         WHERE tgrelid = 'cms.releases'::regclass AND NOT tgisinternal ORDER BY 1",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+/// A cms in use: release 2 with another title and a changed page, a push, and a message of a visitor.
+async fn used(test: &str) -> Option<(TestDb, PgPool, FakeAuth)> {
+    let (db, pool) = imported(test).await?;
+    let auth = FakeAuth::start().await;
+    let mut page = serde_json::to_value(Body::empty("page.about")).unwrap();
+    page["title"]["en"] = "Another title".into();
+    let editor = auth.editor("tester-b", "page.about").await;
+    let page = store::save_draft(&pool, 0, &page.to_string(), &editor).await;
+    assert_eq!(page.unwrap(), 1);
+    change_title(&pool, &auth, "Judul lain").await.unwrap();
+    let publisher = auth.publisher("tester-a").await;
+    assert_eq!(store::publish(&pool, None, &publisher).await.unwrap(), 2);
+    store::record_push(&pool, 2, Some("abc")).await.unwrap();
+    sqlx::query(
+        "INSERT INTO cms.feedback (reference, kind, app, message, public_ok, lang)
+         VALUES ('K7QM-3XWD-9FHT', 'idea', 'web', 'Contoh pesan', true, 'id')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    Some((db, pool, auth))
+}
+
+/// Saves `facts` with another title.
+async fn change_title(pool: &PgPool, auth: &FakeAuth, title: &str) -> Result<i32, Error> {
+    let (rev, json) = facts_with_title(pool, title).await;
+    let editor = auth.editor("tester-b", "facts").await;
+    store::save_draft(pool, rev, &json, &editor).await
+}
+
+#[tokio::test]
+async fn the_history_starts_again_with_the_same_bytes() {
+    let Some((db, pool, auth)) = used("again").await else {
+        return;
+    };
+    // The same texts as another version of this service would write them: only the bytes count.
+    let sql = r"INSERT INTO cms.releases (id, bundle, author) SELECT 3, bundle || '\x0a', author FROM cms.releases WHERE id = 2";
+    sqlx::query(sql).execute(&pool).await.unwrap();
+    let before = store::load_drafts(&pool).await.unwrap();
+    let old = store::latest_release(&pool).await.unwrap().unwrap();
+    let kept = |all: Vec<String>| -> Vec<String> {
+        let is_kept = |row: &String| row.starts_with("feedback ") || row.starts_with("trigger ");
+        all.into_iter().filter(is_kept).collect()
+    };
+    let others = kept(everything(&pool).await);
+    assert_eq!(others.len(), 2);
+
+    let seen = store::history(&pool).await.unwrap();
+    assert!(!seen.is_new);
+    assert_eq!((seen.latest.id, &seen.latest.sha256), (3, &old.sha256));
+    // The eleven saves of the import, and one of each of the two documents.
+    let counts = (seen.releases, seen.pushes, seen.drafts, seen.revisions);
+    assert_eq!(counts, (3, 1, 12, 13));
+    let command_line = Publisher::of_the_command_line();
+    let again = store::start_again(&pool, &seen, &command_line).await;
+    again.unwrap();
+
+    let first = store::latest_release(&pool).await.unwrap().unwrap();
+    assert!(first.bundle == old.bundle);
+    let all = releases(&pool).await;
+    assert_eq!(all.len(), 1);
+    assert_eq!((all[0].id, &all[0].sha256), (1, &old.sha256));
+    assert_eq!(all[0].author, "command line");
+    assert!(all[0].pushed_at.is_none());
+    for (old, new) in before.iter().zip(store::load_drafts(&pool).await.unwrap()) {
+        assert!(old.body == new.body, "{}", old.document);
+        assert_eq!(new.rev, 1, "{}", old.document);
+        let saves = revisions(&pool, new.document).await;
+        assert_eq!((saves.len(), saves[0].rev), (1, 1));
+        assert_eq!(saves[0].author, "command line");
+    }
+    assert_eq!(kept(everything(&pool).await), others);
+    let delete = sqlx::query("DELETE FROM cms.releases").execute(&pool).await;
+    assert!(delete.unwrap_err().to_string().contains("never changes"));
+    // A page that says the same as `web` goes on following it.
+    let page = "SELECT body::text FROM cms.drafts WHERE document = 'page.accessibility'";
+    let page: String = sqlx::query_scalar(page).fetch_one(&pool).await.unwrap();
+    assert_eq!(page, "{}");
+
+    // A second time there is nothing to do, and the numbers go on from here.
+    assert!(store::history(&pool).await.unwrap().is_new);
+    assert_eq!(change_title(&pool, &auth, "Baru").await.unwrap(), 2);
+    let publisher = auth.publisher("tester-a").await;
+    assert_eq!(store::publish(&pool, None, &publisher).await.unwrap(), 2);
+    assert!(!store::history(&pool).await.unwrap().is_new);
+    db.drop().await;
+}
+
+#[tokio::test]
+async fn a_draft_that_is_not_the_latest_release_stops_a_new_start() {
+    let Some((db, pool, auth)) = used("again_draft").await else {
+        return;
+    };
+    let seen = store::history(&pool).await.unwrap();
+    let command_line = Publisher::of_the_command_line();
+    let stops_at = async |expected: &[&str]| {
+        let before = everything(&pool).await;
+        for error in [
+            store::history(&pool).await.err(),
+            store::start_again(&pool, &seen, &command_line).await.err(),
+        ] {
+            let Some(Error::Unpublished { release, documents }) = error else {
+                panic!("not stopped at {expected:?}");
+            };
+            assert_eq!(
+                (release, documents),
+                (2, expected.iter().map(|d| d.to_string()).collect())
+            );
+        }
+        assert_eq!(everything(&pool).await, before);
+    };
+    change_title(&pool, &auth, "Belum terbit").await.unwrap();
+    stops_at(&["facts"]).await;
+    change_title(&pool, &auth, "Judul lain").await.unwrap();
+    assert!(store::history(&pool).await.is_ok(), "changed back");
+
+    // A page that is only in the drafts, one that is only in the release, and a document without its draft.
+    let page = |title: &str| {
+        let mut page = serde_json::to_value(Body::empty("page.accessibility")).unwrap();
+        page["title"]["en"] = title.into();
+        page.to_string()
+    };
+    let editor = auth.editor("tester-b", "page.accessibility").await;
+    let saved = store::save_draft(&pool, 0, &page("Only here"), &editor).await;
+    saved.unwrap();
+    stops_at(&["page.accessibility"]).await;
+    for sql in [
+        "DELETE FROM cms.revisions WHERE document IN ('hero', 'page.about', 'page.accessibility')",
+        "DELETE FROM cms.drafts WHERE document IN ('hero', 'page.about', 'page.accessibility')",
+        // Of another version of this service.
+        "INSERT INTO cms.drafts VALUES ('page.gone', 1, '{}', 2)",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    stops_at(&["hero", "page.about", "page.gone"]).await;
+    db.drop().await;
+}
+
+/// Until so many wait for a lock on a table.
+async fn wait_at(pool: &PgPool, table: &str, waiting: i64) {
+    let sql = "SELECT count(*) FROM pg_locks WHERE NOT granted AND relation = $1::text::regclass";
+    let start = Instant::now();
+    loop {
+        let found = sqlx::query_scalar::<_, i64>(sql).bind(table);
+        if found.fetch_one(pool).await.unwrap() >= waiting {
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(20), "nobody waits");
+        sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_new_start_that_comes_too_late_or_stops_half_way_changes_nothing() {
+    let Some((db, pool, auth)) = used("again_late").await else {
+        return;
+    };
+    let command_line = Publisher::of_the_command_line();
+
+    // Something is published while the person reads the question.
+    let seen = store::history(&pool).await.unwrap();
+    let publisher = auth.publisher("tester-a").await;
+    store::publish(&pool, None, &publisher).await.unwrap();
+    let before = everything(&pool).await;
+    let again = store::start_again(&pool, &seen, &command_line).await;
+    assert!(matches!(again, Err(Error::Moved)));
+    assert_eq!(everything(&pool).await, before);
+
+    // A push is noted at that very moment.
+    let seen = store::history(&pool).await.unwrap();
+    let mut push = pool.begin().await.unwrap();
+    let sql = "INSERT INTO cms.pushes (release_id) VALUES (3)";
+    sqlx::query(sql).execute(&mut *push).await.unwrap();
+    let note = async {
+        wait_at(&pool, "cms.pushes", 1).await;
+        push.commit().await.unwrap();
+    };
+    let (again, ()) = tokio::join!(store::start_again(&pool, &seen, &command_line), note);
+    assert!(matches!(again, Err(Error::Moved)));
+
+    // The connection dies when the releases are gone already.
+    let before = everything(&pool).await;
+    let seen = store::history(&pool).await.unwrap();
+    let mut lock = pool.begin().await.unwrap();
+    let sql = "LOCK TABLE cms.revisions IN SHARE MODE";
+    sqlx::query(sql).execute(&mut *lock).await.unwrap();
+    let stop = async {
+        wait_at(&pool, "cms.revisions", 1).await;
+        // `web` asks at that moment: it neither waits nor gets anything else.
+        let latest = timeout(Duration::from_secs(1), store::latest_release(&pool));
+        assert!(latest.await.expect("a reader waits").unwrap().unwrap() == seen.latest);
+        let sql = "SELECT pg_terminate_backend(pid) FROM pg_locks
+                   WHERE NOT granted AND relation = 'cms.revisions'::regclass";
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    };
+    let (again, ()) = tokio::join!(store::start_again(&pool, &seen, &command_line), stop);
+    assert!(matches!(again, Err(Error::Database(_))));
+    lock.rollback().await.unwrap();
+    assert_eq!(everything(&pool).await, before);
+    db.drop().await;
+}
+
+/// Whoever comes first at the lock of the drafts: the other one hears of it.
+#[tokio::test]
+async fn a_save_at_the_moment_of_a_new_start_is_not_lost() {
+    for (test, save_is_first) in [("again_save", true), ("again_first", false)] {
+        let Some((db, pool, auth)) = used(test).await else {
+            return;
+        };
+        let seen = store::history(&pool).await.unwrap();
+        let mut lock = pool.begin().await.unwrap();
+        let sql = "LOCK TABLE cms.drafts IN EXCLUSIVE MODE";
+        sqlx::query(sql).execute(&mut *lock).await.unwrap();
+        // PostgreSQL serves them in the order in which they came.
+        let save = async {
+            wait_at(&pool, "cms.drafts", i64::from(!save_is_first)).await;
+            change_title(&pool, &auth, "Pada saat itu").await
+        };
+        let again = async {
+            wait_at(&pool, "cms.drafts", i64::from(save_is_first)).await;
+            store::start_again(&pool, &seen, &Publisher::of_the_command_line()).await
+        };
+        let unlock = async {
+            wait_at(&pool, "cms.drafts", 2).await;
+            lock.rollback().await.unwrap();
+        };
+        let (saved, again, ()) = tokio::join!(save, again, unlock);
+        let title = "SELECT body->'facts.title'->>'id' FROM cms.drafts WHERE document = 'facts'";
+        let title: String = sqlx::query_scalar(title).fetch_one(&pool).await.unwrap();
+        if save_is_first {
+            assert_eq!(saved.unwrap(), 3);
+            assert!(matches!(again, Err(Error::Unpublished { .. })));
+            assert_eq!(title, "Pada saat itu");
+        } else {
+            again.unwrap();
+            // The form comes back with the text that was typed.
+            assert!(matches!(saved, Err(Error::Conflict { current: 1 })));
+            assert_eq!(title, "Judul lain");
+        }
+        db.drop().await;
+    }
 }
 
 #[tokio::test]
