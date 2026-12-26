@@ -43,6 +43,7 @@ All planned parts work. There is no picture upload, because the landing page has
 - Publishing to `web`: one commit per changed release, and `cms push` to repeat one
 - Feedback of visitors: an API for the form of the landing page, and an inbox at `/admin/feedback`
 - `cms seed`: stores a content file as release 1, once; `cms import` does the same, but fails when there is content
+- `cms fresh`: empties the history and keeps the latest release, as release 1
 - `GET /api/v1/releases/latest`, `/api/v1/releases/{id}`, `/api/v1/preview`
 - Sign-in through `auth`, with a right for each action
 - Users, roles, the matrix of roles and permissions, invitations and the audit log of `auth`, at `/admin`
@@ -190,6 +191,26 @@ The commit to the repo is separate. It is the public record and the content of t
   nothing for a release that was pushed before.
 - The table `cms.pushes` records each release that reached `web`, with its commit. The release list in the admin shows it.
 
+## A new start
+
+`cms fresh` empties the history, for example when the real work begins after a time of trying out. It says what will go and waits
+until somebody types `yes`; no option skips that:
+
+```bash
+docker exec -it cms-demo /cms fresh
+```
+
+- In one transaction, the latest release becomes release 1 with the same bytes and every document gets revision 1, both by "command
+  line". The older releases and revisions and the records of pushes are gone. Feedback stays, and so does everything outside the
+  schema `cms`.
+- When a draft is not the same as the latest release, it names the document and changes nothing: publish the drafts or restore that
+  release first. It also changes nothing when somebody saves, publishes or pushes between the question and the answer.
+- The landing page does not change: `web` compares the bytes, not the number. The messages of old commits in `web` keep their numbers.
+- A second run says that there is nothing to empty.
+- It makes no backup. In the hosted stack, `make cms-fresh` in `deploy/` of `platform` makes one first and checks the result.
+- Load every admin page that is open again. The revision numbers start again at 1, so a form from before is accepted without a warning
+  as soon as its document has that number again, with its old text.
+
 ## Admin interface
 
 Server-rendered with Leptos, in Indonesian and English, light and dark, down to 320 px wide.
@@ -305,7 +326,8 @@ whether the sender is a robot, stores the entry and answers with a random code. 
 | The role may not create schemas | Works when it owns an empty or used schema `cms`; otherwise it creates the schema itself |
 | Database hangs | `/readyz` and the content endpoints answer 503 after 2 s |
 | `cms seed` on a cms with a draft or a release | Says so, changes nothing and exits with code 0; `cms import` exits with code 1 |
-| A statement changes or deletes a release | The database refuses it (trigger) |
+| `cms fresh` without a `yes`, with a draft that is not in the latest release, or after any error | Changes nothing and exits with code 1 |
+| A statement changes or deletes a release | The database refuses it (trigger). Only `cms fresh` sets that aside, inside its transaction |
 | `auth` is away | Open sessions continue for up to ten minutes, the life of a token. Publishing and restoring answer 503 after 2 s and change nothing. The pages for users, roles, invitations and the audit log say so after 2 s and offer to try again |
 | `auth` is slow or stops answering while it sends a mail | Creating a user, a set-up link or an invitation waits up to 12 s, because `auth` sends the mail before it answers |
 | RabbitMQ is away | One warning in the log; tried again every 5 s |
@@ -328,6 +350,8 @@ missing. [SETUP.md](SETUP.md) has the commands, also without a Rust installation
 - Every content rule has a failing example.
 - Saves, publishes and restores run in parallel; the database refuses to change a release.
 - The import gives release 1 with exactly the bytes of `seed/bundle.json`; two seeds at once make one release.
+- A new start keeps the bytes of the latest release. A draft that differs, a save or a push at the same moment and a connection that
+  dies half way leave everything as it was, and who reads meanwhile never waits.
 - A database of version 1 is migrated and published without an edit, with the texts that somebody had changed.
 - `/readyz` follows a database that goes away and comes back, and one that never answers.
 - Sign-in against a small fake `auth`: every token of the contract's fixtures, missing keys, unknown key ids, the way to `auth`

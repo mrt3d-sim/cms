@@ -153,7 +153,7 @@ impl Pusher {
         };
         // Read again, after the file: if another process pushes a newer release from here on, GitHub answers 409.
         let latest = query(Some(release), store::latest_release(pool)).await?;
-        let bundle = latest.expect("a release is never deleted");
+        let bundle = latest.expect("there is always a latest release");
         let release = bundle.id;
         if upgrade::is_earlier(&bundle.bundle) {
             return Err(Error {

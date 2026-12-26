@@ -8,7 +8,7 @@ use time::OffsetDateTime;
 
 use crate::{
     auth::{Author, COMMAND_LINE, Editor, Publisher, Restorer},
-    content::{Body, DOCUMENTS, SCHEMA_VERSION, to_bundle},
+    content::{Body, DOCUMENTS, SCHEMA_VERSION, from_bundle, to_bundle},
     upgrade,
     validate::{Problem, today},
 };
@@ -94,11 +94,24 @@ pub struct StoredRevision {
 }
 
 /// The exact bytes of a release, with their sha256.
-#[derive(sqlx::FromRow)]
+#[derive(PartialEq, sqlx::FromRow)]
 pub struct Bundle {
     pub id: i32,
     pub sha256: String,
     pub bundle: Vec<u8>,
+}
+
+/// What `start_again` keeps, and how much it empties.
+#[derive(PartialEq, sqlx::FromRow)]
+pub struct History {
+    #[sqlx(flatten)]
+    pub latest: Bundle,
+    pub releases: i64,
+    pub pushes: i64,
+    pub drafts: i64,
+    pub revisions: i64,
+    /// Only a first release and first saves, all by the command line.
+    pub is_new: bool,
 }
 
 #[derive(Debug)]
@@ -115,6 +128,11 @@ pub enum Error {
     NoRelease(i32),
     /// An import only fills an empty cms.
     NotEmpty,
+    /// Drafts that are not the same as the latest release.
+    Unpublished {
+        release: i32,
+        documents: Vec<String>,
+    },
     Database(sqlx::Error),
 }
 
@@ -138,6 +156,11 @@ impl fmt::Display for Error {
             Self::Bundle(message) => f.write_str(message),
             Self::NoRelease(id) => write!(f, "release {id} does not exist"),
             Self::NotEmpty => f.write_str("there is a release or a draft already"),
+            Self::Unpublished { release, documents } => write!(
+                f,
+                "not the same in the drafts as in release {release}: {}; publish the drafts or restore release {release} first",
+                documents.join(", ")
+            ),
             Self::Database(error) => error.fmt(f),
         }
     }
@@ -370,6 +393,81 @@ pub async fn import(pool: &PgPool, json: &[u8], publisher: &Publisher) -> Result
     let id = insert_release(&mut tx, &bundle, publisher.login(), publisher.author()).await?;
     tx.commit().await?;
     Ok(id)
+}
+
+/// What `start_again` would do now. `Unpublished` when a draft would be lost.
+pub async fn history(pool: &PgPool) -> Result<History, Error> {
+    let mut tx = begin_write(pool).await?;
+    let (history, _) = look(&mut tx).await?;
+    // A person reads this now, and an editor does not wait for that.
+    tx.rollback().await?;
+    Ok(history)
+}
+
+/// Makes the latest release number 1, with the same bytes, and every draft revision 1. The releases, revisions and pushes
+/// before are gone. Only if nothing changed since `seen`.
+pub async fn start_again(
+    pool: &PgPool,
+    seen: &History,
+    publisher: &Publisher,
+) -> Result<(), Error> {
+    let mut tx = begin_write(pool).await?;
+    // `record_push` does not take the lock of the drafts.
+    let pushes = sqlx::query("LOCK TABLE cms.pushes IN EXCLUSIVE MODE");
+    pushes.execute(&mut *tx).await?;
+    let (now, documents) = look(&mut tx).await?;
+    if now != *seen {
+        return Err(Error::Moved);
+    }
+    // Not `TRUNCATE`: readers would wait for it, and a backup of this moment would have empty tables.
+    for sql in [
+        "ALTER TABLE cms.releases DISABLE TRIGGER releases_never_change",
+        "DELETE FROM cms.pushes",
+        "DELETE FROM cms.releases",
+        "DELETE FROM cms.revisions",
+        "DELETE FROM cms.drafts",
+        "ALTER TABLE cms.releases ENABLE TRIGGER releases_never_change",
+    ] {
+        sqlx::query(sql).execute(&mut *tx).await?;
+    }
+    for (document, body) in &documents {
+        write_draft(&mut tx, document, body, publisher.login()).await?;
+    }
+    let bundle = &now.latest.bundle;
+    insert_release(&mut tx, bundle, publisher.login(), publisher.author()).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// The history, and the documents of its latest release. Needs the lock of `begin_write`.
+async fn look(db: &mut PgConnection) -> Result<(History, upgrade::Documents), Error> {
+    let history: Option<History> = sqlx::query_as(
+        "SELECT id, sha256, bundle, (SELECT count(*) FROM cms.releases) AS releases,
+                (SELECT count(*) FROM cms.pushes) AS pushes, (SELECT count(*) FROM cms.drafts) AS drafts,
+                (SELECT count(*) FROM cms.revisions) AS revisions,
+                NOT EXISTS (SELECT FROM cms.releases WHERE id > 1 OR author <> $1)
+                    AND NOT EXISTS (SELECT FROM cms.revisions WHERE rev > 1 OR author <> $1) AS is_new
+         FROM cms.releases ORDER BY id DESC LIMIT 1",
+    )
+    .bind(COMMAND_LINE)
+    .fetch_optional(&mut *db)
+    .await?;
+    let history = history.ok_or(Error::NoRelease(1))?;
+    let documents = from_bundle(&history.latest.bundle).map_err(Error::Bundle)?;
+    let drafts = draft_documents(&mut *db).await?;
+    let both = documents.iter().zip(&drafts);
+    let differ = both.filter(|((_, released), (_, draft))| released != draft);
+    let mut differ: Vec<String> = differ.map(|((name, _), _)| name.to_string()).collect();
+    // A document that this version does not know is in no bundle.
+    let unknown = sqlx::query_scalar("SELECT document FROM cms.drafts WHERE document <> ALL($1)");
+    differ.extend(unknown.bind(&DOCUMENTS[..]).fetch_all(db).await?);
+    if !differ.is_empty() {
+        return Err(Error::Unpublished {
+            release: history.latest.id,
+            documents: differ,
+        });
+    }
+    Ok((history, documents))
 }
 
 /// Brings drafts of an earlier version of the contract to this one, at every start. Two processes can do it at once.

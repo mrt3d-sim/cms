@@ -298,6 +298,33 @@ async fn only_a_change_is_committed_and_a_restore_too() {
     site.db.drop().await;
 }
 
+/// `cms fresh` while a push waits for its next try: it goes on with release 1, which has the same bytes.
+#[tokio::test]
+async fn a_push_goes_on_when_the_history_starts_again() {
+    let github = GitHub::start(SEED).await;
+    let Some(site) = site("push_fresh", &github.url, KEY).await else {
+        return;
+    };
+    site.edit("Judul lain").await;
+    github.fail(&[500]);
+    assert_eq!(site.publish().await, 2);
+    while github.repo().requests.is_empty() {
+        sleep(Duration::from_millis(10)).await;
+    }
+    let seen = store::history(&site.pool).await.unwrap();
+    let command_line = Publisher::of_the_command_line();
+    let again = store::start_again(&site.pool, &seen, &command_line);
+    again.await.unwrap();
+    // As when GitHub had answered just before.
+    let late = store::record_push(&site.pool, 2, Some("commit-0")).await;
+    assert!(late.is_err());
+
+    assert_eq!(site.wait(1).await.1, "pushed");
+    assert_eq!(site.latest().await, (1, github.repo().file.clone()));
+    assert_eq!(site.pushes().await, [(1, Some("commit-1".into()))]);
+    site.db.drop().await;
+}
+
 /// GitHub shows the person who published as the author, by the noreply address of their account; the cms stays the
 /// committer. A restore names who restored.
 #[tokio::test]

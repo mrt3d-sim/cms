@@ -19,6 +19,7 @@ Status: M6: content (bundle version 2), validation, drafts, releases, delivery A
 - `cargo run` — run on port 8082; needs `CMS_POSTGRES_DSN`, and `auth` on 8083 and 9083 to sign in; `CMS_PREVIEW_KEY` opens the preview, `CMS_GITHUB_KEY` lets it push to `web`
 - `cargo run -- seed < seed/bundle.json` — fill an empty database with release 1; with content in it, change nothing. `import` is the same, but fails then
 - `cargo run -- push` — commit the latest release to `web` now; needs `CMS_GITHUB_KEY`. It always sends the latest release
+- `cargo run -- fresh` — empty the history: the latest release becomes release 1 with the same bytes, every document has revision 1. Asks for a typed `yes`; makes no backup. On the server only the owner runs it (`make cms-fresh` in `platform/deploy`)
 - `cargo fmt --check` and `cargo clippy --locked --all-targets -- -D warnings` — lint
 - the same clippy with `--lib --target wasm32-unknown-unknown --no-default-features --features hydrate` instead of `--all-targets` — lint of the code for the browser
 - `cargo test --locked` — tests; `CMS_TEST_POSTGRES_DSN`, `CMS_TEST_AMQP_URL`, `CMS_REQUIRE_INFRA`, `CMS_REQUIRE_PLATFORM` are in SETUP.md, with a way to run all of this in a container when Rust is not installed
@@ -46,7 +47,7 @@ Platform docs (same private repo): `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/
 
 - No credentials in any file, prompt, commit or log. `.env` is untracked; `.env.example` has names only. Never log the DSN, the preview key, `CMS_GITHUB_KEY`, `CMS_TURNSTILE_KEY`, a cookie or an access token, and keep `Config` and `User` without `Debug`.
 - The database is shared with the Go api. Everything here lives in schema `cms`: write `cms.<table>` in every migration and query, never an unqualified name.
-- Every write goes through `src/store.rs`, whose transactions take one lock first. A release never changes; a trigger enforces it. The sha256 is of the stored bytes, so never format a bundle again when serving it.
+- Every write goes through `src/store.rs`, whose transactions take one lock first. A release never changes; a trigger enforces it, and only `store::start_again` (`cms fresh`) sets it aside, inside its transaction. The sha256 is of the stored bytes, so never format a bundle again when serving it.
 - Feedback is the exception: `src/feedback.rs` alone writes `cms.feedback`, and never takes that lock, because a form for everybody must not keep an editor waiting.
 - Feedback is text of strangers. Show it as text, never as HTML. No log line has a message, a name, an e-mail address, the code of an entry or the address of a visitor; that address is in no table either, and Turnstile does not get it. Limits live in memory (`src/limit.rs`). An e-mail address is selected only for who has `releases.publish`.
 - Never edit an applied migration; add a new file to `migrations/`.
