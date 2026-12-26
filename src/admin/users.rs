@@ -404,7 +404,8 @@ fn sessions_view(sessions: &[Session]) -> AnyView {
             when_or(session.expires_at, t("users.never"))
         }),
         column(t("column.browser"), |session: &Session| {
-            view! { <code>{session.user_agent.clone()}</code> }.into_any()
+            // Nobody wants to hear "Mozilla/5.0 (Macintosh; …" in every row.
+            view! { <code data-silent="">{session.user_agent.clone()}</code> }.into_any()
         }),
     ];
     table("sessions", t("column.sessions"), &columns, sessions)
