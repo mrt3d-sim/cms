@@ -45,6 +45,14 @@ const voice = ({ ms, online = false }: { ms: number; online?: boolean }): void =
   Object.assign(window, { said, SpeechSynthesisUtterance });
 };
 
+/** Lets the voice read the open page, and gives back what it said. */
+async function listen(page: Page): Promise<string[]> {
+  await button(page).click();
+  await panel(page).getByRole('button', { name: 'Bacakan halaman ini' }).click();
+  await expect(page.locator('html')).not.toHaveAttribute('data-speech');
+  return page.evaluate(() => (window as unknown as { said: string[] }).said);
+}
+
 test('every choice counts at once and before the first paint of the next page, and takes nothing that somebody typed', async ({ cms }) => {
   const page = await open(cms, `${HERO}/edit`, 'theme=dark&lang=en&rate=125');
   const title = field(page, 'hero.title', 'id');
@@ -137,26 +145,40 @@ test('the panel with the keyboard alone; Esc stops the voice first, then closes'
 test('"Bacakan" reads titles, labels and what is published, never a field or the menu of a row', async ({ cms }) => {
   const page = await cms.signIn('owner');
   await page.addInitScript(voice, { ms: 1 });
-  const listen = async (path: string): Promise<string[]> => {
+  const saidOn = async (path: string): Promise<string[]> => {
     await page.goto(path);
     await hydrated(page);
     for (const area of await page.locator('main :is(textarea, [contenteditable=true]):visible').all()) await area.fill('typed');
-    await button(page).click();
-    await panel(page).getByRole('button', { name: 'Bacakan halaman ini' }).click();
-    await expect(page.locator('html')).not.toHaveAttribute('data-speech');
-    return page.evaluate(() => (window as unknown as { said: string[] }).said);
+    return listen(page);
   };
-  const list = await listen('/admin/content');
+  const list = await saidOn('/admin/content');
   // A row of a table comes in one go.
   expect(list).toContain('Navigasi, Tautan di bilah paling atas halaman depan.');
   expect(list.join(' ')).not.toContain('Tindakan');
-  expect(await listen(HERO)).toContain('Lihat satu stasiun MRT bekerja, dalam 3D');
+  expect(await saidOn(HERO)).toContain('Lihat satu stasiun MRT bekerja, dalam 3D');
   for (const [path, label] of [[`${HERO}/edit`, 'Judul hero.title'], [`${ABOUT}/edit`, 'Pembuka']] as const) {
-    const said = await listen(path);
+    const said = await saidOn(path);
     expect(said).toContain(label);
     expect(said).toContain('Bahasa Indonesia');
     expect(said.join(' ')).not.toMatch(/typed|Lihat satu stasiun/);
   }
+});
+
+test('"Bacakan" leaves out what a refused save compares, because somebody typed it', async ({ cms }) => {
+  const first = await open(cms, `${HERO}/edit`);
+  const second = await first.context().newPage();
+  await second.addInitScript(voice, { ms: 1 });
+  await second.goto(`${HERO}/edit`);
+  await field(first, 'hero.title', 'id').fill('saved');
+  await first.getByRole('button', { name: 'Simpan draf' }).click();
+  await expect(first.locator('.toast')).toContainText('Tersimpan sebagai revisi 2.');
+  await field(second, 'hero.title', 'id').fill('typed');
+  await second.getByRole('button', { name: 'Simpan draf' }).click();
+  await expect(second.locator('#differences')).toContainText('typed');
+  await hydrated(second);
+  const said = (await listen(second)).join(' ');
+  expect(said).toContain('owner menyimpan revisi 2');
+  expect(said).not.toContain('typed');
 });
 
 test('an online voice reads nothing, because pages here show data of visitors: a note says so', async ({ cms }) => {
