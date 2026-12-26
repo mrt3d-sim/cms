@@ -36,6 +36,6 @@ const about = { id: '/aksesibilitas/', en: '/en/accessibility/' };
 a11yPanel(panel, {
   close,
   more: (lang) => new URL(about[lang], document.querySelector('.brand a').href).href,
-  // Pages show names and addresses of visitors: a voice of a provider never gets them (decision 790).
+  // Pages show names and addresses of visitors, so only a voice that the browser calls local reads them (decision 790).
   own: true,
 });
