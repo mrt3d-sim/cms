@@ -466,7 +466,12 @@ async fn process_imports_stdin_into_an_empty_cms_only() {
 
     let output = cms(&dsn).arg("imprt").output().unwrap();
     assert!(!output.status.success());
-    assert!(String::from_utf8(output.stdout).unwrap().contains("usage"));
+    // `deploy.sh cms-fresh` in platform looks for these two words, to see that the image is new enough.
+    assert!(
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .contains("cms fresh")
+    );
 }
 
 #[tokio::test]
