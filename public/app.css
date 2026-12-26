@@ -1351,6 +1351,7 @@ label:where(:not(.a11y-panel *)) {
   font-size: var(--text-sm);
   line-height: 1.125rem;
   font-weight: 500;
+  overflow-wrap: anywhere;
 }
 
 .advice p {
