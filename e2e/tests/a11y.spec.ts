@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { ABOUT, type Cms, HERO, expect, field, hydrated, lost, openTools, share, shared, test } from '../cms.ts';
+import { ABOUT, type Cms, HERO, expect, field, hydrated, lost, openTools, pick, share, shared, test, userPath } from '../cms.ts';
 
 /** Every choice of the panel, as in public/a11y.js. */
 const ALL = { text: 'larger', read: 'easy', contrast: 'more', motion: 'less', links: 'underline', focus: 'strong', view: 'text', announce: 'off' };
@@ -95,6 +95,26 @@ test('what the device asks for is on and is not kept', async ({ cms }) => {
   expect(await shared(page)).toBeUndefined();
 });
 
+test('a new theme fades, and does not with less motion from the panel', async ({ cms }) => {
+  const page = await open(cms, '/admin/content');
+  await page.evaluate(() => {
+    const counted = Object.assign(window, { fades: 0 });
+    const start = document.startViewTransition.bind(document);
+    document.startViewTransition = (change) => {
+      counted.fades += 1;
+      return start(change);
+    };
+  });
+  const fades = () => page.evaluate(() => (window as unknown as { fades: number }).fades);
+  await pick(page, 'theme', 'Gelap');
+  expect(await fades()).toBe(1);
+  await button(page).click();
+  await panel(page).getByRole('switch', { name: 'Kurangi gerakan' }).check();
+  await pick(page, 'theme', 'Terang');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  expect(await fades()).toBe(1);
+});
+
 test('the panel with the keyboard alone; Esc stops the voice first, then closes', async ({ cms }) => {
   const page = await cms.signIn('owner');
   await page.addInitScript(voice, { ms: 60_000 });
@@ -182,6 +202,11 @@ test('"Bacakan" reads titles, labels and what is published, never a field or the
     expect(said).toContain('Bahasa Indonesia');
     expect(said.join(' ')).not.toMatch(/typed|Lihat satu stasiun/);
   }
+  // Heard without its state a box says nothing, nor does the raw name of a browser: the row goes without them.
+  expect(await saidOn('/admin/roles/matrix')).toContain('Lihat content.view');
+  const account = (await saidOn(userPath(cms, 'owner'))).join(' ');
+  expect(account).toContain('Sesi Anda ini');
+  expect(account).not.toContain('Mozilla');
 });
 
 test('"Bacakan" leaves out what a refused save compares, because somebody typed it', async ({ cms }) => {
