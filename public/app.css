@@ -1896,6 +1896,8 @@ html.live .not-live {
 .table-scroll {
   position: relative;
   overflow-x: auto;
+  /* A browser moves a frame sideways only for a focus that does not show at all, so little of it counts as that. */
+  scroll-padding-inline: 25%;
   /* No box: the text of the first column stands below the title, and only the ground of a row goes past it. */
   margin-inline: calc(-1 * var(--space-3));
   /* A shaded right edge while columns are hidden there: the first layer scrolls along and covers it at the end. */
@@ -1985,7 +1987,7 @@ html.live .not-live {
   flex-wrap: nowrap;
 }
 
-.when {
+.data-table .when {
   white-space: nowrap;
 }
 
@@ -2689,10 +2691,6 @@ details:not([open]) > .row-head > .menu-chevron {
   overflow-wrap: anywhere;
 }
 
-.facts .when {
-  white-space: normal;
-}
-
 .forms {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
@@ -2997,7 +2995,7 @@ html:not(.js) .copy > .btn {
   }
   /* The first column names the row, so it stays while the others scroll, and focus stops beside it. */
   .table-scroll {
-    scroll-padding-inline: 9rem var(--space-2);
+    scroll-padding-inline: 9rem 25%;
   }
   .data-table tr > :first-child {
     position: sticky;
