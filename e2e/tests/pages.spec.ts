@@ -19,6 +19,7 @@ import {
   shared,
   test,
   userPath,
+  wide,
 } from '../cms.ts';
 
 /** Every address of the interface, and the pages that only a problem shows. */
@@ -136,6 +137,7 @@ for (const lang of ['id', 'en'] as const) {
       for (const size of [own, { width: 640, height: 400 }, { width: 320, height: 640 }]) {
         await page.setViewportSize(size);
         expect(await page.evaluate(lost, 'body'), `${name} with the largest text, ${size.width} px`).toEqual([]);
+        expect(await page.evaluate(wide), `${name} with "Mudah dibaca", ${size.width} px`).toEqual([]);
         await expect(bar).toBeInViewport({ ratio: 1 });
       }
       await page.setViewportSize(own);

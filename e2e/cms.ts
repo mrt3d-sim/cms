@@ -200,6 +200,15 @@ export const lost = (within: string): string[] => {
   return found;
 };
 
+/** Running text, in whatever element, wider than the 39em that keep a line at 70 characters (a11y.css). Runs in the page. */
+export const wide = (): string[] => {
+  const display = (element: Element): string => getComputedStyle(element).display;
+  return [...document.querySelectorAll<HTMLElement>('main :not(h4, .row-name, table *)')]
+    .filter((one) => one.clientWidth > 39 * parseFloat(getComputedStyle(one).fontSize) + 1 && one.innerText.length > 70)
+    .filter((one) => [...one.children].every((child) => /^(inline|none)/.test(display(child))))
+    .map((one) => one.innerText);
+};
+
 export const HERO = '/admin/content/hero';
 export const ABOUT = '/admin/content/page.about';
 export const STATION = '/admin/station-facts/BHI';

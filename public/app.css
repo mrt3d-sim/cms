@@ -929,6 +929,11 @@ main > section > .section-head {
   max-width: 80ch;
 }
 
+/* "Mudah dibaca" keeps lines at 70 characters (a11y.css), but only of paragraphs and plain lists. */
+:root[data-read] :is(.lead, .problems > li) {
+  max-width: 39em;
+}
+
 .crumbs ol {
   display: flex;
   flex-wrap: wrap;
