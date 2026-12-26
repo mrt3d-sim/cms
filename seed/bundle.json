@@ -38,12 +38,12 @@
       "en": "Simulation recording"
     },
     "hero.caption": {
-      "id": "Rekaman tampilan 3D: detik-detik awal rekaman hari kerja sore, mulai pukul 16.28. Grafik di bawah menampilkan rekaman yang sama; gangguan eskalatornya mulai pukul 16.30, setelah klip ini. Kereta, penumpang, dan waktu berasal dari simulasi, bukan dari stasiun sungguhan.",
-      "en": "Recorded from the 3D view: the first seconds of a weekday-afternoon recording, from 16:28. The graph below shows the same recording; its escalator outage starts at 16:30, after this clip. Trains, passengers and time come from the simulation, not from the real station."
+      "id": "Rekaman tampilan 3D, hari kerja sore mulai pukul 16.28: kereta masuk, lalu pintunya terbuka di peron. Grafik di bawah menampilkan rekaman yang sama; gangguan eskalatornya mulai pukul 16.30, setelah klip ini. Kereta, penumpang, dan waktu berasal dari simulasi, bukan dari stasiun sungguhan.",
+      "en": "Recorded from the 3D view, a weekday afternoon from 16:28: a train comes in, then its doors open at the platform. The graph below shows the same recording; its escalator outage starts at 16:30, after this clip. Trains, passengers and time come from the simulation, not from the real station."
     },
     "hero.still.alt": {
-      "id": "Tampilan 3D stasiun Bundaran HI: kereta masuk di jalurnya, menyusuri deretan pintu peron; di balik kacanya terlihat peron dengan bangku.",
-      "en": "The 3D view of Bundaran HI station: a train arrives on its track, along the row of platform screen doors; behind the glass, the platform with its benches."
+      "id": "Tampilan 3D stasiun Bundaran HI: kereta masuk di jalurnya, menyusuri deretan pintu peron; di balik kacanya terlihat peron dengan kolom bundar dan tangga.",
+      "en": "The 3D view of Bundaran HI station: a train arrives on its track, along the row of platform screen doors; behind the glass, the platform with its round columns and a stair."
     },
     "hero.pause": {
       "id": "Jeda video",
@@ -86,8 +86,8 @@
       "en": "One clock"
     },
     "story.clock.body": {
-      "id": "Simulasi mengikuti waktu nyata di Jakarta (WIB), apa pun zona waktu perangkatnya. Saat stasiun sepi atau tutup, tampilan 3D dibuka dengan rekaman jam sibuk; satu tombol membuka waktu nyata. Untuk demo, jamnya bisa dipercepat atau dijeda; sebuah penanda selalu menyebut modenya.",
-      "en": "The simulation follows real time in Jakarta (WIB), whatever the device's time zone. When the station is quiet or closed, the 3D view opens with a peak-hour recording; one button shows real time. For a demo the clock can run faster or pause, and a tag always names the mode."
+      "id": "Simulasi mengikuti waktu nyata di Jakarta (WIB), apa pun zona waktu perangkatnya, juga saat stasiun sepi atau tutup. Di tampilan 3D, rekaman jam sibuk atau Car Free Day bisa dipilih. Untuk demo, jamnya bisa dipercepat atau dijeda; sebuah penanda selalu menyebut modenya.",
+      "en": "The simulation follows real time in Jakarta (WIB), whatever the device's time zone, also when the station is quiet or closed. The 3D view offers recordings of the peak hour and of a car-free Sunday. For a demo the clock can run faster or pause, and a tag always names the mode."
     },
     "story.clock.now": {
       "id": "Sekarang di Jakarta, dari jam perangkat ini",
