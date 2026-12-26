@@ -2754,9 +2754,10 @@ main > .form:not(.wide) {
   gap: var(--space-2);
 }
 
+/* With `auto` it is never narrower than twenty letters: with the largest text more than a phone has, by the widths that Linux and Android take. */
 .copy .input {
   flex: 1 1 260px;
-  width: auto;
+  width: 0;
 }
 
 html:not(.js) .copy > .btn {
