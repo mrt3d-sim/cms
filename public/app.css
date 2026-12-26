@@ -1429,6 +1429,11 @@ select.input {
   white-space: nowrap;
 }
 
+/* Larger or wider letters break into lines instead. */
+:root:is([data-text], [data-read]) .select-value {
+  white-space: normal;
+}
+
 .select-list {
   --row: 36px;
   position: absolute;
@@ -2074,6 +2079,10 @@ html.live .not-live {
   height: calc(1.25rem + 16px);
 }
 
+:root:is([data-text], [data-read]) .filter .select-button {
+  height: auto;
+}
+
 .filter option,
 .filter .select-option {
   min-width: 0;
@@ -2680,6 +2689,10 @@ details:not([open]) > .row-head > .menu-chevron {
   overflow-wrap: anywhere;
 }
 
+.facts .when {
+  white-space: normal;
+}
+
 .forms {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
@@ -2966,6 +2979,7 @@ html:not(.js) .copy > .btn {
   }
   .filter {
     flex: 1 1 40%;
+    min-width: 9.5rem;
   }
   /* Room for a whole code. */
   .filter:has(input[type="search"]) {
