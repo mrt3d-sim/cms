@@ -218,11 +218,11 @@
         "body": {
           "id": [
             {"type": "paragraph", "text": [{"text": "Sasarannya WCAG 2.2 tingkat AA, pedoman internasional untuk situs yang bisa dipakai semua orang. Ini tujuan, bukan pernyataan bahwa semuanya sudah terpenuhi: belum ada orang di luar proyek ini yang memeriksanya."}]},
-            {"type": "paragraph", "text": [{"text": "Terakhir diperiksa pada 25 Desember 2026."}]}
+            {"type": "paragraph", "text": [{"text": "Terakhir diperiksa pada 26 Desember 2026."}]}
           ],
           "en": [
             {"type": "paragraph", "text": [{"text": "The aim is WCAG 2.2, level AA, the international guidelines for sites that everybody can use. That is a goal, not a claim that everything meets it: nobody outside this project has checked it."}]},
-            {"type": "paragraph", "text": [{"text": "Last checked on 25 December 2026."}]}
+            {"type": "paragraph", "text": [{"text": "Last checked on 26 December 2026."}]}
           ]
         }
       },
