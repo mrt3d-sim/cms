@@ -138,7 +138,8 @@ fn matrix_view(matrix: &Matrix, user: &User, note: Note) -> AnyView {
             () => Some("read-only"),
         };
         view! {
-            <td>
+            // Whether the box is ticked is not read aloud, so its name would say nothing.
+            <td data-silent="">
                 <label>
                     <input
                         type="checkbox"

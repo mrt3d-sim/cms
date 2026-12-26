@@ -300,7 +300,7 @@ impl<R> Column<'_, R> {
             None => name,
         };
         if self.is_menu {
-            return view! { <th scope="col" class="more"><span class="sr-only">{name}</span></th> }
+            return view! { <th scope="col" class="more" data-silent=""><span class="sr-only">{name}</span></th> }
                 .into_any();
         }
         view! { <th scope="col" class:num=self.numeric aria-sort=order>{name}</th> }.into_any()

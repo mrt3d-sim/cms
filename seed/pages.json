@@ -150,10 +150,10 @@
         "title": {"id": "Atur tampilannya", "en": "Set it your way"},
         "body": {
           "id": [
-            {"type": "paragraph", "text": [{"text": "Pilihan ini berlaku di situs ini, di tampilan 3D, dan di dasbor. Panel yang sama ada di bagian atas setiap halamannya. Kontras dan gerakan yang sudah diatur di perangkat langsung diikuti."}]}
+            {"type": "paragraph", "text": [{"text": "Pilihan ini berlaku di situs ini, di tampilan 3D, di dasbor, di halaman masuk, dan di admin. Panel yang sama ada di bagian atas setiap halamannya, di tombol bergambar orang. Kontras dan gerakan yang sudah diatur di perangkat langsung diikuti."}]}
           ],
           "en": [
-            {"type": "paragraph", "text": [{"text": "These choices hold on this site, in the 3D view and in the dashboard. The same panel is at the top of each of their pages. The contrast and motion settings of your device are followed from the start."}]}
+            {"type": "paragraph", "text": [{"text": "These choices hold on this site, in the 3D view, in the dashboard, on the sign-in pages and in the admin. The same panel is at the top of each of their pages, under the button with a person on it. The contrast and motion settings of your device are followed from the start."}]}
           ]
         }
       },
@@ -166,10 +166,13 @@
               [{"text": "Semua tombol, tautan, dan menu bisa dipakai dengan keyboard, dan selalu terlihat mana yang sedang dipilih. Di tampilan 3D, kereta dan fasilitas dibuka dari daftar di panel stasiun."}],
               [{"text": "Kontras teks minimal 4,5:1 di tema terang dan gelap, dan minimal 7:1 dengan kontras tinggi."}],
               [{"text": "Teks bisa dibesarkan di panel. Pada zoom browser 200%, isi situs ini tetap utuh."}],
+              [{"text": "“Mudah dibaca” di panel melebarkan jarak antara huruf, kata, dan baris, tanpa huruf miring dan paling banyak 70 karakter per baris. Ini untuk disleksia dan siapa pun yang terbantu. Jenis hurufnya tetap: menurut "}, {"text": "sebuah penelitian", "href": "https://pubmed.ncbi.nlm.nih.gov/27194598/"}, {"text": ", yang membantu adalah jaraknya, bukan bentuk hurufnya."}],
+              [{"text": "“Bacakan” di panel membacakan isi halaman dengan suara dari browser. Bagian yang sedang dibaca ditandai, kecepatannya bisa dipilih, dan tombol Esc menghentikannya. Isian formulir, tombol, dan menu tidak dibacakan. “Bacakan” tidak menggantikan pembaca layar."}],
+              [{"text": "Untuk “Bacakan”, suara yang ada di perangkat dipakai lebih dulu. Jika browser hanya punya suara daring, panel memberi tahu bahwa teks halaman dikirim ke penyedia suaranya. Tanpa suara berbahasa Indonesia halaman tidak bisa dibacakan, dan panel mengatakannya."}],
               [{"text": "Gerakan berkurang jika perangkat memintanya atau jika dipilih di panel. Di tampilan 3D, mobil, sepeda motor, dan bus hilang, dan orang di jalan saat Car Free Day berdiri diam, tetapi kereta tetap bergerak. Untuk menghentikannya juga, pilih “Tampilan 3D sebagai teks”."}],
               [{"text": "Semua teksnya ada dalam bahasa Indonesia dan bahasa Inggris."}],
-              [{"text": "Tampilan 3D punya penjelasan dalam teks: lantai, kereta, kepadatan, fasilitas, dan gangguan. Bisa juga teks saja. Jika itu dipilih di sini sebelum tampilan 3D dibuka, model 3D-nya tidak diunduh."}],
-              [{"text": "Di tampilan 3D, kereta yang tiba atau berangkat dan gangguan baru diumumkan ke pembaca layar, paling sering sekali tiap 10 detik. Ini bisa dimatikan di panel di sana."}]
+              [{"text": "Tampilan 3D punya penjelasan dalam teks: lantai, kereta, kepadatan, fasilitas, dan gangguan. Itulah yang dibaca “Bacakan” di sana. Bisa juga teks saja. Jika itu dipilih di sini sebelum tampilan 3D dibuka, model 3D-nya tidak diunduh."}],
+              [{"text": "Di tampilan 3D, kereta yang tiba atau berangkat dan gangguan baru diumumkan ke pembaca layar, dan oleh “Bacakan” selama itu menyala, paling sering sekali tiap 10 detik. Ini bisa dimatikan di panel."}]
             ]}
           ],
           "en": [
@@ -178,10 +181,13 @@
               [{"text": "Every button, link and menu works with the keyboard, and you can always see where you are. In the 3D view, trains and facilities open from the lists in the station panel."}],
               [{"text": "Text has a contrast of at least 4.5:1 in the light and the dark theme, and at least 7:1 with high contrast."}],
               [{"text": "Text can be made larger in the panel. At a browser zoom of 200%, nothing on this site is cut off."}],
+              [{"text": "“Easier to read” in the panel puts more space between letters, words and lines, without italics and with at most 70 characters in a line. It is for dyslexia, and for anyone it helps. The font stays the same: according to "}, {"text": "a study", "href": "https://pubmed.ncbi.nlm.nih.gov/27194598/"}, {"text": ", the space helps, not the shape of the letters."}],
+              [{"text": "“Read aloud” in the panel reads the page aloud with a voice of the browser. The part that is read is marked, the speed can be chosen, and the Esc key stops it. Form fields, buttons and menus are left out. “Read aloud” does not replace a screen reader."}],
+              [{"text": "“Read aloud” uses a voice on your device first. If the browser only has an online voice, the panel says that the text of the page is sent to its provider. Without an English voice the page cannot be read aloud, and the panel says so."}],
               [{"text": "There is less motion when the device asks for it or when it is chosen in the panel. In the 3D view the cars, motorcycles and buses disappear and the people on the road on a car-free day stand still, but the trains still move. To stop that too, choose “3D view as text only”."}],
               [{"text": "Every text is there in Indonesian and in English."}],
-              [{"text": "The 3D view has a description in words: floors, trains, crowding, facilities and faults. It can also be words only. Choose that here before you open the 3D view, and the 3D model is not downloaded."}],
-              [{"text": "In the 3D view, trains that arrive or leave and new faults are announced to screen readers, at most once every 10 seconds. The panel there can turn this off."}]
+              [{"text": "The 3D view has a description in words: floors, trains, crowding, facilities and faults. That is what “Read aloud” reads there. The view can also be words only. Choose that here before you open the 3D view, and the 3D model is not downloaded."}],
+              [{"text": "In the 3D view, trains that arrive or leave and new faults are announced to screen readers, and by “Read aloud” while it is on, at most once every 10 seconds. The panel can turn this off."}]
             ]}
           ]
         }
@@ -191,22 +197,22 @@
         "body": {
           "id": [
             {"type": "list", "ordered": false, "items": [
-              [{"text": "Halaman masuk, admin, dan dokumentasi API belum punya panel ini dan belum mengikuti pilihannya."}],
+              [{"text": "Dokumentasi API belum punya panel ini dan belum mengikuti pilihannya."}],
               [{"text": "Belum ada rute tanpa tangga di tampilan 3D. Letak lift ke peron di model hanya perkiraan, jadi jangan memakai model ini untuk mencari jalan di stasiun aslinya."}],
               [{"text": "Jam, kereta, lalu lintas, orang di jalan saat Car Free Day, dan angka terus bergerak sendiri, dan tampilan 3D belum punya tombol jeda. Di tampilan teks, kata dan angkanya juga terus berubah."}],
               [{"text": "Di ponsel, memperbesar dan menggeser tampilan 3D perlu dua jari, dan belum ada tombolnya. Dengan satu jari, menu “Tampilan” membawa ke tempat-tempat utama."}],
-              [{"text": "Teks di dalam diagram arsitektur di halaman utama dan di dalam grafik okupansi jalur di tampilan 3D tidak ikut membesar. Daftar di bawah diagram ikut."}],
+              [{"text": "Teks di dalam diagram arsitektur di halaman utama dan di dalam grafik okupansi jalur di tampilan 3D tidak ikut membesar. Daftar di bawah diagram ikut. “Mudah dibaca” tidak mengubah teks di dalam diagram dan grafik."}],
               [{"text": "Belum pernah diuji dengan pembaca layar sungguhan, dan belum pernah dicoba oleh orang yang memakainya setiap hari."}],
               [{"text": "Pemeriksaan otomatis (dengan alat bernama axe) hanya menemukan sebagian masalah. Apakah sebuah penjelasan mudah dipahami, hanya orang yang bisa menilai."}]
             ]}
           ],
           "en": [
             {"type": "list", "ordered": false, "items": [
-              [{"text": "The sign-in pages, the admin and the API docs do not have this panel yet and do not follow its choices."}],
+              [{"text": "The API docs do not have this panel yet and do not follow its choices."}],
               [{"text": "There is no step-free route in the 3D view yet. The place of the lift to the platform in the model is an estimate, so do not use the model to find your way in the real station."}],
               [{"text": "The clock, the trains, the traffic, the people on the road on a car-free day and the figures keep moving by themselves, and the 3D view has no pause button yet. In the text view the words and figures keep changing too."}],
               [{"text": "On a phone, zooming and moving the 3D view takes two fingers, and there are no buttons for it yet. With one finger, the menu “Views” leads to the main places."}],
-              [{"text": "The text inside the architecture diagram on the home page and inside the track occupancy graph in the 3D view does not grow with the rest. The list below the diagram does."}],
+              [{"text": "The text inside the architecture diagram on the home page and inside the track occupancy graph in the 3D view does not grow with the rest. The list below the diagram does. “Easier to read” does not change the text inside diagrams and graphs."}],
               [{"text": "It has not been tested with a real screen reader yet, and nobody who uses one every day has tried it."}],
               [{"text": "The automatic check (with the tool axe) finds only some of the problems. Whether a description is easy to understand is something only people can judge."}]
             ]}

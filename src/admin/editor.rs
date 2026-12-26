@@ -221,7 +221,8 @@ fn notice_view(of: Notice, document: &str, rev: i32, last: Option<&Revision>) ->
             };
             view! {
                 {notice("crit", title, body)}
-                <section class="card" id="differences">
+                // Half of it is what somebody typed, and that is never read aloud.
+                <section class="card" id="differences" data-silent="">
                     {changes::list(differences, &theirs, &t("editor.conflict.mine"))}
                 </section>
             }

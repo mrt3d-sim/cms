@@ -1,6 +1,8 @@
 import { defineConfig } from '@playwright/test';
 
 const EDITOR = '**/editor.spec.ts';
+/** Sets its own widths. */
+const A11Y = '**/a11y.spec.ts';
 const viewports = { laptop: [1280, 800], desktop: [1440, 900], phone: [390, 844] } as const;
 
 export default defineConfig({
@@ -14,7 +16,7 @@ export default defineConfig({
   projects: [
     ...Object.entries(viewports).map(([name, [width, height]]) => ({
       name,
-      testIgnore: EDITOR,
+      testIgnore: name === 'laptop' ? EDITOR : [EDITOR, A11Y],
       use: { browserName: 'chromium' as const, viewport: { width, height } },
     })),
     // The only part that writes what a browser writes elsewhere, so it runs in a second one; its pictures are in `pictures/`.

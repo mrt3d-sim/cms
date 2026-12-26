@@ -429,10 +429,9 @@ fn text_of(field: &HtmlElement) -> String {
         .unwrap_or_default()
 }
 
-/// Decision 144: a theme change fades over 200 ms (app.css), and is immediate with reduced motion.
+/// Decision 144: a theme change fades over 200 ms (app.css), and is immediate with less motion.
 fn cross_fade(change: impl FnOnce() + 'static) {
-    let still = window().match_media("(prefers-reduced-motion: reduce)");
-    let still = matches!(still, Ok(Some(query)) if query.matches());
+    let still = root().has_attribute("data-motion");
     // Not every browser has it.
     let start = js_sys::Reflect::get(&document(), &JsValue::from("startViewTransition"));
     match start.map(JsCast::dyn_into::<js_sys::Function>) {
