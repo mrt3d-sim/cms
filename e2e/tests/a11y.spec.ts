@@ -214,19 +214,23 @@ test('an online voice reads nothing, because pages here show data of visitors: a
 });
 
 for (const lang of ['id', 'en'] as const) {
-  test(`320 px and the largest text: the header keeps every control and its 44 px, in the order of all apps (${lang})`, async ({ cms }) => {
-    const page = await open(cms, '/admin/content', `lang=${lang}&text=larger&read=easy`);
+  test(`320 px, also with the largest text: the header keeps every control and its 44 px, in the order of all apps (${lang})`, async ({ cms }) => {
+    const page = await open(cms, '/admin/content');
     await page.setViewportSize({ width: 320, height: 640 });
-    const row = await page.locator('.header').evaluate((header) => {
-      let before = 0;
-      return [...header.querySelectorAll('.brand > a, .header-control')].filter((control) => control.checkVisibility()).map((control) => {
-        const { left, right, width, height } = control.getBoundingClientRect();
-        const fits = left >= before && right <= innerWidth && width >= 44 && height >= 44;
-        before = right;
-        return `${control.classList[control.classList.length - 1] ?? 'mark'} ${fits}`;
+    for (const prefs of [`lang=${lang}`, `lang=${lang}&text=larger&read=easy`]) {
+      await share(page, cms, prefs);
+      await page.evaluate(() => dispatchEvent(new Event('focus')));
+      const row = await page.locator('.header').evaluate((header) => {
+        let before = 0;
+        return [...header.querySelectorAll('.brand > a, .header-control')].filter((control) => control.checkVisibility()).map((control) => {
+          const { left, right, width, height } = control.getBoundingClientRect();
+          const fits = left >= before && right <= innerWidth && width >= 44 && height >= 44;
+          before = right;
+          return `${control.classList[control.classList.length - 1] ?? 'mark'} ${fits}`;
+        });
       });
-    });
-    expect(row).toEqual(['mark true', 'brand-name true', 'a11y-button true', 'header-toggle true', 'account-button true']);
+      expect(row, prefs).toEqual(['mark true', 'brand-name true', 'a11y-button true', 'header-toggle true', 'account-button true']);
+    }
     await openTools(page);
     for (const menu of ['lang', 'theme']) await page.locator(`.${menu}-button`).click();
     expect(await page.evaluate(lost, '.header')).toEqual([]);

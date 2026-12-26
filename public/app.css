@@ -2888,6 +2888,7 @@ html:not(.js) .copy > .btn {
   .filter .input {
     height: var(--target-min);
   }
+  .brand a,
   .sizes a,
   .header-control,
   .header-control.account-button {
