@@ -12,8 +12,10 @@ import {
   field,
   fillSignIn,
   hydrated,
+  lost,
   openTools,
   pick,
+  share,
   shared,
   test,
   userPath,
@@ -100,9 +102,16 @@ async function everyPage(page: Page, cms: Cms, look: (name: string) => Promise<v
   await look('an audit event');
 }
 
+/** Accessibility choices for the open page, as if made in another tab. */
+async function choose(page: Page, cms: Cms, value: string): Promise<void> {
+  await share(page, cms, value);
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+}
+
 for (const lang of ['id', 'en'] as const) {
-  test(`the disclaimer is one line in sight on every page, and nothing is too wide (${lang})`, async ({ page, cms }) => {
-    test.slow();
+  test(`the disclaimer is one line in sight on every page, and nothing is too wide, or lost with the largest text (${lang})`, async ({ page, cms }) => {
+    test.setTimeout(180_000);
+    const own = page.viewportSize()!;
     await page.addInitScript((l) => localStorage.setItem('lang', l), lang);
     await everyPage(page, cms, async (name) => {
       const bar = page.getByTestId('disclaimer');
@@ -122,14 +131,23 @@ for (const lang of ['id', 'en'] as const) {
         };
       });
       expect(found, name).toEqual({ bottom: 0, height: 32, onTop: true, fits: true, tooWide: 0 });
+
+      await choose(page, cms, `lang=${lang}&text=larger&read=easy`);
+      for (const size of [own, { width: 640, height: 400 }, { width: 320, height: 640 }]) {
+        await page.setViewportSize(size);
+        expect(await page.evaluate(lost, 'body'), `${name} with the largest text, ${size.width} px`).toEqual([]);
+        await expect(bar).toBeInViewport({ ratio: 1 });
+      }
+      await page.setViewportSize(own);
+      await choose(page, cms, `lang=${lang}`);
     });
   });
 }
 
 for (const theme of ['light', 'dark'] as const) {
   test(`axe finds nothing serious on any page (${theme})`, async ({ page, cms }) => {
-    // Some 45 pages, each read by axe: on a busy machine far more than `slow` allows.
-    test.setTimeout(300_000);
+    // Some 45 pages, each read by axe twice: on a busy machine far more than `slow` allows.
+    test.setTimeout(450_000);
     await page.addInitScript((t) => localStorage.setItem('theme', t), theme);
     const check = async (name: string): Promise<void> => {
       // A menu that fades in has too little contrast for a moment.
@@ -139,14 +157,25 @@ for (const theme of ['light', 'dark'] as const) {
         return all.filter(forever).length;
       });
       expect(endless, name).toBe(0);
-      const { violations } = await new AxeBuilder({ page }).analyze();
+      const axe = new AxeBuilder({ page });
+      // With high contrast every text needs 7:1; the rest is as without it.
+      if (await page.locator('html').getAttribute('data-contrast')) axe.withRules(['color-contrast-enhanced']);
+      const { violations } = await axe.analyze();
       const serious = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
       const found = serious.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
       expect(found, name).toEqual([]);
     };
-    await everyPage(page, cms, check);
+    const both = async (name: string): Promise<void> => {
+      await check(name);
+      await choose(page, cms, `theme=${theme}&contrast=more`);
+      await check(`${name}, high contrast`);
+      await choose(page, cms, `theme=${theme}`);
+    };
+    await everyPage(page, cms, both);
     await page.goto('/admin');
     await hydrated(page);
+    await page.locator('.a11y-button').click();
+    await both('open accessibility panel');
     await openTools(page);
     await page.locator('.theme-button').click();
     await check('open menu');

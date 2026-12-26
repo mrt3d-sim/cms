@@ -173,9 +173,32 @@ export async function pick(page: Page, menu: 'lang' | 'theme', item: string): Pr
   await expect(page.locator(`.${menu}-button`)).toHaveAttribute('aria-expanded', 'false');
 }
 
-/** The cookie with language and theme that all apps share (decision 580). */
+/** The cookie with the choices that all apps share (decision 580). */
 export const shared = async (page: Page): Promise<string | undefined> =>
   (await page.context().cookies()).find((cookie) => cookie.name === 'mrt3d_prefs')?.value;
+export const share = (page: Page, cms: Cms, value: string): Promise<void> =>
+  page.context().addCookies([{ name: 'mrt3d_prefs', value, url: cms.origin }]);
+
+/** What somebody cannot read: text outside of the window or of the control that it stands in. Runs in the page. */
+export const lost = (within: string): string[] => {
+  const found = document.documentElement.scrollWidth > innerWidth ? ['the page is too wide'] : [];
+  for (const root of document.querySelectorAll(within)) {
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) {
+      const [text, parent] = [walk.currentNode, walk.currentNode.parentElement!];
+      if (!text.nodeValue!.trim() || !parent.checkVisibility() || parent.closest('svg, .tip, .sr-only, .skip-link, textarea, .table-scroll')) continue;
+      // Below 600 px the names of the choices in the header show, else they are for screen readers.
+      if (innerWidth >= 600 && parent.closest('.tool-label, .control-label')) continue;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const box = (parent.closest('.btn, .chip, .disclaimer, .rail-item, .header-control, .menu') ?? document.body).getBoundingClientRect();
+      for (const { left, right, top, bottom } of range.getClientRects()) {
+        if (left < box.left - 1 || right > box.right + 1 || top < box.top - 1 || bottom > box.bottom + 1) found.push(text.nodeValue!.trim());
+      }
+    }
+  }
+  return found;
+};
 
 export const HERO = '/admin/content/hero';
 export const ABOUT = '/admin/content/page.about';
