@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import type { Locator } from '@playwright/test';
+import type { BrowserContextOptions, Locator } from '@playwright/test';
 import { ABOUT, type Cms, expect, test } from '../cms.ts';
 
 // CMS-17. The editor does itself what a browser does for a textarea, and every browser asks for it in its own way: this
@@ -11,8 +11,8 @@ const [HOME, END, DELETE_WORD] =
   process.platform === 'darwin' ? ['Meta+ArrowLeft', 'Meta+ArrowRight', 'Alt+Backspace'] : ['Home', 'End', 'Control+Backspace'];
 
 /** The introduction of the about page in Indonesian, once its editor runs. */
-async function open(cms: Cms) {
-  const page = await cms.signIn('owner');
+async function open(cms: Cms, options?: BrowserContextOptions) {
+  const page = await cms.signIn('owner', options);
   await page.goto(EDIT);
   const text = page.locator('.rich-edit[id="intro.id"]');
   await expect(text).toBeVisible();
@@ -476,4 +476,16 @@ test('light, dark and on a phone: nothing serious for axe, nothing too wide, and
   await type(' di sini');
   expect(await isSeen(text.getByText('Baris 20 di sini'))).toBe(true);
   await look('phone-wide');
+});
+
+test('on a tablet held sideways every button is inside the toolbar', async ({ cms }) => {
+  const { box, tool } = await open(cms, { viewport: { width: 1024, height: 768 }, isMobile: true, hasTouch: true });
+  const right = (one: Locator): Promise<number> => one.evaluate((element) => element.getBoundingClientRect().right);
+  expect(await right(tool('Ulangi'))).toBeLessThanOrEqual(await right(box.getByRole('toolbar')));
+});
+
+// Safari takes a legend out of a grid, so the fields stood in the column of the name, 128 px wide each.
+test('in a wide window both languages share the room beside the name of their text', async ({ cms }) => {
+  const { box } = await open(cms, { viewport: { width: 1440, height: 900 } });
+  expect((await box.boundingBox())?.width).toBeGreaterThan(400);
 });

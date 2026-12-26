@@ -1246,6 +1246,8 @@ label {
 
 .counted {
   position: relative;
+  /* Or a plain field is as wide as the longest address in its text. */
+  min-width: 0;
 }
 
 /* At the end of the row with the label. */
@@ -2114,6 +2116,7 @@ details.card > .problems {
 
 .rich-tools {
   display: flex;
+  flex-wrap: wrap;
   padding: 2px;
 }
 
@@ -2247,15 +2250,15 @@ details.card > .problems {
   max-width: calc(80ch + 22px);
 }
 
+/* No grid here: in one, Safari lets no legend float, and gives the fields its column. */
 @media (width >= 1400px) {
-  .texts > .text {
-    display: grid;
-    grid-template-columns: minmax(200px, 280px) minmax(0, 1fr);
-    gap: var(--space-5);
-  }
   .texts > .text legend {
-    width: auto;
+    width: 280px;
     margin: 0;
+  }
+  .texts > .text .pair {
+    clear: none;
+    margin-left: calc(280px + var(--space-5));
   }
 }
 

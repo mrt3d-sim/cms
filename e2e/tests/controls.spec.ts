@@ -296,6 +296,14 @@ test('at 200 % zoom nothing is cut off', async ({ cms }, info) => {
   await expect(page.getByRole('option').last()).toBeInViewport({ ratio: 1 });
 });
 
+test('at 200 % zoom the Markdown fields fit too, which show until the scripts run', async ({ cms }, info) => {
+  test.skip(info.project.name !== 'desktop', 'sets its own width');
+  const page = await cms.signIn('owner', { javaScriptEnabled: false, viewport: { width: 640, height: 400 } });
+  await page.goto('/admin/content/page.about/edit');
+  await expect(page.locator('textarea').first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+});
+
 test('reduced motion: nothing moves', async ({ cms }) => {
   const page = await cms.signIn('owner', { reducedMotion: 'reduce' });
   await open(page, `${HERO}/edit`);

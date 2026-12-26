@@ -46,28 +46,28 @@
           "id": [
             {"type": "paragraph", "text": [{"text": "Pada 24 Desember 2026 model ini dibandingkan dengan peta dan foto publik. Sejak itu banyak yang sudah diperbaiki. Ini kesalahan terbesar yang masih ada."}]},
             {"type": "list", "ordered": false, "items": [
-              [{"text": "Musala dan pos kesehatan hanya berupa pintu dengan tanda, tanpa ruangan di baliknya. Jumlah gerbang tiket, jarak antarpilar, dan letak toko serta lift ke peron adalah perkiraan dari foto dan denah publik. Tangga dari peron kira-kira 4 sampai 5 meter lebih panjang dari aslinya, karena jarak antarlantai di model 8 meter."}],
+              [{"text": "Musala dan pos kesehatan hanya berupa pintu dengan tanda, tanpa ruangan di baliknya. Jumlah gerbang tiket, jarak antarpilar, serta letak toko dan lift ke peron adalah perkiraan dari peta, foto, dan denah publik. Rupa dinding di samping tangga peron hanya dugaan. Tangga dari peron kira-kira 3 sampai 5 meter lebih panjang daripada di peta publik. Tangga dan eskalator di bagian selatan peron berada 7 sampai 11 meter lebih ke selatan daripada di peta itu."}],
               [{"text": "Di Pintu masuk B, tangga dan eskalatornya lurus, padahal yang asli berbalik arah di tengah. Di pintu masuk lain, tangga ke jalan sedikit lebih panjang dari aslinya."}]
             ]},
             {"type": "paragraph", "text": [{"text": "Yang ini sengaja berbeda:"}]},
             {"type": "list", "ordered": false, "items": [
               [{"text": "Patung Selamat Datang tidak dibuat, karena itu karya seni yang dilindungi. Di tempatnya berdiri sebuah tiang polos."}],
               [{"text": "Nama gedung ditulis sebagai teks biasa. Tidak ada logo, warna merek, atau nama sponsor."}],
-              [{"text": "Orang di model berdiri diam. Mobil dan bus yang lewat hanya hiasan, bukan lalu lintas yang sebenarnya."}],
+              [{"text": "Orang di stasiun dan di Pintu masuk A berdiri diam. Mobil, sepeda motor, dan bus yang lewat, serta orang di jalan saat Car Free Day, hanya hiasan, bukan lalu lintas yang sebenarnya."}],
               [{"text": "Kereta mengikuti jadwal publik. Jumlah penumpang, keterlambatan, dan gangguan dibuat oleh simulator."}]
             ]}
           ],
           "en": [
             {"type": "paragraph", "text": [{"text": "On 24 December 2026 the model was compared with public maps and photos. Much has been fixed since then. These are the largest mistakes that remain."}]},
             {"type": "list", "ordered": false, "items": [
-              [{"text": "The prayer room and the health post are only doors with a sign, without rooms behind them. The number of ticket gates, the distance between the columns and the places of the shops and of the lift to the platform are estimates from public photos and plans. The stairs from the platform are about 4 to 5 metres longer than the real ones, because the floors of the model are 8 metres apart."}],
+              [{"text": "The prayer room and the health post are only doors with a sign, without rooms behind them. The number of ticket gates, the distance between the columns, and the places of the shops and of the lift to the platform are estimates from public maps, photos and plans. What the walls beside the platform stairs look like is only a guess. The stairs from the platform are about 3 to 5 metres longer than on the public map. The stair and the escalator in the south part of the platform stand 7 to 11 metres farther south than on that map."}],
               [{"text": "At Entrance B the stair and the escalator run in one straight line, but the real ones turn back half way. At the other entrances the stairs to the street are a little longer than the real ones."}]
             ]},
             {"type": "paragraph", "text": [{"text": "These differ on purpose:"}]},
             {"type": "list", "ordered": false, "items": [
               [{"text": "The Selamat Datang statue is left out, because it is a protected work of art. A plain column stands in its place."}],
               [{"text": "The buildings carry their names as plain text. There are no logos, brand colours or names of sponsors."}],
-              [{"text": "The people in the model stand still. The cars and buses that drive by are only decoration, not real traffic."}],
+              [{"text": "The people in the station and at Entrance A stand still. The cars, motorcycles and buses that drive by, and the people on the road on a car-free day, are only decoration, not real traffic."}],
               [{"text": "The trains follow the public timetable. Passenger numbers, delays and faults are made up by the simulator."}]
             ]}
           ]
@@ -78,7 +78,7 @@
         "body": {
           "id": [
             {"type": "list", "ordered": false, "items": [
-              [{"text": "Jalan, gedung, dan pohon di sekitar stasiun, serta letak pintu masuk dan lift dari jalan, berasal dari OpenStreetMap, dengan lisensi ODbL: "}, {"text": "© OpenStreetMap contributors", "href": "https://www.openstreetmap.org/copyright"}, {"text": "."}],
+              [{"text": "Jalan, gedung, dan pohon di sekitar stasiun, serta letak pintu masuk dan lift dari jalan, berasal dari OpenStreetMap. Panjang lantai tiket, serta letak tangga, eskalator, dan lift di antara lantai tiket dan peron, juga didasarkan pada peta itu. Lisensinya ODbL: "}, {"text": "© OpenStreetMap contributors", "href": "https://www.openstreetmap.org/copyright"}, {"text": "."}],
               [{"text": "Stasiunnya dibuat dengan skrip Blender, dan jalan di sekitarnya dengan kode tampilan 3D, dengan foto publik sebagai acuan. Beberapa benda, seperti bangku dan mesin tiket, dan figur orang dibuat dengan AI (Tripo3D) menurut ketentuan layanannya."}],
               [{"text": "Kode: MIT. Dokumen, gambar, dan model 3D buatan proyek ini: CC BY 4.0. "}, {"text": "Repositorinya di GitHub", "href": "https://github.com/mrt3d-sim"}, {"text": "."}],
               [{"text": "Huruf Archivo dan Sometype Mono: SIL Open Font License 1.1."}],
@@ -88,7 +88,7 @@
           ],
           "en": [
             {"type": "list", "ordered": false, "items": [
-              [{"text": "The streets, buildings and trees around the station, and the places of the entrances and of the lifts from the street, are from OpenStreetMap, under the ODbL: "}, {"text": "© OpenStreetMap contributors", "href": "https://www.openstreetmap.org/copyright"}, {"text": "."}],
+              [{"text": "The streets, buildings and trees around the station, and the places of the entrances and of the lifts from the street, are from OpenStreetMap. The length of the ticket hall, and the places of the stairs, escalators and lift between it and the platform, are based on that map too. Its licence is the ODbL: "}, {"text": "© OpenStreetMap contributors", "href": "https://www.openstreetmap.org/copyright"}, {"text": "."}],
               [{"text": "The station is made by Blender scripts, and the streets by the code of the 3D view, with public photos as a guide. Some objects, such as the benches and the ticket machines, and the figures of people were made with AI (Tripo3D) under its terms of use."}],
               [{"text": "Code: MIT. Docs, pictures and the 3D models of this project: CC BY 4.0. "}, {"text": "The repositories on GitHub", "href": "https://github.com/mrt3d-sim"}, {"text": "."}],
               [{"text": "The fonts Archivo and Sometype Mono: SIL Open Font License 1.1."}],
@@ -103,7 +103,7 @@
         "body": {
           "id": [
             {"type": "list", "ordered": false, "items": [
-              [{"text": "26 Des 2026", "bold": true}, {"text": " Bagian dalam stasiun dibuat ulang mengikuti foto dan denah publik: lantai tiket dan peron kini kira-kira sepanjang aslinya, dengan pilar, langit-langit lengkung, dan loket di tengah deretan gerbang tiket. Tangga utara dan lift ke peron dipindahkan. Rambu kini menunjukkan arah ke kedua lift menuju jalan. Kamera berhenti sebelum menembus dinding, menu tampilan muat di jendela kecil, dan garis putih di sudut ruangan hilang."}],
+              [{"text": "26 Des 2026", "bold": true}, {"text": " Bagian dalam stasiun dibuat ulang mengikuti peta, foto, dan denah publik: lantai tiket dan peron kini kira-kira sepanjang aslinya, dengan pilar, langit-langit lengkung, dan loket di tengah setiap deretan gerbang tiket. Tangga utara dan lift ke peron dipindahkan. Di kedua sisi tangga dan eskalator dari peron kini berdiri dinding, dan dinding bercermin, yang tidak ada di stasiun aslinya, sudah hilang. Rambu kini menunjukkan arah ke kedua lift menuju jalan. Kamera berhenti sebelum menembus dinding saat diputar dengan tombol, menu tampilan muat di jendela kecil, dan garis putih di sudut ruangan hilang. Di luar ada rak sepeda kedua di dekat Pintu masuk A, sepeda motor ikut lewat, dan setiap Minggu pukul 05.30 sampai 10.00 WIB jalannya bebas mobil dan motor seperti pada Car Free Day di Jakarta ("}, {"text": "berita RRI", "href": "https://rri.co.id/nasional/2474707/jam-cfd-jakarta-berubah-catat-jadwal-terbaru-hbkb-per-7-juni-2026"}, {"text": "). Tampilan 3D kini dibuka dalam waktu nyata pada jam berapa pun; rekaman jam sibuk dan Car Free Day bisa dipilih. Sinematik bundaran berangkat dari tempat Anda melihat, lalu kembali ke sana."}],
               [{"text": "25 Des 2026", "bold": true}, {"text": " Pintu masuk B, E, dan F serta kedua lift dari jalan dipindahkan mengikuti peta publik, dan Pintu masuk B kini selebar aslinya. Di Pintu masuk A, eskalator dan tangganya tidak lagi tertukar. Satu tangga dari peron kini naik ke arah yang benar. Mobil dan bus lewat di jalan. Halaman utama kini menampilkan teknologi yang dipakai. Formulir masukan dan bagian bawah setiap halaman dibuat ulang."}],
               [{"text": "24 Des 2026", "bold": true}, {"text": " Jalan di sekitar stasiun untuk semua pengunjung. Jalur bus, halte, gedung, dan atap pintu masuk kini mengikuti peta dan foto publik. Pintu masuk A, C, dan D dipindahkan mengikuti peta publik. Panel aksesibilitas, halaman masukan, sinematik bundaran, dan halaman ini."}],
               [{"text": "23 Des 2026", "bold": true}, {"text": " Pemilih lantai, dan alamat sendiri untuk halaman utama berbahasa Inggris. Timur dan barat stasiun, yang tertukar, diperbaiki."}],
@@ -117,7 +117,7 @@
           ],
           "en": [
             {"type": "list", "ordered": false, "items": [
-              [{"text": "26 Dec 2026", "bold": true}, {"text": " The inside of the station was rebuilt after public photos and plans: the hall and the platform are now about as long as the real ones, with columns, vaulted ceilings and a ticket office in the middle of each row of ticket gates. The north stair and the lift to the platform moved. Signs now lead to both lifts to the street. The camera stops before it goes through a wall, the views menu fits into small windows, and the white lines in the corners of rooms are gone."}],
+              [{"text": "26 Dec 2026", "bold": true}, {"text": " The inside of the station was rebuilt after public maps, photos and plans: the ticket hall and the platform are now about as long as the real ones, with columns, vaulted ceilings and a ticket office in the middle of each row of ticket gates. The north stair and the lift to the platform moved. Walls now stand on both sides of the stairs and escalators from the platform, and the wall with mirrors, which the real station does not have, is gone. Signs now lead to both lifts to the street. The camera stops before it goes through a wall when you turn it with the buttons, the views menu fits into small windows, and the white lines in the corners of rooms are gone. Outside there is a second bicycle rack near Entrance A, motorcycles drive by, and every Sunday from 05:30 to 10:00, Jakarta time, the road is closed to cars and motorcycles, as on the car-free day in Jakarta ("}, {"text": "news by RRI, in Indonesian", "href": "https://rri.co.id/nasional/2474707/jam-cfd-jakarta-berubah-catat-jadwal-terbaru-hbkb-per-7-juni-2026"}, {"text": "). The 3D view now opens in real time at any hour; recordings of the peak hour and of a car-free Sunday are a choice. The cinematic shot of the roundabout starts from where you are looking, and brings you back there."}],
               [{"text": "25 Dec 2026", "bold": true}, {"text": " Entrances B, E and F and both lifts from the street moved, following the public map, and Entrance B is now as wide as the real one. At Entrance A the escalator and the stair are no longer swapped. One of the stairs from the platform now goes up the right way. Cars and buses drive in the streets. The home page now shows what this is built with. The feedback form and the bottom of every page were redone."}],
               [{"text": "24 Dec 2026", "bold": true}, {"text": " The streets around the station for everybody. The bus lanes, the bus station, the buildings and the roofs of the entrances now follow public maps and photos. Entrances A, C and D moved, following the public map. An accessibility panel, a feedback page, a cinematic shot of the roundabout and this page."}],
               [{"text": "23 Dec 2026", "bold": true}, {"text": " Floor switch, and an address of its own for the home page in English. East and west of the station, which were swapped, were put right."}],
@@ -166,7 +166,7 @@
               [{"text": "Semua tombol, tautan, dan menu bisa dipakai dengan keyboard, dan selalu terlihat mana yang sedang dipilih. Di tampilan 3D, kereta dan fasilitas dibuka dari daftar di panel stasiun."}],
               [{"text": "Kontras teks minimal 4,5:1 di tema terang dan gelap, dan minimal 7:1 dengan kontras tinggi."}],
               [{"text": "Teks bisa dibesarkan di panel. Pada zoom browser 200%, isi situs ini tetap utuh."}],
-              [{"text": "Gerakan berkurang jika perangkat memintanya atau jika dipilih di panel. Di tampilan 3D, mobil dan bus hilang, tetapi kereta tetap bergerak. Untuk menghentikannya juga, pilih “Tampilan 3D sebagai teks”."}],
+              [{"text": "Gerakan berkurang jika perangkat memintanya atau jika dipilih di panel. Di tampilan 3D, mobil, sepeda motor, dan bus hilang, dan orang di jalan saat Car Free Day berdiri diam, tetapi kereta tetap bergerak. Untuk menghentikannya juga, pilih “Tampilan 3D sebagai teks”."}],
               [{"text": "Semua teksnya ada dalam bahasa Indonesia dan bahasa Inggris."}],
               [{"text": "Tampilan 3D punya penjelasan dalam teks: lantai, kereta, kepadatan, fasilitas, dan gangguan. Bisa juga teks saja. Jika itu dipilih di sini sebelum tampilan 3D dibuka, model 3D-nya tidak diunduh."}],
               [{"text": "Di tampilan 3D, kereta yang tiba atau berangkat dan gangguan baru diumumkan ke pembaca layar, paling sering sekali tiap 10 detik. Ini bisa dimatikan di panel di sana."}]
@@ -178,7 +178,7 @@
               [{"text": "Every button, link and menu works with the keyboard, and you can always see where you are. In the 3D view, trains and facilities open from the lists in the station panel."}],
               [{"text": "Text has a contrast of at least 4.5:1 in the light and the dark theme, and at least 7:1 with high contrast."}],
               [{"text": "Text can be made larger in the panel. At a browser zoom of 200%, nothing on this site is cut off."}],
-              [{"text": "There is less motion when the device asks for it or when it is chosen in the panel. In the 3D view the cars and buses disappear, but the trains still move. To stop that too, choose “3D view as text only”."}],
+              [{"text": "There is less motion when the device asks for it or when it is chosen in the panel. In the 3D view the cars, motorcycles and buses disappear and the people on the road on a car-free day stand still, but the trains still move. To stop that too, choose “3D view as text only”."}],
               [{"text": "Every text is there in Indonesian and in English."}],
               [{"text": "The 3D view has a description in words: floors, trains, crowding, facilities and faults. It can also be words only. Choose that here before you open the 3D view, and the 3D model is not downloaded."}],
               [{"text": "In the 3D view, trains that arrive or leave and new faults are announced to screen readers, at most once every 10 seconds. The panel there can turn this off."}]
@@ -193,7 +193,7 @@
             {"type": "list", "ordered": false, "items": [
               [{"text": "Halaman masuk, admin, dan dokumentasi API belum punya panel ini dan belum mengikuti pilihannya."}],
               [{"text": "Belum ada rute tanpa tangga di tampilan 3D. Letak lift ke peron di model hanya perkiraan, jadi jangan memakai model ini untuk mencari jalan di stasiun aslinya."}],
-              [{"text": "Jam, kereta, mobil, bus, dan angka terus berjalan sendiri, dan tampilan 3D belum punya tombol jeda. Di tampilan teks, kata dan angkanya juga terus berubah."}],
+              [{"text": "Jam, kereta, lalu lintas, orang di jalan saat Car Free Day, dan angka terus bergerak sendiri, dan tampilan 3D belum punya tombol jeda. Di tampilan teks, kata dan angkanya juga terus berubah."}],
               [{"text": "Di ponsel, memperbesar dan menggeser tampilan 3D perlu dua jari, dan belum ada tombolnya. Dengan satu jari, menu “Tampilan” membawa ke tempat-tempat utama."}],
               [{"text": "Teks di dalam diagram arsitektur di halaman utama dan di dalam grafik okupansi jalur di tampilan 3D tidak ikut membesar. Daftar di bawah diagram ikut."}],
               [{"text": "Belum pernah diuji dengan pembaca layar sungguhan, dan belum pernah dicoba oleh orang yang memakainya setiap hari."}],
@@ -204,7 +204,7 @@
             {"type": "list", "ordered": false, "items": [
               [{"text": "The sign-in pages, the admin and the API docs do not have this panel yet and do not follow its choices."}],
               [{"text": "There is no step-free route in the 3D view yet. The place of the lift to the platform in the model is an estimate, so do not use the model to find your way in the real station."}],
-              [{"text": "The clock, the trains, the cars, the buses and the figures keep running by themselves, and the 3D view has no pause button yet. In the text view the words and figures keep changing too."}],
+              [{"text": "The clock, the trains, the traffic, the people on the road on a car-free day and the figures keep moving by themselves, and the 3D view has no pause button yet. In the text view the words and figures keep changing too."}],
               [{"text": "On a phone, zooming and moving the 3D view takes two fingers, and there are no buttons for it yet. With one finger, the menu “Views” leads to the main places."}],
               [{"text": "The text inside the architecture diagram on the home page and inside the track occupancy graph in the 3D view does not grow with the rest. The list below the diagram does."}],
               [{"text": "It has not been tested with a real screen reader yet, and nobody who uses one every day has tried it."}],
@@ -218,11 +218,11 @@
         "body": {
           "id": [
             {"type": "paragraph", "text": [{"text": "Sasarannya WCAG 2.2 tingkat AA, pedoman internasional untuk situs yang bisa dipakai semua orang. Ini tujuan, bukan pernyataan bahwa semuanya sudah terpenuhi: belum ada orang di luar proyek ini yang memeriksanya."}]},
-            {"type": "paragraph", "text": [{"text": "Terakhir diperiksa pada 25 Desember 2026."}]}
+            {"type": "paragraph", "text": [{"text": "Terakhir diperiksa pada 26 Desember 2026."}]}
           ],
           "en": [
             {"type": "paragraph", "text": [{"text": "The aim is WCAG 2.2, level AA, the international guidelines for sites that everybody can use. That is a goal, not a claim that everything meets it: nobody outside this project has checked it."}]},
-            {"type": "paragraph", "text": [{"text": "Last checked on 25 December 2026."}]}
+            {"type": "paragraph", "text": [{"text": "Last checked on 26 December 2026."}]}
           ]
         }
       },
