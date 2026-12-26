@@ -208,8 +208,8 @@ docker exec -it cms-demo /cms fresh
 - The landing page does not change: `web` compares the bytes, not the number. The messages of old commits in `web` keep their numbers.
 - A second run says that there is nothing to empty.
 - It makes no backup. In the hosted stack, `make cms-fresh` in `deploy/` of `platform` makes one first and checks the result.
-- Load every admin page that is open again. The revision numbers start again at 1, so a form from before that had revision 1 would be
-  accepted, with its old text.
+- Load every admin page that is open again. The revision numbers start again at 1, so a form from before is accepted without a warning
+  as soon as its document has that number again, with its old text.
 
 ## Admin interface
 
