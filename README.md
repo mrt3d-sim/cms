@@ -259,10 +259,10 @@ rights allow.
   to another app takes both along, and so does the way to `auth`. A page that is only shown writes nothing.
 - **Accessibility:** the button with the person opens the panel that every app of the site has: text size, wider spacing, high
   contrast, less motion, underlined links and a strong focus ring. The choices stand in the same cookie and count before the first
-  paint. "Bacakan" (read aloud) says titles, labels, messages and what is saved, never what somebody types: while a form shows text
-  that is not saved, only its title and what happened are read. It uses only a voice that the browser calls local, because pages
-  here show names and addresses of visitors; without one a note says so. Chrome on Android calls every voice local: there the
-  speech engine of the phone decides whether the text leaves the device. The panel and its styles are copies of
+  paint. "Bacakan" (read aloud) says titles, labels, messages and what is saved, never what somebody types: a form that comes back
+  with text that is not saved says only its title and what happened. It uses only a voice that the browser calls local, because
+  pages here show names and addresses of visitors; without one a note says so. Chrome on Android calls every voice local: there
+  the speech engine of the phone decides whether the text leaves the device. The panel and its styles are copies of
   `platform/design/a11y.js` and `a11y.css`; `public/panel.js` opens it, without WASM.
 - **No text gets lost.** A save that fails answers with the same form and the typed text. This covers a save by somebody else in the
   meantime (with a comparison), an ended session, a missing right, and a database or `auth` that does not answer.

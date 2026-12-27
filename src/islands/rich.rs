@@ -549,9 +549,9 @@ pub fn RichField(
         let remove = is_link.then(|| {
             view! { <button type="button" class="btn" on:click=remove_link>{both(remove.clone())}</button> }
         });
-        // What is typed here is no change of the text yet.
+        // What is typed here is no change of the text yet. The label repeats words of it, and those are never read aloud.
         Some(view! {
-            <div class="rich-link" node_ref=form on:keydown=on_panel_key on:focusout=on_leave on:input=|ev| ev.stop_propagation()>
+            <div class="rich-link" data-silent="" node_ref=form on:keydown=on_panel_key on:focusout=on_leave on:input=|ev| ev.stop_propagation()>
                 <label for=address_id.clone()>{both(address.clone())} {of_words}</label>
                 <input
                     class="input"
