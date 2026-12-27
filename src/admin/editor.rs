@@ -173,8 +173,12 @@ fn view(draft: Draft, notice: Notice, may_save: bool) -> AnyView {
             <input type="hidden" name="rev" value=rev />
             {header(head)}
             {notice_view(notice, document, rev, last.as_ref())}
-            {summary}
-            {fields}
+            // The names of the rows and some advice repeat a field. Not saved, that is what somebody typed, and that is
+            // never read aloud.
+            <div class="parts" data-silent=(!is_saved).then_some("")>
+                {summary}
+                {fields}
+            </div>
         </form>
     }.into_any()
 }
