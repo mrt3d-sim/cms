@@ -209,17 +209,22 @@ test('"Bacakan" reads titles, labels and what is published, never a field or the
   expect(account).not.toContain('Mozilla');
 });
 
-test('"Bacakan" leaves out what a refused save compares, because somebody typed it', async ({ cms }) => {
-  const first = await open(cms, `${HERO}/edit`);
+test('"Bacakan" leaves out what a refused save shows again, because somebody typed it', async ({ cms }) => {
+  const path = '/admin/content/navbar/edit';
+  const first = await open(cms, path);
   const second = await first.context().newPage();
   await second.addInitScript(voice, { ms: 1 });
-  await second.goto(`${HERO}/edit`);
-  await field(first, 'hero.title', 'id').fill('saved');
-  await first.getByRole('button', { name: 'Simpan draf' }).click();
+  await second.goto(path);
+  const save = async (page: Page, label: string): Promise<void> => {
+    await page.locator('summary.row-head').first().click();
+    await field(page, 'links[0].label', 'id').fill(label);
+    await page.getByRole('button', { name: 'Simpan draf' }).click();
+  };
+  await save(first, 'saved');
   await expect(first.locator('.toast')).toContainText('Tersimpan sebagai revisi 2.');
-  await field(second, 'hero.title', 'id').fill('typed');
-  await second.getByRole('button', { name: 'Simpan draf' }).click();
-  await expect(second.locator('#differences')).toContainText('typed');
+  await save(second, 'typed');
+  // It stands in the comparison, in the name of the row and in the label of its switch.
+  for (const place of ['#differences', '.row-name', '.row .switch']) await expect(second.locator(place).first()).toContainText('typed');
   await hydrated(second);
   const said = (await listen(second)).join(' ');
   expect(said).toContain('owner menyimpan revisi 2');

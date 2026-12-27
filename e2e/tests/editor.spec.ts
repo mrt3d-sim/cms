@@ -128,7 +128,8 @@ test('a link is for the word at the caret, with an address that the site allows'
   for (let i = 0; i < 10; i++) await press('ArrowLeft');
   await press(`${own}+k`);
   await expect(address).toBeFocused();
-  await expect(box.locator('.rich-link label')).toHaveText('Alamat tautan “masukan”', { useInnerText: true });
+  // It repeats what somebody typed, so "Bacakan" leaves it out.
+  await expect(box.locator('.rich-link[data-silent] label')).toHaveText('Alamat tautan “masukan”', { useInnerText: true });
   await address.fill('http://example.org/');
   await press('Enter');
   await expect(box.getByRole('alert')).toContainText('Pakai alamat https');
