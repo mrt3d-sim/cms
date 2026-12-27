@@ -25,7 +25,7 @@ Status: M6: content (bundle version 2), validation, drafts, releases, delivery A
 - `cargo test --locked` — tests; `CMS_TEST_POSTGRES_DSN`, `CMS_TEST_AMQP_URL`, `CMS_REQUIRE_INFRA`, `CMS_REQUIRE_PLATFORM` are in SETUP.md, with a way to run all of this in a container when Rust is not installed
 - `cargo deny check` — advisories and licences
 - `docker build -t cms .` — image, with the WASM; without Docker, SETUP.md has the steps
-- `cd e2e && pnpm e2e` — the images `cms` and `auth` in a browser; `CMS_IMAGE`, `AUTH_IMAGE` and `CMS_E2E_NAME` choose the images and container names; `pnpm typecheck`; `pnpm sync:upstream [--check]` — tokens, gRPC contract, mark and page texts from the siblings
+- `cd e2e && pnpm e2e` — the images `cms` and `auth` in a browser; `CMS_IMAGE`, `AUTH_IMAGE` and `CMS_E2E_NAME` choose the images and container names; `pnpm typecheck`; `pnpm sync:upstream [--check]` — tokens, accessibility panel, gRPC contract, mark and page texts from the siblings
 - `bash ../platform/scripts/check-secrets.sh .` — run before every commit
 
 Full stack: `make up` from `../platform`.
@@ -38,7 +38,7 @@ Full stack: `make up` from `../platform`.
 - Content of version 1 (old releases and revisions) is read only through `src/upgrade.rs`; `seed/bundle.json` is compiled in for what it lacks. `tests/fixtures/bundle-v1.json` never changes.
 - `page.about` and `page.accessibility` have formatted text (CMS-17): a tree of blocks that `src/rich.rs` keeps in the one form of the contract. A form carries it as a small Markdown, so saving works without scripts. HTML is never stored or sent; a paste is read by `src/rich/paste.rs`, which keeps only what the tree has.
 - The editor for it is the island `src/islands/rich.rs`: it stops every input and draws the rows of `src/rich/editing.rs`, which has all keys and buttons as plain functions. Test a change there first; `e2e/tests/editor.spec.ts` runs in Chromium and WebKit.
-- `seed/pages.json` is a copy of `src/content/pages.json` in `web` (`pnpm sync:upstream`): the texts of a page that nobody has changed. Such a page has no draft and is in no bundle, so `web` shows its own texts.
+- `seed/pages.json` is a copy of `src/content/pages.json` in `web` (`pnpm sync:upstream`): the texts of a page that nobody has changed. Such a page is in no bundle, so `web` shows its own texts. It has no draft, or after `cms fresh` an empty one with revision 1.
 - `proto/` is a copy of `../platform/contracts/auth/proto`; take a new one with `pnpm sync:upstream`.
 
 Platform docs (same private repo): `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/decisions/0011-rust-cms.md`.
@@ -62,8 +62,9 @@ Platform docs (same private repo): `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/
 - Every action of the admin is a form or a link that works without WASM; an island only adds comfort. A save that is refused answers with the form and the typed text. No Leptos server functions (see `src/admin/mod.rs`).
 - The library compiles twice: `ssr` (server) and `hydrate` (browser). Only `content`, `rich`, `validate`, `icons` and `islands` (with `src/islands/`) reach the browser; nothing of the server may.
 - UI texts are in `i18n/id.json` and `en.json`, both in every page; the few with sign-in wording are in `src/auth/i18n/`; the tests find a missing or unused key. Every page goes through `admin::page`, which has the disclaimer and the security headers.
-- Language and theme are shared with the other apps in the cookie `mrt3d_prefs` (ADR 0009, decision 580). Only `sharePref` in `src/admin/head.js` writes it. A link or a form to another app has `data-app`, which adds both to its address; `check_page` in the tests refuses a page with one that has not.
-- `public/tokens.css` is a copy of `platform/design/tokens.css`; never edit it here.
+- Language, theme and accessibility choices are shared with the other apps in the cookie `mrt3d_prefs` (ADR 0009, decision 580). Only `sharePref` in `src/admin/head.js` writes it. A link or a form to another app has `data-app`, which adds language and theme to its address; `check_page` in the tests refuses a page with one that has not.
+- `public/tokens.css`, `a11y.css` and `a11y.js` are copies of `platform/design/`; never edit them here. The script in the head knows the same choices; a test compares them.
+- `public/panel.js` opens the accessibility panel: a plain file, no island. `data-silent` keeps a part out of "Bacakan", and only a voice on the device reads here (`own`, decision 790).
 - Pages use the controls in `src/admin/ui.rs`; never build a button, field or page head by hand.
 - View functions return `AnyView`: the nested types of Leptos otherwise exhaust the linker.
 - Logs: `ts`, `level`, `service`, `msg`, `request_id` (ADR 0012); every 5xx logs its cause.
